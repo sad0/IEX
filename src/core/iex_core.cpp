@@ -4,6 +4,7 @@
 
 #include "callsite_hook.h"
 #include "engine_types.h"
+#include "damage_listener.h"
 #include "effects.h"
 #include "event_hooks.h"
 #include "framerate.h"
@@ -20,6 +21,7 @@
 #include "opcodes.h"
 #include "settings.h"
 #include "kit_limit.h"
+#include "caster_level.h"
 #include "spell_lists.h"
 #include "spell_slots.h"
 #include "engine_fixes.h"
@@ -154,6 +156,7 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaUi(L);
     OpenLuaScripting(L);
     OpenLuaSpriteHooks(L);
+    OpenLuaDamageListener(L);
     OpenLuaModules(L);
     OpenLuaStickHooks(L);
     OpenLuaVision(L);
@@ -166,6 +169,7 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaMarshal(L);
     OpenLuaSpellLists(L);
     OpenLuaKitLimit(L);
+    OpenLuaCasterLevel(L);
     OpenLuaHdTiles(L);
     if (RunFile(L, g_gameDir + "/IEX/IEX_Main.lua", "@IEX_Main.lua"))
         Log("IEX_Main.lua done");
@@ -314,6 +318,7 @@ void Startup(const HostInfo& host)
         Log("Installing engine hooks failed, IEX may not start");
     InstallEventHooks();
     InstallObjectIds();  // after InstallEventHooks: drives its CGameObjectArray::Add hook
+    InstallDamageListener();  // before InstallEffectHooks: decoded opcode 12 effects find its vtable slot
     InstallEffectHooks();
     InstallFrameRateHooks();
     InstallActionbarHooks();

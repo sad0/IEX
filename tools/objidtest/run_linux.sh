@@ -4,16 +4,17 @@
 #   bash tools/objidtest/run_linux.sh on|off [base game] [save folder name]
 # Guards: WeiDU without stdin, file size limit, timeout; audio off; no startup movies; the game window is moved off
 # screen and only gets background key events (xdotool --window); only the game started here is killed. Never saves.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 P10BODY="$SRC/tools/objidtest/probe/p10_body.lua"
 FIXES="${1:-on}"
-BASE="${2:-$HOME/games/sadonative}"
+BASE="${2:-$IEX_GAMES/sadonative}"
 SAVE="${3:-000000007-Chapter 1 Start}"
-BUILD="${IEX_LINUX_BUILD:-$HOME/iex-build}"
-COPY="$HOME/games/p10linux"
-OUT=/mnt/e/Dev/IEX-data/p10test
-DOCSRC="$HOME/.local/share/Baldur's Gate II - Enhanced Edition"
+BUILD="${IEX_LINUX_BUILD:-$IEX_BUILD_ROOT/main}"
+COPY="$IEX_GAMES/p10linux"
+OUT=$IEX_DATA/p10test
+DOCSRC="$IEX_DOCSRC"
 NAME="Baldur's Gate II - Enhanced Edition (IEX p10 linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=300
@@ -65,6 +66,7 @@ rm -f IEX/p10_status.txt IEX/p10_out.txt IEX.log
 status() { cat IEX/p10_status.txt 2>/dev/null | tail -1; }
 export SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
 if [ "$FIXES" = off ]; then export IEX_ENGINE_FIXES=0; else unset IEX_ENGINE_FIXES; fi
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 ./iex-launch.sh > game.out 2>&1 &
 PID=$!
 t0=$(date +%s); win=""; last=0; result=timeout
@@ -73,7 +75,7 @@ while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
     kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
     if [ -z "$win" ]; then
         win=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-        [ -n "$win" ] && xdotool windowmove "$win" -6000 -6000 2>/dev/null
+        [ -n "$win" ] && iex_window "$win"
     fi
     st=$(status)
     now=$(date +%s)

@@ -5,16 +5,17 @@
 # Guards: WeiDU without stdin, file size limit, timeout; audio off (SDL_AUDIODRIVER=dummy); no startup movies
 # (IEX_SKIP_INTRO=1 + 'Disable Movies' in the copy's Baldur.lua); the game window is moved off screen and only gets
 # background key events (xdotool --window); only the game started here is killed. Never saves.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
-BASE="${1:-$HOME/games/sadonative}"
+BASE="${1:-$IEX_GAMES/sadonative}"
 SAVE="${2:-000000007-Chapter 1 Start}"
-BUILD="${IEX_LINUX_BUILD:-$HOME/iex-build-stick}"
-MOD=/mnt/e/Dev/IEX-data/mods/stick-lua-functions/src/xbigxiangx-dot-StickLuaFunctions-5872ed0/StickLuaFunctions_v0.11.0-Alpha
+BUILD="${IEX_LINUX_BUILD:-$IEX_BUILD_ROOT/stick}"
+MOD=$IEX_DATA/mods/stick-lua-functions/src/xbigxiangx-dot-StickLuaFunctions-5872ed0/StickLuaFunctions_v0.11.0-Alpha
 TAG="${IEX_TEST_TAG:-}"   # private copy / docs folder suffix (parallel test runs)
-COPY="$HOME/games/stick$TAG"
-OUT=/mnt/e/Dev/IEX-data/stick
-DOCSRC="$HOME/.local/share/Baldur's Gate II - Enhanced Edition"
+COPY="$IEX_GAMES/stick$TAG"
+OUT=$IEX_DATA/stick
+DOCSRC="$IEX_DOCSRC"
 NAME="Baldur's Gate II - Enhanced Edition (IEX stick linux$TAG)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=300
@@ -25,7 +26,7 @@ if ! grep -qi STICKLUAFUNCTIONS WeiDU.log; then
     rm -rf StickLuaFunctions && cp -r "$MOD/StickLuaFunctions" .
     python3 -I "$SRC/tools/compat/patch_mod.py" StickLuaFunctions
     echo 'lang_dir = en_US' > weidu.conf
-    ( ulimit -f 200000; timeout 300 "$HOME/bin/weidu" --game . --language 0 --no-exit-pause --noautoupdate \
+    ( ulimit -f 200000; timeout 300 "$IEX_WEIDU" --game . --language 0 --no-exit-pause --noautoupdate \
         --skip-at-view --log stick.debug --force-install 0 StickLuaFunctions/Setup-StickLuaFunctions.tp2 \
         < /dev/null > stick_install.out 2>&1 )
     tail -2 stick_install.out
@@ -60,6 +61,7 @@ rm -f IEX/stick_status.txt IEX/stick_out.txt stick_status.txt stick_out.txt IEX.
 
 status() { cat IEX/stick_status.txt stick_status.txt 2>/dev/null | tail -1; }
 export SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 ./iex-launch.sh > game.out 2>&1 &
 PID=$!
 t0=$(date +%s); win=""; last=0; result=timeout; shot=""
@@ -68,7 +70,7 @@ while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
     kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
     if [ -z "$win" ]; then
         win=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-        [ -n "$win" ] && xdotool windowmove "$win" -6000 -6000 2>/dev/null
+        [ -n "$win" ] && iex_window "$win"
     fi
     st=$(status)
     now=$(date +%s)

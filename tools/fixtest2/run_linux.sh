@@ -6,17 +6,18 @@
 #   bash tools/fixtest2/run_linux.sh on|off [main|op248|startup2da|rest] [off list] [tag]
 # Guards: audio off, no startup movies, the window is moved off screen and only gets background key events
 # (xdotool --window); only the game started here is killed. Never saves.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 FIXES="${1:-on}"
 MODE="${2:-main}"
 OFFLIST="${3:-}"
-BASE=/mnt/e/Dev/IEX-data/testgame/bg2ee-linux-2.7.3
+BASE=$IEX_DATA/testgame/bg2ee-linux-2.7.3
 SAVE="000000007-Chapter 1 Start"
-BUILD="${IEX_LINUX_BUILD:-$HOME/iex-build-fixes2}"
-COPY="$HOME/games/fixes2"
-OUT=/mnt/e/Dev/IEX-data/fixtest2
-DOCSRC="$HOME/.local/share/Baldur's Gate II - Enhanced Edition"
+BUILD="${IEX_LINUX_BUILD:-$IEX_BUILD_ROOT/fixes2}"
+COPY="$IEX_GAMES/fixes2"
+OUT=$IEX_DATA/fixtest2
+DOCSRC="$IEX_DOCSRC"
 NAME="Baldur's Gate II - Enhanced Edition (IEX fixes2 linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=600
@@ -62,6 +63,7 @@ status() { cat IEX/fixtest2_status.txt 2>/dev/null | tail -1; }
 export SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1 IEX_FIX_DEBUG=1
 if [ "$FIXES" = off ]; then export IEX_ENGINE_FIXES=0; else unset IEX_ENGINE_FIXES; fi
 if [ -n "$OFFLIST" ]; then export IEX_ENGINE_FIXES_OFF="$OFFLIST"; else unset IEX_ENGINE_FIXES_OFF; fi
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 ./iex-launch.sh > game.out 2>&1 &
 PID=$!
 t0=$(date +%s); win=""; last=0; result=timeout; MEM=""; seen=""
@@ -70,7 +72,7 @@ while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
     kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
     if [ -z "$win" ]; then
         win=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-        [ -n "$win" ] && xdotool windowmove "$win" -6000 -6000 2>/dev/null
+        [ -n "$win" ] && iex_window "$win"
     fi
     st=$(status)
     now=$(date +%s)

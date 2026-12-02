@@ -188,6 +188,7 @@ constexpr int kFirstExtendedStat = 203;
 std::vector<StatDef> g_statDefs;                                       // index: id - 203
 std::unordered_map<std::int32_t, std::vector<std::int32_t>> g_stats;  // sprite id -> current values
 std::unordered_map<std::int32_t, std::vector<std::int32_t>> g_base;   // sprite id -> permanent (timing 1) values
+std::unordered_map<std::string, int> g_statIds;                       // STATS.IDS name (upper case) -> id, defined ones
 
 std::FILE* OpenOverride(const char* upper, const char* lower)
 {
@@ -236,6 +237,7 @@ std::string Upper(std::string s)
 void LoadExtendedStats()
 {
     g_statDefs.clear();
+    g_statIds.clear();
     std::FILE* ids = OpenOverride("STATS.IDS", "stats.ids");
     std::FILE* table = OpenOverride("X-STATS.2DA", "x-stats.2da");
     if (!ids || !table) {
@@ -271,6 +273,7 @@ void LoadExtendedStats()
         d.min = static_cast<std::int32_t>(std::strtol(row[1].c_str(), nullptr, 0));
         d.max = static_cast<std::int32_t>(std::strtol(row[2].c_str(), nullptr, 0));
         d.def = static_cast<std::int32_t>(std::strtol(row[3].c_str(), nullptr, 0));
+        g_statIds[it->first] = it->second;
         ++defined;
     }
     Log("Extended stats: %d defined (ids %d..%d)", defined, kFirstExtendedStat,
@@ -948,6 +951,21 @@ void InstallOpcodeHooks()
         Log("ExecuteAction slots hold 0x%llx, expected CGameAIBase::ExecuteAction",
             static_cast<unsigned long long>(family - base));
     Log("EEex actions: sprite %s, %d other script objects", spriteAction ? "on" : "off", baseActions);
+}
+
+int ExtendedStatId(const char* name)
+{
+    if (!name)
+        return 0;
+    const auto it = g_statIds.find(Upper(name));
+    return it != g_statIds.end() ? it->second : 0;
+}
+
+bool SpriteExtendedStat(std::uintptr_t sprite, int stat, std::int32_t& value)
+{
+    if (!sprite || !g_off.ok)
+        return false;
+    return ExtendedStat(ObjectId(sprite), stat, value);
 }
 
 } // namespace iex

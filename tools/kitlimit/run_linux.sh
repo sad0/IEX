@@ -5,14 +5,15 @@
 #   bash tools/kitlimit/run_linux.sh <new|reload> <kit> <control kit> <on|off> <tag>
 # Guards: audio off, no startup movies, window off screen, background key events only (xdotool --window), only the
 # game started here is killed.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 MODE="${1:-new}"; KIT="${2:-KLT260}"; CONTROL="${3:-KLT208}"; FEATURE="${4:-on}"; TAG="${5:-linux}"
-BASE=/mnt/e/Dev/IEX-data/testgame/kits-bg2ee
-EXE=/mnt/e/Dev/IEX-data/linux-2.7.3/bg2ee
-BUILD="${IEX_LINUX_BUILD:-$HOME/iex-build-kits}"
-COPY="$HOME/games/kits"
-OUT=/mnt/e/Dev/IEX-data/kitlimit
+BASE=$IEX_DATA/testgame/kits-bg2ee
+EXE=$IEX_DATA/linux-2.7.3/bg2ee
+BUILD="${IEX_LINUX_BUILD:-$IEX_BUILD_ROOT/kits}"
+COPY="$IEX_GAMES/kits"
+OUT=$IEX_DATA/kitlimit
 NAME="Baldur's Gate II - Enhanced Edition (IEX kits linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=400
@@ -48,9 +49,11 @@ export SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
 if [ "$FEATURE" = off ]; then export IEX_KIT_LIMIT=0; else unset IEX_KIT_LIMIT; fi
 if [ -n "${GDB:-}" ]; then
     # crash diagnosis: the game under gdb, backtrace on a fault (game.out)
+    iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
     gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex "set environment LD_PRELOAD=$COPY/libiex.so"         -ex run -ex bt -ex 'info registers rip' --args ./BaldursGateII > game.out 2>&1 &
     sleep 2; PID=$(pgrep -n -x BaldursGateII || echo $!)
 else
+    iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
     ./iex-launch.sh > game.out 2>&1 &
     PID=$!
 fi
@@ -60,7 +63,7 @@ while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
     kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
     if [ -z "$win" ] || [ $(( $(date +%s) % 5 )) -eq 0 ]; then
         w=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-        if [ -n "$w" ] && [ "$w" != "$win" ]; then win=$w; xdotool windowmove "$win" -6000 -6000 2>/dev/null; fi
+        if [ -n "$w" ] && [ "$w" != "$win" ]; then win=$w; iex_window "$win"; fi
     fi
     st=$(status)
     now=$(date +%s)

@@ -4,12 +4,13 @@
 # Private copy ~/games/speedtest of the Linux BG2EE base with IEX, own engine_name / save folder, IEX_SKIP_INTRO +
 # 'Disable Movies', muted (SDL_AUDIODRIVER=dummy), window moved off screen, F11 sent in the background (xdotool).
 # Only the game started here is ever closed.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
-LABEL=$1; OUT=$2; PHASES=$3; BUILD=${4:-$HOME/iex-build-speed}; INI=${5:-}
+LABEL=$1; OUT=$2; PHASES=$3; BUILD=${4:-$IEX_BUILD_ROOT/speed}; INI=${5:-}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=/mnt/e/Dev/IEX-data/testgame/bg2ee-linux-2.7.3
-SAVEFROM="$HOME/.local/share/Baldur's Gate II - Enhanced Edition/save/000000007-Chapter 1 Start"
-G=$HOME/games/speedtest
+BASE=$IEX_DATA/testgame/bg2ee-linux-2.7.3
+SAVEFROM="$IEX_DOCSRC/save/000000007-Chapter 1 Start"
+G=$IEX_GAMES/speedtest
 NAME="Baldur's Gate II - Enhanced Edition (IEX speedtest linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=300
@@ -34,8 +35,8 @@ mkdir -p "$DOCS/save"
 rm -rf "$DOCS"/save/*
 cp -r "$SAVEFROM" "$DOCS/save/000000097-SPEEDTEST"
 {
-  [ -f "$HOME/.local/share/Baldur's Gate II - Enhanced Edition/Baldur.lua" ] &&
-    grep -v "^SetPrivateProfileString('\(SpeedTest\|PathTest\)'" "$HOME/.local/share/Baldur's Gate II - Enhanced Edition/Baldur.lua" |
+  [ -f "$IEX_DOCSRC/Baldur.lua" ] &&
+    grep -v "^SetPrivateProfileString('\(SpeedTest\|PathTest\)'" "$IEX_DOCSRC/Baldur.lua" |
     grep -v "^SetPrivateProfileString('EEex','\(Uncap\|VSync\)" | grep -v "^SetPrivateProfileString('IEX','\(Frame\|Keep\)"
   echo "SetPrivateProfileString('Program Options','Disable Movies','1')"
   echo "SetPrivateProfileString('SpeedTest','Phases','$PHASES')"
@@ -45,8 +46,9 @@ mv -f "$DOCS/Baldur.lua.new" "$DOCS/Baldur.lua"
 
 rm -f speedtest_out.txt speedtest_status.txt IEX/speedtest_out.txt IEX/speedtest_status.txt IEX.log
 pkill -f "$G/BaldursGateII" 2>/dev/null; sleep 1
-export DISPLAY=:0 SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
+export IEX_SKIP_INTRO=1
 T0=$(date +%s)
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 LD_PRELOAD=$G/libiex.so setsid "$G/BaldursGateII" > game.out 2>&1 < /dev/null &
 PID=$!
 W=
@@ -57,7 +59,7 @@ while [ $(( $(date +%s) - T0 )) -lt $TIMEOUT ]; do
   if ! kill -0 $PID 2>/dev/null; then RESULT="exited ($(status))"; break; fi
   if [ -z "$W" ]; then
     W=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-    [ -n "$W" ] && xdotool windowmove "$W" 3000 3000 2>/dev/null
+    [ -n "$W" ] && iex_window "$W"
   fi
   ST=$(status)
   case "$ST" in

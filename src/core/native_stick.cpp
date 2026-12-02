@@ -8,6 +8,7 @@
 #include "native_stick.h"
 
 #include "callsite_hook.h"
+#include "crit_rules.h"
 #include "engine_types.h"
 #include "hook_points.h"
 #include "iex_core.h"
@@ -15,6 +16,7 @@
 #include "lua_api.h"
 #include "lua_objects.h"
 #include "lua_sprite_hooks.h"
+#include "opcodes.h"
 #include "platform_memory.h"
 #include "reg_hook.h"
 
@@ -107,6 +109,37 @@ std::int16_t g_attackDice = 20;
 std::uint32_t g_locHitMod = 0, g_locDamMod = 0;
 std::uint32_t g_locSaveSprite[3] = {}, g_locSaveEffect[3] = {};
 
+// Critical hit immunity (target) / bypass (attacker): extended stats (opcode 401) named in STATS.IDS, looked up once
+// the stats are loaded (0: not defined, the rule is off). crit_rules.h has the rule.
+constexpr const char* kCritImmunityStat = "IEX_CRITICAL_HIT_IMMUNITY";
+constexpr const char* kCritBypassStat = "IEX_CRITICAL_HIT_BYPASS";
+bool g_critStatsReady = false;  // Hit roll + critical threshold hooks installed (the critical roll is known)
+int g_critImmunityId = -1, g_critBypassId = -1;  // -1: not looked up yet
+
+bool StatOn(Word sprite, int id)
+{
+    std::int32_t v = 0;
+    return id > 0 && SpriteExtendedStat(sprite, id, v) && v != 0;
+}
+
+// The critical flag after the immunity / bypass stats (unchanged when neither stat is defined).
+void ApplyCritStats(const HitCtx& c, Word hit)
+{
+    if (!g_critStatsReady || !c.critBranch || !c.critRef)
+        return;
+    if (g_critImmunityId < 0) {
+        g_critImmunityId = ExtendedStatId(kCritImmunityStat);
+        g_critBypassId = ExtendedStatId(kCritBypassStat);
+    }
+    if (g_critImmunityId <= 0 && g_critBypassId <= 0)
+        return;
+    const std::int32_t before = Read<std::int32_t>(c.critRef);
+    const int after = crit::Resolve(before, c.critBranch, (hit & 0xFF) != 0, StatOn(c.target, g_critImmunityId),
+                                    StatOn(c.attacker, g_critBypassId));
+    if (after != before)
+        Write<std::int32_t>(c.critRef, after);
+}
+
 // CGameSprite::Hit(this, target, item, ability, int& critical, left) -> hit (low byte).
 Word HookHit(Word self, Word target, Word item, Word ability, Word critRef, Word left)
 {
@@ -116,6 +149,7 @@ Word HookHit(Word self, Word target, Word item, Word ability, Word critRef, Word
     const Word r = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word)>(g_hitFn)(self, target, item, ability,
                                                                                             critRef, left);
     g_hit = prev;
+    ApplyCritStats(c, r);
     if (On(kCritBlocked) && c.critBranch && critRef && Read<std::int32_t>(critRef) == 0)
         Write<std::int32_t>(critRef, 2);
     if (On(kAttackResult) && c.mainPath)
@@ -462,6 +496,10 @@ void OpenLuaStickHooks(lua_State* L)
     }
     lua.pushinteger(L, n);
     lua.setfield(L, -2, "stickHooks");
+    // IEX_Features.critStats: the critical hit immunity / bypass stats work on this build (they still need their
+    // STATS.IDS / X-STATS.2DA rows, which the IEX installer adds).
+    lua.pushboolean(L, g_critStatsReady ? 1 : 0);
+    lua.setfield(L, -2, "critStats");
     lua.settop(L, -2);
 }
 
@@ -521,6 +559,7 @@ void InstallStickHooks()
         const bool ok = hitCtx && Chain(s, g_critValueFn, reinterpret_cast<const void*>(&HookCritValue));
         Mark(kCritMod, ok);
         Mark(kCritBlocked, ok && g_installed[kHitRoll]);
+        g_critStatsReady = ok && g_installed[kHitRoll];
     }
     g_locHitMod = loc("IEX_StickLoc_HitMod");
     if (const Word s = SiteOf("IEX_Site_StickHitMod"))

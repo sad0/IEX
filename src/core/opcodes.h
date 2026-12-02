@@ -6,6 +6,8 @@
 //   - opcode 401 (extended stats, X-STATS.2DA), 402 (invoke Lua), 403 (screen incoming effects);
 //   - EEex_GameObject_ApplyEffect (IEX_ApplyEffect);
 //   - script trigger EEex_LuaTrigger / EEex_IsImmuneToOpcode and action EEex_LuaAction.
+#include <cstdint>
+
 struct lua_State;
 
 namespace iex {
@@ -15,5 +17,12 @@ void InstallOpcodeHooks();
 
 // Registers the IEX_* functions and keeps the Lua state for the hooks. Call once on the engine Lua state.
 void OpenLuaOpcodes(lua_State* L);
+
+// Id of the extended stat (X-STATS.2DA row) named `name` in STATS.IDS, 0 when no such stat is defined.
+int ExtendedStatId(const char* name);
+
+// Current value of extended stat `stat` on a sprite (its X-STATS.2DA default when no opcode 401 effect sets it);
+// false when `stat` is not a defined extended stat.
+bool SpriteExtendedStat(std::uintptr_t sprite, int stat, std::int32_t& value);
 
 } // namespace iex

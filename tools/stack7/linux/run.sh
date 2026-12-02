@@ -1,13 +1,14 @@
 #!/bin/bash
-# Stack7 probe on the Linux copy (WSL, WSLg). Usage: run.sh <outdir> [build dir] [repo]
+# Stack7 probe on the Linux copy (native Linux; first written for WSL). Usage: run.sh <outdir> [build dir] [repo]
 # The copy ~/games/bg2ee-stack7 (tools/stack7/linux/make_copy.py of ~/games/bg2ee-full-0.3.0: same mods, installed
 # with the WeiDU guards) gets the IEX build, IEX Lua / engine files and the probe; own Documents folder; sound off;
 # F11 sent with xdotool (no focus change); the game is killed at the end or after the timeout.
-out="$1"; build="${2:-$HOME/iex-build-st7}"; repo="${3:-/mnt/e/Dev/IEX-wt-stack7}"
-g="$HOME/games/bg2ee-stack7"
+. "$(cd "$(dirname "$0")" && pwd)/../../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
+out="$1"; build="${2:-$IEX_BUILD_ROOT/st7}"; repo="${3:-$(cd "$(dirname "$0")/../../.." && pwd)}"
+g="$IEX_GAMES/bg2ee-stack7"
 name="Baldur's Gate II - Enhanced Edition (IEX stack7 linux)"
 docs="$HOME/.local/share/$name"
-save="${IEX_STACK7_SAVE:?set IEX_STACK7_SAVE to the game's Documents folder}"
+save="${IEX_STACK7_SAVE:-$IEX_DOCSRC/stack7}"
 mkdir -p "$out"
 cd "$g" || exit 1
 printf 'engine_name = "%s"\nengine_mode = 1 -- 0 = BGEE, 1 = BG2EE, 2 = IWDEE\nlang_dir = en_US\n' "$name" > engine.lua
@@ -24,6 +25,7 @@ printf "SetPrivateProfileString('Program Options','Disable Movies','1')\nSetPriv
 rm -f st7_out.txt st7_status.txt IEX/st7_out.txt IEX/st7_status.txt IEX.log
 export IEX_SKIP_INTRO=1 SDL_AUDIODRIVER=dummy
 ulimit -f 2000000
+iex_guard_docs "$docs"; iex_exec_bit "$PWD"
 ./iex-launch.sh > "$out/linux-game.out" 2>&1 &
 pid=$!
 # only processes whose working directory is this copy (other agents may run games in WSL)

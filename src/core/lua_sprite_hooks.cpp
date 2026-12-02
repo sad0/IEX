@@ -3,6 +3,7 @@
 #include "lua_sprite_hooks.h"
 
 #include "callsite_hook.h"
+#include "damage_listener.h"
 #include "effects.h"
 #include "engine_types.h"
 #include "iex_core.h"
@@ -194,6 +195,7 @@ Word HookDamage(Word attacker, Word weapon, Word launcher, Word ability, Word cr
             return inert;
     }
     const Word effect = damage(attacker, weapon, launcher, ability, critical, targetType, s1, s2, target, leftHand);
+    NoteNewEffect(effect);  // built without DecodeEffect: lets a weapon-only fight install the damage listener
     if (effect && target)
         CallLua("IEX_TA_AlterBaseWeaponDamage", [&](lua_State* L) {
             PushSprite(L, attacker);

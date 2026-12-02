@@ -5,13 +5,14 @@
 #   bash tools/sadonative/run_linux.sh [base game with SadoEE] [build dir]
 # Guards: audio off (SDL_AUDIODRIVER=dummy), no startup movies (IEX_SKIP_INTRO=1 + 'Disable Movies'), the window is
 # moved off screen, only the game started here is killed. Nothing is saved.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
 SRC="${IEX_SRC:-$(cd "$(dirname "$0")/../.." && pwd)}"   # IEX tree whose lua/ and engine/ are used
-BASE="${1:-$HOME/games/sadonative}"
-BUILD="${2:-${IEX_LINUX_BUILD:-$HOME/iex-build-hookpts}}"
+BASE="${1:-$IEX_GAMES/sadonative}"
+BUILD="${2:-${IEX_LINUX_BUILD:-$IEX_BUILD_ROOT/hookpts}}"
 TAG="${IEX_TEST_TAG:-hp}"
-COPY="$HOME/games/sadonative-$TAG"
-OUT=/mnt/e/Dev/IEX-data/sadonative
+COPY="$IEX_GAMES/sadonative-$TAG"
+OUT=$IEX_DATA/sadonative
 WAIT="${IEX_WAIT:-45}"
 mkdir -p "$OUT"
 [ -f "$COPY/chitin.key" ] || python3 -I "$SRC/tools/difftest/make_copy.py" "$BASE" "$COPY" || exit 1
@@ -41,8 +42,9 @@ end
 if EEex_GameState_AddInitializedListener then EEex_GameState_AddInitializedListener(dump) end
 EOF
 for p in $(pgrep BaldursGateII); do [ "$(readlink /proc/$p/cwd)" = "$COPY" ] && kill "$p"; done
-export DISPLAY=:0 SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
+export IEX_SKIP_INTRO=1
 rm -f IEX.log
+iex_guard_docs "$(iex_docs_of "$COPY")"; iex_exec_bit "$PWD"
 LD_PRELOAD=$COPY/libiex.so setsid ./BaldursGateII > game.out 2>&1 < /dev/null &
 PID=$!
 for i in $(seq 1 40); do
@@ -50,7 +52,7 @@ for i in $(seq 1 40); do
 	[ -n "$W" ] && break
 	sleep 0.5
 done
-[ -n "${W:-}" ] && xdotool windowmove "$W" 3000 3000 2>/dev/null
+[ -n "${W:-}" ] && iex_window "$W"
 for i in $(seq 1 "$WAIT"); do grep -q 'HPDUMP done' IEX.log 2>/dev/null && break; sleep 1; done
 kill "$PID" 2>/dev/null; sleep 1; kill -9 "$PID" 2>/dev/null
 stamp=$(date +%m%d-%H%M)

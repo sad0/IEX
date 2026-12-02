@@ -85,6 +85,9 @@ const Info kPoints[kCount] = {
     {"kitLimit", "feature", Kind::Feature, Result::None,
      "GetClassAbilityTable calls of Add/RemoveClassAbilities: CLAB of single-class kits on KITLIST rows 257-16383 "
      "(kit_limit.cpp)"},
+    {"cumulativeCasterLevel", "feature", Kind::Feature, Result::None,
+     "CGameEffectCastingLevelBonus vtable ApplyEffect: op191 effects add up instead of the last one setting the "
+     "casting level bonus (caster_level.cpp)"},
 };
 
 struct State_ {

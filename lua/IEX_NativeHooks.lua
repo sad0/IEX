@@ -26,7 +26,8 @@
 --     spellLists (class spell lists continue with the IEX lists; lua/IEX_SpellLists.lua enables it),
 --     hdTiles (HD area tiles: TIS tile size 128/256/512; lua/IEX_HdTiles.lua enables it)
 --   features (installed at startup, reported only): partyVision, alliedPassThrough, emptyContainerOutline,
---     kitLimit (single-class kits on KITLIST rows 257-16383; IEX_KitLimit(), Baldur.lua [IEX] 'Unlimited Kits')
+--     kitLimit (single-class kits on KITLIST rows 257-16383; IEX_KitLimit(), Baldur.lua [IEX] 'Unlimited Kits'),
+--     cumulativeCasterLevel (op191 effects add up; IEX_CasterLevel(), Baldur.lua [IEX] 'Cumulative Caster Level')
 --
 -- EEex_Hook* requests of mods written for EEex's asm API reach these points through lua/IEX_HookRequests.lua.
 --

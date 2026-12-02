@@ -4,15 +4,16 @@
 #   bash tools/fixtest/run_linux.sh on|off [base game] [save folder name]
 # Guards: WeiDU without stdin, file size limit, timeout; audio off; no startup movies; the game window is moved off
 # screen and only gets background key events (xdotool --window); only the game started here is killed. Never saves.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 FIXES="${1:-on}"
-BASE="${2:-$HOME/games/sadonative}"
+BASE="${2:-$IEX_GAMES/sadonative}"
 SAVE="${3:-000000007-Chapter 1 Start}"
-BUILD="${IEX_LINUX_BUILD:-$HOME/iex-build-fixes}"
-COPY="$HOME/games/fixtest"
-OUT=/mnt/e/Dev/IEX-data/fixtest
-DOCSRC="$HOME/.local/share/Baldur's Gate II - Enhanced Edition"
+BUILD="${IEX_LINUX_BUILD:-$IEX_BUILD_ROOT/fixes}"
+COPY="$IEX_GAMES/fixtest"
+OUT=$IEX_DATA/fixtest
+DOCSRC="$IEX_DOCSRC"
 NAME="Baldur's Gate II - Enhanced Edition (IEX fixtest linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=240
@@ -22,7 +23,7 @@ TAG="linux-fixes$FIXES"
 cd "$COPY" || exit 1
 mkdir -p override
 if ! ls override | grep -qi '^splprot.2da$'; then
-    ( ulimit -f 200000; timeout 120 "$HOME/bin/weidu" --game . --noautoupdate --no-exit-pause --biff-get splprot.2da \
+    ( ulimit -f 200000; timeout 120 "$IEX_WEIDU" --game . --noautoupdate --no-exit-pause --biff-get splprot.2da \
         --out override < /dev/null > fixtest_weidu.out 2>&1 )
 fi
 python3 -I "$SRC/tools/fixtest/make_res.py" override || exit 1
@@ -58,6 +59,7 @@ rm -f IEX/fixtest_status.txt IEX/fixtest_out.txt IEX.log
 status() { cat IEX/fixtest_status.txt 2>/dev/null | tail -1; }
 export SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
 if [ "$FIXES" = off ]; then export IEX_ENGINE_FIXES=0; else unset IEX_ENGINE_FIXES; fi
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 ./iex-launch.sh > game.out 2>&1 &
 PID=$!
 t0=$(date +%s); win=""; last=0; result=timeout
@@ -66,7 +68,7 @@ while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
     kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
     if [ -z "$win" ]; then
         win=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-        [ -n "$win" ] && xdotool windowmove "$win" -6000 -6000 2>/dev/null
+        [ -n "$win" ] && iex_window "$win"
     fi
     st=$(status)
     now=$(date +%s)

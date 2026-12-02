@@ -6,6 +6,8 @@
 #include "effects.h"
 
 #include "callsite_hook.h"
+#include "caster_level.h"
+#include "damage_listener.h"
 #include "engine_types.h"
 #include "iex_core.h"
 #include "log.h"
@@ -94,8 +96,13 @@ Word InertCopy(Word self)
 Word HookDecodeEffect(Word item, Word source, Word sourceId, Word target, Word arg5)
 {
     const auto opcode = *reinterpret_cast<const std::uint16_t*>(item);
-    if (KnownOpcode(opcode) || !g_inertVtablePoint)
-        return Engine<Word (*)(Word, Word, Word, Word, Word)>(kDecodeEffect)(item, source, sourceId, target, arg5);
+    if (KnownOpcode(opcode) || !g_inertVtablePoint) {
+        const Word effect =
+            Engine<Word (*)(Word, Word, Word, Word, Word)>(kDecodeEffect)(item, source, sourceId, target, arg5);
+        NoteNewEffect(effect);
+        NoteCasterLevelEffect(effect);
+        return effect;
+    }
 
     auto* dice = reinterpret_cast<std::int32_t*>(item + kItemDiceSize);
     if (*dice == -1)

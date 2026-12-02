@@ -5,14 +5,15 @@
 # tools/compat/patch_mod.py), its own engine_name / save folder, IEX_SKIP_INTRO + 'Disable Movies', muted
 # (SDL_AUDIODRIVER=dummy), window moved off screen, F11 sent to the game window in the background (xdotool).
 # Only the game started here is ever closed.
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
-SIDE=$1; OUT=$2; STRESS=${3:-120000}; BUILD=${4:-$HOME/iex-build-path}; REFRESH=${5:-}
+SIDE=$1; OUT=$2; STRESS=${3:-120000}; BUILD=${4:-$IEX_BUILD_ROOT/path}; REFRESH=${5:-}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=/mnt/e/Dev/IEX-data/testgame/bg2ee-linux-2.7.3
-MOD=/mnt/e/Dev/IEX-data/mods/pathfinding-redux/src/zach-hopkins-bg-pathfinding-redux-35cc0a9/bg-redux-movement
-SAVEFROM="$HOME/.local/share/Baldur's Gate II - Enhanced Edition/save/000000007-Chapter 1 Start"
+BASE=$IEX_DATA/testgame/bg2ee-linux-2.7.3
+MOD=$IEX_DATA/mods/pathfinding-redux/src/zach-hopkins-bg-pathfinding-redux-35cc0a9/bg-redux-movement
+SAVEFROM="$IEX_DOCSRC/save/000000007-Chapter 1 Start"
 TAG=${IEX_TEST_TAG:-path}   # private copy / docs folder name (parallel test runs)
-G=$HOME/games/pathtest-$TAG
+G=$IEX_GAMES/pathtest-$TAG
 NAME="Baldur's Gate II - Enhanced Edition (IEX pathtest $TAG linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT=$((300 + STRESS / 1000))
@@ -39,7 +40,7 @@ if [ ! -f override/M_BGREDX.lua ]; then
   cp -r "$MOD" bg-redux-movement
   python3 -I "$REPO/tools/compat/patch_mod.py" bg-redux-movement
   echo 'lang_dir = en_us' > weidu.conf
-  ( ulimit -f 131072; timeout 600 "$HOME/bin/weidu" --language 0 --force-install 0 --no-exit-pause --noautoupdate \
+  ( ulimit -f 131072; timeout 600 "$IEX_WEIDU" --language 0 --force-install 0 --no-exit-pause --noautoupdate \
       --log pathtest_weidu.debug bg-redux-movement/bg-redux-movement.tp2 < /dev/null > pathtest_weidu.log 2>&1 )
   [ -f override/M_BGREDX.lua ] || { tail -20 pathtest_weidu.log; echo "mod install failed"; exit 1; }
   echo "  BG Pathfinding Redux installed in $G"
@@ -51,8 +52,8 @@ mkdir -p "$DOCS/save"
 rm -rf "$DOCS"/save/*
 cp -r "$SAVEFROM" "$DOCS/save/000000098-PATHTEST"
 {
-  [ -f "$HOME/.local/share/Baldur's Gate II - Enhanced Edition/Baldur.lua" ] &&
-    grep -v "^SetPrivateProfileString('PathTest'" "$HOME/.local/share/Baldur's Gate II - Enhanced Edition/Baldur.lua"
+  [ -f "$IEX_DOCSRC/Baldur.lua" ] &&
+    grep -v "^SetPrivateProfileString('PathTest'" "$IEX_DOCSRC/Baldur.lua"
   echo "SetPrivateProfileString('Program Options','Disable Movies','1')"
   echo "SetPrivateProfileString('PathTest','StressMs','$STRESS')"
 } > "$DOCS/Baldur.lua.new"
@@ -60,9 +61,10 @@ mv -f "$DOCS/Baldur.lua.new" "$DOCS/Baldur.lua"
 
 rm -f pathtest_out.txt pathtest_status.txt IEX/pathtest_out.txt IEX/pathtest_status.txt IEX.log
 pkill -f "$G/BaldursGateII" 2>/dev/null; sleep 1
-export DISPLAY=:0 SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
+export IEX_SKIP_INTRO=1
 if [ "$SIDE" = vanilla ]; then export IEX_PATHFINDING=0; else export IEX_PATHFINDING=1; fi
 T0=$(date +%s)
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 LD_PRELOAD=$G/libiex.so setsid "$G/BaldursGateII" > game.out 2>&1 < /dev/null &
 PID=$!
 W=
@@ -73,7 +75,7 @@ while [ $(( $(date +%s) - T0 )) -lt $TIMEOUT ]; do
   if ! kill -0 $PID 2>/dev/null; then RESULT="exited ($(status))"; break; fi
   if [ -z "$W" ]; then
     W=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-    [ -n "$W" ] && xdotool windowmove "$W" 3000 3000 2>/dev/null
+    [ -n "$W" ] && iex_window "$W"
   fi
   ST=$(status)
   case "$ST" in

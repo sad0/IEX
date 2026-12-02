@@ -1,0 +1,13 @@
+menu
+{
+	name "DMG_TICK"
+	ignoreesc
+
+	-- Its enabled check runs every frame and drives the damage / crit / charge probe (M_DMG.lua).
+	label
+	{
+		name "DMGLABEL"
+		area 0 0 0 0
+		enabled "DMG_Tick()"
+	}
+}

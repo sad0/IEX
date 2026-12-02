@@ -708,6 +708,7 @@ local function registerOwn()
 			{ 'partyLevelSum', 'Party Level Sum', 'Average party level (spawn points, NPC level chart, AddXP2DA, rest encounters) no longer wraps when the levels add up past 255.' },
 			{ 'twoDARows', '2DA Indented Rows', '2DA files with indented rows or lines of spaces load correctly instead of corrupting memory.' },
 			{ nil, 'Unlimited Kits', 'Single-class kits past KITLIST row 256 get their class abilities (up to row 16383). Off: such kits crash or get wrong abilities, as without IEX.', 'Unlimited Kits' },
+			{ nil, 'Cumulative Caster Level (op191)', 'Casting level bonuses (op191) add up: two +1 effects give +2. Off: the last op191 effect applied sets the bonus, as without IEX.', 'Cumulative Caster Level' },
 		}
 		local entries = {}
 		for i, f in ipairs(fixes) do

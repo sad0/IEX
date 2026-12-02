@@ -25,6 +25,7 @@ set(IEX_CORE_SOURCES
     src/core/spell_slots.cpp
     src/core/spell_lists.cpp
     src/core/kit_limit.cpp
+    src/core/caster_level.cpp
     src/core/hd_tiles.cpp
     src/core/hd_mips.cpp
     src/core/engine_fix_triggers.cpp
@@ -34,6 +35,7 @@ set(IEX_CORE_SOURCES
     src/core/lua_ui.cpp
     src/core/lua_scripting.cpp
     src/core/lua_sprite_hooks.cpp
+    src/core/damage_listener.cpp
     src/core/modules.cpp
     src/core/vision.cpp
     src/core/object_ids.cpp
@@ -72,3 +74,19 @@ elseif(UNIX AND NOT APPLE)
     target_link_libraries(iex PRIVATE dl)
 endif()
 
+
+# Host tests (no game needed): cmake -DIEX_BUILD_TESTS=ON, then ctest.
+option(IEX_BUILD_TESTS "Build the host tests" OFF)
+if(IEX_BUILD_TESTS)
+    enable_testing()
+    add_executable(crit_rules_test tools/crittest/crit_rules_test.cpp)
+    target_include_directories(crit_rules_test PRIVATE src/core)
+    add_test(NAME crit_rules COMMAND crit_rules_test)
+    find_program(IEX_LUA_EXE NAMES lua lua5.4 lua5.3 lua5.2 lua5.1 luajit)
+    if(IEX_LUA_EXE)
+        add_test(NAME item_charges COMMAND ${IEX_LUA_EXE} tools/itemtest/test_items.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME damage_listener COMMAND ${IEX_LUA_EXE} tools/damagetest/test_damage.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    endif()
+endif()

@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.4.2~
+VERSION ~v0.4.3~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -19,6 +19,31 @@ ACTION_IF NOT FILE_EXISTS_IN_GAME ~x-stats.2da~ BEGIN
         MIN     MAX     DEFAULT
 >>>>>>>>
   COPY ~.../iex-inlined/x-stats.2da~ ~override/X-STATS.2DA~
+END
+
+// IEX extended stats (src/core/native_stick.cpp, docs/CRITICAL_HITS.md), set with opcode 401 (special = the stat id,
+// IDS_OF_SYMBOL (~stats~ ~IEX_CRITICAL_HIT_IMMUNITY~); param2 0 add / 1 set / 2 percent; param1 the value):
+//   IEX_CRITICAL_HIT_IMMUNITY  on the target: not 0 = its criticals are stopped, as by a helmet
+//   IEX_CRITICAL_HIT_BYPASS    on the attacker: not 0 = its critical rolls ignore helmets and the immunity
+// Each name gets the first free STATS.IDS id from 203 (the extended stat range) unless it is already there.
+ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS~ BEGIN
+  OUTER_SET iex_stat_present = 0
+  OUTER_SET iex_stat_next = 203
+  COPY_EXISTING ~stats.ids~ ~override~
+    PATCH_IF (INDEX_BUFFER (~[ %TAB%]%iex_stat%[ %TAB%]*$~) >= 0) BEGIN
+      SET iex_stat_present = 1
+    END
+    REPLACE_EVALUATE ~^[ %TAB%]*\(0x[0-9a-fA-F]+\|[0-9]+\)[ %TAB%]+[^ %TAB%%WNL%]~ BEGIN
+      SET iex_stat_value = %MATCH1%
+      PATCH_IF (iex_stat_value >= iex_stat_next) BEGIN
+        SET iex_stat_next = iex_stat_value + 1
+      END
+    END ~%MATCH0%~
+  BUT_ONLY
+  ACTION_IF NOT iex_stat_present BEGIN
+    APPEND ~stats.ids~ ~%iex_stat_next% %iex_stat%~
+  END
+  APPEND ~x-stats.2da~ ~%iex_stat% 0 1 0~ UNLESS ~^%iex_stat%[ %TAB%]~
 END
 
 // IEX class spell lists (native switch spellLists, lua/IEX_SpellLists.lua): spells past the SPWI/SPPR slots.

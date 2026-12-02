@@ -9,8 +9,9 @@
 # Private copy ~/games/hd-linux of the Linux BG2EE base with IEX, own engine_name / save folder, no intro, muted
 # (SDL_AUDIODRIVER=dummy). Loads "Chapter 1 Start" through the probe's command channel (IEX/hd_cmd.lua) and leaves
 # the game running for screenshots; only the game started here is ever closed (next run, or `pkill -f hd-linux`).
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"   # IEX_DATA, IEX_GAMES, IEX_DOCSRC, test screen, silence
 set -u
-G=$HOME/games/hd-linux
+G=$IEX_GAMES/hd-linux
 stop_game() {
   # the game and the setsid session it runs in; [G] keeps pkill from matching this script's own command line
   pkill -TERM -f "games/hd-linux/Baldurs[G]ateII" 2>/dev/null
@@ -20,8 +21,8 @@ stop_game() {
 if [ "${1:-}" = --stop ]; then stop_game; exit 0; fi
 BUILD=$1; HDFILES=$2; STEPS=${3:-}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BASE=/mnt/e/Dev/IEX-data/testgame/bg2ee-linux-2.7.3
-SAVEFROM="$HOME/.local/share/Baldur's Gate II - Enhanced Edition/save/000000007-Chapter 1 Start"
+BASE=$IEX_DATA/testgame/bg2ee-linux-2.7.3
+SAVEFROM="$IEX_DOCSRC/save/000000007-Chapter 1 Start"
 NAME="Baldur's Gate II - Enhanced Edition (IEX hd linux)"
 DOCS="$HOME/.local/share/$NAME"
 stop_game
@@ -59,7 +60,8 @@ SetPrivateProfileString('Window','h','800')
 SetPrivateProfileString('Graphics','Use Nearest Neighbour Scaling','0')
 EOF
 rm -f IEX.log IEX/hd_out.txt
-export DISPLAY=:0 SDL_AUDIODRIVER=dummy IEX_SKIP_INTRO=1
+export IEX_SKIP_INTRO=1
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 LD_PRELOAD=$G/libiex.so setsid "$G/BaldursGateII" > game.out 2>&1 < /dev/null &
 sleep 20
 echo "HD_Load('Chapter 1')" > IEX/hd_cmd.lua
