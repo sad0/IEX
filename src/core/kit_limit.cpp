@@ -1,4 +1,5 @@
 #include "kit_limit.h"
+#include "multiclass.h"
 
 #include "callsite_hook.h"
 #include "engine_types.h"
@@ -207,6 +208,9 @@ bool Install(std::string& why)
             return false;
         }
         ++g_sites;
+        // multiclass hooks the same calls later and chains through g_original (multiclass.h)
+        static_assert(sizeof(g_original) == sizeof(unsigned long long), "64-bit only");
+        MulticlassShareSite(base + s, reinterpret_cast<unsigned long long*>(&g_original));
     }
     return true;
 }

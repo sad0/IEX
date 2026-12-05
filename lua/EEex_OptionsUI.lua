@@ -685,6 +685,42 @@ local function registerOwn()
 		} } end)
 	end
 
+	-- IEX multiclasses (docs/MULTICLASS.md): Baldur.lua [IEX] keys read by src/core/multiclass.cpp. The rules apply at
+	-- once (IEX_Multiclass_SetOption); the feature switch at the next start. Every rule is the vanilla one by default.
+	if IEX_Multiclass_SetOption then
+		S.IEX_OPTIONS_TAB_MC = 'Multiclasses'
+		local entries = {}
+		local function add(id, label, desc, key, option, default, restart)
+			S[id] = label
+			S[id .. '_DESC'] = desc
+			EEex_Options_Register(id, EEex_Options_Option.new({
+				['default'] = default,
+				['type'] = EEex_Options_ToggleType.new(),
+				['accessor'] = EEex_Options_ClampedAccessor.new({ ['min'] = 0, ['max'] = 1 }),
+				['storage'] = EEex_Options_NumberLuaStorage.new({ ['section'] = 'IEX', ['key'] = key }),
+				['requiresRestart'] = restart or nil,
+				['onChange'] = option and function(o, old)
+					if old ~= nil then pcall(IEX_Multiclass_SetOption, option, o:get()) end
+				end or nil,
+			}))
+			entries[#entries + 1] = EEex_Options_DisplayEntry.new({ ['optionID'] = id, ['label'] = id,
+				['description'] = id .. '_DESC', ['widget'] = EEex_Options_ToggleWidget.new() })
+		end
+		add('IEX_Options_MC', 'Enable Multiclasses', 'The multiclasses installed with IEX (2 or 3 base classes, one kit per class) can be picked at character creation. Off: the engine knows only its own classes (characters already made with an IEX class are not usable). Read when the game starts.',
+			'Multiclass', nil, 1, true)
+		add('IEX_Options_MCWeapons', 'Best Weapon Proficiencies', 'Off (default): proficiency stars, slots and the weapon table follow the vanilla multiclass rules. On: each value is the best of the classes.',
+			'Multiclass Weapon Proficiencies', 'weapons', 0)
+		add('IEX_Options_MCItems', 'Additive Item Usability', 'Off (default): an item is usable when no class of the multiclass is barred from it, as for vanilla multiclasses. On: an item is usable when one class can use it.',
+			'Multiclass Item Usability', 'items', 0)
+		add('IEX_Options_MCRaces', 'Free Races', 'Off (default): a race can take a multiclass when it can take every vanilla multiclass made of its classes and each class alone; humans take none, as for vanilla multiclasses. On: every race can take every multiclass.',
+			'Multiclass Races', 'races', 0)
+		add('IEX_Options_FreeKits', 'Free Kits', 'Off (default): each race takes the kits the game allows it (a gnome mage is always an Illusionist). On: every race can take every kit of its class, single class or multiclass (a gnome can be any mage specialist or a generalist, a human a Dwarven Defender).',
+			'Free Kits', 'kits', 0)
+		add('IEX_Options_FreeDual', 'Free Dual Class', 'Off (default): the game\'s dual-class table decides which classes and kits may dual-class. On: every class and kit may dual-class into every class the engine can join it with (mage, fighter, cleric, thief, druid, ranger pairs of the vanilla multiclasses). Humans only, ability minimums unchanged.',
+			'Free Dual Class', 'dual', 0)
+		EEex_Options_AddTab('IEX_OPTIONS_TAB_MC', function() return { entries } end)
+	end
+
 	-- Engine fixes (src/core/engine_fixes.cpp, docs/ENGINE_FIXES.md): Baldur.lua [IEX] 'Engine Fixes' and
 	-- 'Engine Fix <name>', read when the game starts. IEX_ENGINE_FIXES / IEX_ENGINE_FIXES_OFF take precedence.
 	if IEX_EngineFixes then
@@ -709,6 +745,7 @@ local function registerOwn()
 			{ 'twoDARows', '2DA Indented Rows', '2DA files with indented rows or lines of spaces load correctly instead of corrupting memory.' },
 			{ nil, 'Unlimited Kits', 'Single-class kits past KITLIST row 256 get their class abilities (up to row 16383). Off: such kits crash or get wrong abilities, as without IEX.', 'Unlimited Kits' },
 			{ nil, 'Cumulative Caster Level (op191)', 'Casting level bonuses (op191) add up: two +1 effects give +2. Off: the last op191 effect applied sets the bonus, as without IEX.', 'Cumulative Caster Level' },
+			{ nil, 'Multiclass', 'Classes 22 and up listed in IEXMULTI.2DA (Fighter/Sorcerer, Bard/Cleric...) get their sub-classes, levels and XP split from IEX. Off: such classes behave as unknown classes, as without IEX.', 'Multiclass' },
 		}
 		local entries = {}
 		for i, f in ipairs(fixes) do

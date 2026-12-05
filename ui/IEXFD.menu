@@ -1,0 +1,84 @@
+-- Free Dual Class (lua/IEX_FreeDual.lua, docs/FREE_DUAL_STEP2.md): kit of the new class. A button added to the class
+-- screen (CHARGEN_CLASS) on the dual-class step opens IEXFD when the picked class is a free target with kits.
+-- Layout on the 1024x768 frame of CHARGEN_CLASS, as IEXMC.menu. List variable names have no '_'.
+
+menu
+{
+	name 'IEXFD'
+	align center center
+	modal
+	ignoreesc
+	onopen "IEXFD_OnOpen()"
+	label { area 0 0 1024 768  mosaic 'GUICGB'  enabled "CurrentlyInGame()" }
+	label { area 0 159 1024 609  mosaic GUISMF }
+	label
+	{
+		area 22 166 334 44
+		text lua "IEXFD_Title()"
+		text style "title"
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 340 36
+				text lua "IEXFD_KitText(rowNumber)"
+				text style "list"
+				pad 8 0 0 0
+			}
+		}
+		action "IEXFD_KitClick()"
+		rowheight 36
+		area 26 222 336 400
+		table "iexfdKits"
+		var iexfdKitRow
+		scrollbar 'GUISCRC'
+	}
+	text
+	{
+		area 414 222 574 400
+		text lua "IEXFD_Help()"
+		text style "normal"
+		scrollbar 'GUISCRC'
+	}
+	button
+	{
+		on escape
+		area 194 718 232 44
+		bam GUIOSTUL
+		text "BACK_BUTTON"
+		text style "button"
+		action "IEXFD_Close()"
+	}
+	button
+	{
+		on return
+		area 438 718 206 44
+		bam GUIOSTUM
+		text "DONE_BUTTON"
+		text style "button"
+		action "IEXFD_Close()"
+	}
+}
+
+menu
+{
+	name 'IEXFD_TEMPLATES'
+	ignoreesc
+	template
+	{
+		button
+		{
+			bam GUIOSTUM
+			text lua "IEXFD_ButtonText()"
+			text style "button"
+			enabled "IEXFD_ButtonShown()"
+			clickable lua "IEXFD_ButtonClickable()"
+			action "IEXFD_Open()"
+		}
+		name 'IEXFD_TEMPLATE_Button'
+	}
+}

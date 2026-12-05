@@ -5,6 +5,7 @@
 #include "engine_types.h"
 #include "iex_core.h"
 #include "log.h"
+#include "multiclass.h"
 #include "lua_api.h"
 #include "platform_memory.h"
 #include "reg_hook.h"
@@ -528,7 +529,12 @@ bool InstallSimulacrum()
     const Word fn = Sym(kCopySelfApply);
     g_activeInactive = Sym(kActiveInactive);
     const Word site = fn && g_activeInactive ? FindCall(fn, 0x1400, g_activeInactive) : 0;
-    return site && HookCallSite(site, g_activeInactive, reinterpret_cast<const void*>(&FixActiveInactive));
+    if (!site || !HookCallSite(site, g_activeInactive, reinterpret_cast<const void*>(&FixActiveInactive)))
+        return false;
+    // multiclass (Free Dual Class) hooks every GetActiveInactiveClasses call later and chains through it (multiclass.h)
+    static_assert(sizeof(g_activeInactive) == sizeof(unsigned long long), "64-bit only");
+    MulticlassShareSite(site, reinterpret_cast<unsigned long long*>(&g_activeInactive));
+    return true;
 }
 
 // --- 10. AddXPObject() with a negative value said "<name> gains -N experience" ---

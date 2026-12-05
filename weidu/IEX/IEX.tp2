@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.4.3~
+VERSION ~v0.5.0~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -134,15 +134,24 @@ LogFile=
     ACTION_IF FILE_EXISTS ~EEex/EEex.tp2~ AND NOT FILE_CONTAINS ~EEex/EEex.tp2~ ~IEX compatibility alias~ BEGIN
       WARN ~An EEex folder is present: the IEX alias is not installed. Remove that folder, then install IEX component 3.~
     END ELSE BEGIN
-      ACTION_IF (~%WEIDU_OS%~ STRING_EQUAL_CASE ~win32~) BEGIN
+      // Linux / macOS: WeiDU lowercases AT_NOW / AT_EXIT command lines there (seen 2026-12-04 with WeiDU v251:
+      // `cp iex/alias/eeex.tp2` failed), so the commands with their real case are in alias/iex_alias.sh, copied to a
+      // lowercase name. Only that launcher is tracked by WeiDU; EEex/EEex.tp2 stays a plain copy.
+      OUTER_SET iex_win = (~%WEIDU_OS%~ STRING_EQUAL_CASE ~win32~)
+      ACTION_IF iex_win BEGIN
         AT_NOW ~mkdir EEex 2>nul & type IEX\alias\EEex.tp2 >EEex\EEex.tp2 2>nul~
       END ELSE BEGIN
-        AT_NOW ~mkdir -p EEex; cp IEX/alias/EEex.tp2 EEex/EEex.tp2 >/dev/null~
+        COPY ~IEX/alias/iex_alias.sh~ ~iex_alias.sh~ EVALUATE_BUFFER
+        AT_NOW ~sh iex_alias.sh copy~
       END
       // Already in the log (core reinstall): WeiDU replays it, and a second install would replay every later mod.
       ACTION_IF NOT (MOD_IS_INSTALLED ~EEEX/EEEX.TP2~ ~0~ OR (FILE_EXISTS ~WeiDU.log~ AND FILE_CONTAINS ~WeiDU.log~ "^~EEEX.EEEX\.TP2~")) BEGIN
         // Not ending in .tp2 (here and in AT_NOW above): WeiDU would swallow the command.
-        AT_EXIT ~"%WEIDU_EXECUTABLE%" --no-exit-pause --noautoupdate --language 0 --skip-at-view --force-install 0 EEex/EEex.tp2 --log EEex/alias.debug~
+        ACTION_IF iex_win BEGIN
+          AT_EXIT ~"%WEIDU_EXECUTABLE%" --no-exit-pause --noautoupdate --language 0 --skip-at-view --force-install 0 EEex/EEex.tp2 --log EEex/alias.debug~
+        END ELSE BEGIN
+          AT_EXIT ~sh iex_alias.sh install~
+        END
       END
     END
   END
@@ -150,6 +159,17 @@ LogFile=
   // The EEex options screen (IEX's own menu file).
   DEFINE_ACTION_FUNCTION ~IEX_INSTALL_UI~ BEGIN
     COPY ~IEX/ui~ ~override~
+  END
+
+  // IEX multiclasses (docs/MULTICLASS.md): one class. CLASS.IDS gets the default ID (scripts can name the class),
+  // CLASTEXT a row named after the class (IEX reads it by name: CLASSID -1 never matches an engine lookup by ID).
+  DEFINE_ACTION_FUNCTION ~IEX_MC_ADD_CLASS~ INT_VAR id = 0 lower = 0 mixed = 0 desc = 0 bio = 0 brief = 0
+                                            STR_VAR name = ~~ BEGIN
+    ACTION_IF (id > 0) BEGIN
+      APPEND ~class.ids~ ~%id% %name%~ UNLESS ~^[ %TAB%]*[0-9xXa-fA-F]+[ %TAB%]+%name%[ %TAB%]*$~
+    END
+    // CLASSID KITID LOWER DESC MIXED BIOGRAPHY FALLEN BRIEFDESC (include/ee/ruletables.h:478-484, column 7 brief)
+    APPEND ~clastext.2da~ ~%name% -1 0 %lower% %desc% %mixed% %bio% 0 %brief%~ UNLESS ~^%name%[ %TAB%]~
   END
 END
 
@@ -205,3 +225,13 @@ DESIGNATED 3
 LABEL ~IEX-EEexAlias~
 REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 LAF ~IEX_INSTALL_EEEX_ALIAS~ END
+
+// IEX multiclasses (requested by Endarire, docs/MULTICLASS.md): IEXMULTI.2DA, the class names in CLASS.IDS and
+// CLASTEXT.2DA. In game, the class screen gets a Multiclass button; Baldur.lua [IEX] Multiclass = 0 turns it off.
+BEGIN ~Multiclasses (2 or 3 base classes, one kit per class)~
+DESIGNATED 4
+LABEL ~IEX-Multiclass~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+COPY ~IEX/multiclass/iexmulti.2da~ ~override/IEXMULTI.2DA~
+INCLUDE ~IEX/multiclass/iexmc.tpa~
+LAF ~IEX_INSTALL_UI~ END

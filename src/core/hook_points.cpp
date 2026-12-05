@@ -88,6 +88,9 @@ const Info kPoints[kCount] = {
     {"cumulativeCasterLevel", "feature", Kind::Feature, Result::None,
      "CGameEffectCastingLevelBonus vtable ApplyEffect: op191 effects add up instead of the last one setting the "
      "casting level bonus (caster_level.cpp)"},
+    {"multiclass", "feature", Kind::Feature, Result::None,
+     "Call sites of GetSubClasses, IsUsableSubClass, GetClassString and the CDerivedStats level functions: classes "
+     "22+ listed in IEXMULTI.2DA get their sub-classes and levels from IEX (multiclass.cpp)"},
 };
 
 struct State_ {

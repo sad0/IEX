@@ -26,6 +26,14 @@ set(IEX_CORE_SOURCES
     src/core/spell_lists.cpp
     src/core/kit_limit.cpp
     src/core/caster_level.cpp
+    src/core/multiclass.cpp
+    src/core/multiclass_rules.cpp
+    src/core/multiclass_sprite.cpp
+    src/core/multiclass_kits.cpp
+    src/core/multiclass_sites.cpp
+    src/core/free_kits.cpp
+    src/core/free_dual.cpp
+    src/core/multiclass_tables.cpp
     src/core/hd_tiles.cpp
     src/core/hd_mips.cpp
     src/core/engine_fix_triggers.cpp
@@ -47,8 +55,8 @@ set(IEX_CORE_SOURCES
     src/core/marshal.cpp
     src/core/reg_hook.cpp
     src/core/native_stick.cpp
-    src/core/hook_points.cpp
-)
+    src/core/hook_points.cpp)
+
 
 if(WIN32)
     enable_language(ASM_MASM)
@@ -82,11 +90,20 @@ if(IEX_BUILD_TESTS)
     add_executable(crit_rules_test tools/crittest/crit_rules_test.cpp)
     target_include_directories(crit_rules_test PRIVATE src/core)
     add_test(NAME crit_rules COMMAND crit_rules_test)
+    add_executable(multiclass_test tools/multiclass/unit_test.cpp)
+    target_include_directories(multiclass_test PRIVATE src/core)
+    add_test(NAME multiclass COMMAND multiclass_test ${CMAKE_CURRENT_SOURCE_DIR}/weidu/IEX/multiclass/iexmulti.2da)
     find_program(IEX_LUA_EXE NAMES lua lua5.4 lua5.3 lua5.2 lua5.1 luajit)
     if(IEX_LUA_EXE)
         add_test(NAME item_charges COMMAND ${IEX_LUA_EXE} tools/itemtest/test_items.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME damage_listener COMMAND ${IEX_LUA_EXE} tools/damagetest/test_damage.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME free_kits COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_kits.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME free_dual COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_dual.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME multiclass_ui COMMAND ${IEX_LUA_EXE} tools/multiclass/test_ui.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

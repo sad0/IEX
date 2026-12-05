@@ -6,6 +6,7 @@
 // the sprite hooks), active while a listener exists. Mods reach them through IEX_NativeHook_AddListener or, for
 // EEex_Hook* requests (StickLuaFunctions), through the router (lua/IEX_HookRequests.lua).
 #include "native_stick.h"
+#include "multiclass.h"
 
 #include "callsite_hook.h"
 #include "crit_rules.h"
@@ -603,7 +604,11 @@ void InstallStickHooks()
         int sites = 0;
         for (const char* name : {"IEX_Site_ProfMaxGet0", "IEX_Site_ProfMaxGet1", "IEX_Site_ProfMaxGet2"})
             if (const Word s = SiteOf(name))
-                sites += HookCallSite(s, g_classProfFn, reinterpret_cast<const void*>(&HookClassProficiency)) ? 1 : 0;
+                if (HookCallSite(s, g_classProfFn, reinterpret_cast<const void*>(&HookClassProficiency))) {
+                    ++sites;
+                    static_assert(sizeof(Word) == sizeof(unsigned long long), "64-bit only");
+                    MulticlassShareSite(s, reinterpret_cast<unsigned long long*>(&g_classProfFn));
+                }
         Mark(kProfMax, sites == 3);
         if (sites != 0 && sites != 3)
             Log("[stick] proficiency maximum: only %d of 3 GetClassProficiency call sites hooked", sites);

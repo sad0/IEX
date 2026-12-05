@@ -1,0 +1,466 @@
+// Host test of src/core/multiclass_logic.h (no game needed): cmake -DIEX_BUILD_TESTS=ON, ctest -R multiclass.
+#include "multiclass_logic.h"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace iex::multiclass;
+
+static int g_failures = 0;
+
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                \
+            ++g_failures;                                                              \
+        }                                                                              \
+    } while (0)
+
+static Row MakeRow(std::initializer_list<std::uint8_t> subs, const char* name = "X")
+{
+    Row r;
+    for (std::uint8_t s : subs)
+        r.sub[r.count++] = s;
+    std::snprintf(r.name, sizeof(r.name), "%s", name);
+    return r;
+}
+
+struct FakeCells : Cells {
+    std::vector<std::string> cols;
+    std::vector<std::string> rows;
+    std::vector<std::vector<std::string>> cells;
+    const char* Cell(int c, int r) const override
+    {
+        return r < static_cast<int>(cells.size()) && c < static_cast<int>(cells[r].size()) ? cells[r][c].c_str() : "";
+    }
+    const char* ColumnName(int c) const override { return cols[c].c_str(); }
+    const char* RowName(int r) const override { return rows[r].c_str(); }
+    int Columns() const override { return static_cast<int>(cols.size()); }
+    int Rows() const override { return static_cast<int>(rows.size()); }
+};
+
+static void TestIds()
+{
+    CHECK(!IsFreeId(21));
+    CHECK(IsFreeId(22));
+    CHECK(IsFreeId(100));
+    CHECK(!IsFreeId(101));   // ANKHEG
+    CHECK(!IsFreeId(202));   // MAGE_ALL
+    CHECK(!IsFreeId(210));   // WIZARD_EYE / no toolbar
+    CHECK(IsFreeId(213));    // TOWN_GUARD: used by nothing (scan_class_ids.py)
+    CHECK(IsFreeId(113) && IsFreeId(150) && IsFreeId(176));
+    CHECK(!IsFreeId(112) && !IsFreeId(151) && !IsFreeId(159) && !IsFreeId(132) && !IsFreeId(189));
+    CHECK(IsFreeId(214));
+    CHECK(IsFreeId(218));
+    CHECK(!IsFreeId(219));
+    CHECK(!IsFreeId(223));
+    CHECK(IsFreeId(224));
+    CHECK(IsFreeId(254));
+    CHECK(!IsFreeId(255));
+    int free = 0;
+    for (unsigned id = 0; id < 256; ++id)
+        free += IsFreeId(id) ? 1 : 0;
+    CHECK(free == 124);
+}
+
+static void TestCheck()
+{
+    CHECK(Check(22, MakeRow({kFighter, kSorcerer})) == nullptr);
+    CHECK(Check(22, MakeRow({kCleric, kBard, kMonk})) == nullptr);
+    CHECK(Check(22, MakeRow({kMage, kBard})) == nullptr);          // both memorize: one book, like cleric/ranger
+    CHECK(Check(22, MakeRow({kSorcerer, kBard})) != nullptr);
+    CHECK(Check(22, MakeRow({kMage, kSorcerer})) != nullptr);
+    CHECK(Check(22, MakeRow({kShaman, kRanger})) != nullptr);
+    CHECK(Check(22, MakeRow({kShaman, kCleric})) != nullptr);
+    CHECK(Check(22, MakeRow({kShaman, kFighter, kThief})) == nullptr);
+    CHECK(Check(22, MakeRow({kFighter})) != nullptr);
+    CHECK(Check(22, MakeRow({kFighter, kFighter})) != nullptr);
+    CHECK(Check(22, MakeRow({kFighter, 7})) != nullptr);            // a multiclass is not a sub-class
+    CHECK(Check(7, MakeRow({kFighter, kMage})) != nullptr);         // vanilla ID
+    CHECK(Check(151, MakeRow({kFighter, kSorcerer})) != nullptr);   // creature ID
+    CHECK(Check(0, MakeRow({kFighter, kPaladin})) == nullptr);      // no default ID; two warriors are fine
+}
+
+static void TestLevels()
+{
+    // Fighter / Sorcerer / Thief: levels 7, 6, 8; 90000 XP; +1 mage casting bonus.
+    const Row r = MakeRow({kFighter, kSorcerer, kThief});
+    Levels s;
+    s.level[0] = 7;
+    s.level[1] = 6;
+    s.level[2] = 8;
+    s.xp = 90000;
+    s.bonusMage = 1;
+    CHECK(Slot(r, kFighter) == 0 && Slot(r, kSorcerer) == 1 && Slot(r, kThief) == 2);
+    CHECK(Slot(r, kMage) == 1);       // the wizard side asked as MAGE
+    CHECK(Slot(r, kCleric) == 0);     // absent: LEVEL, as the engine
+    CHECK(LevelOf(r, s, kThief) == 8);
+    CHECK(AverageLevel(r, s) == 7);   // 21 / 3
+    s.level[2] = 9;
+    CHECK(AverageLevel(r, s) == 8);   // 22 / 3 rounded up
+    CHECK(MaximumLevel(r, s) == 9);
+    CHECK(XP(r, s) == 30000);
+    CHECK(WarriorLevel(r, s) == 7);
+    CHECK(WizardLevel(r, s) == 6);
+    CHECK(RogueLevel(r, s) == 9);
+    CHECK(PriestLevel(r, s) == 0);
+    CHECK(ClassLevel(r, s, 1) == 6 && ClassLevel(r, s, 3) == 0 && ClassLevel(r, s, 4) == 9 && ClassLevel(r, s, 2) == 7);
+    CHECK(WizardLevelCast(r, s) == 7);
+    std::uint8_t cast = 0;
+    CHECK(!PriestLevelCast(r, s, cast));
+    CHECK(HalfCaster(r) == 0);
+
+    // Paladin / Bard: no full priest, paladin rule left to the engine; bard casts at its level.
+    const Row pb = MakeRow({kPaladin, kBard});
+    Levels t;
+    t.level[0] = 10;
+    t.level[1] = 11;
+    t.xp = 100001;
+    CHECK(XP(pb, t) == 50000);
+    CHECK(WarriorLevel(pb, t) == 10 && RogueLevel(pb, t) == 11 && WizardLevel(pb, t) == 0);
+    CHECK(WizardLevelCast(pb, t) == 11);
+    CHECK(!PriestLevelCast(pb, t, cast) && HalfCaster(pb) == kPaladin);
+    CHECK(Slot(pb, kFighter) == 0);   // warrior side asked as FIGHTER
+    CHECK(Slot(pb, kThief) == 1);     // rogue side asked as THIEF
+
+    // Druid / Monk: priest cast level, monk counts as warrior and rogue.
+    const Row dm = MakeRow({kDruid, kMonk});
+    Levels u;
+    u.level[0] = 5;
+    u.level[1] = 4;
+    u.bonusCleric = 2;
+    CHECK(PriestLevelCast(dm, u, cast) && cast == 7);
+    CHECK(WarriorLevel(dm, u) == 4 && RogueLevel(dm, u) == 4 && PriestLevel(dm, u) == 5);
+    CHECK(Slot(dm, kCleric) == 0);
+    CHECK(WizardLevelCast(dm, u) == 1);
+}
+
+static void TestLoad()
+{
+    FakeCells t;
+    t.cols = {"CLASS", "SUB1", "SUB2", "SUB3"};
+    t.rows = {"FIGHTER_SORCERER", "SORCERER_BARD", "CLERIC_BARD_MONK", "BAD_ID", "DUP", "SHORT", "FIGHTER_PALADIN",
+              "SORCERER_FIGHTER"};
+    t.cells = {
+        {"22", "2", "19", "*"},
+        {"23", "19", "5", "0"},
+        {"24", "3", "5", "20"},
+        {"151", "2", "19", "0"},
+        {"22", "4", "19", "0"},
+        {"25", "2", "", ""},
+        {"*", "2", "6", "0"},
+        {"26", "19", "2", "0"},
+    };
+    Table table;
+    std::vector<std::string> refused;
+    const LoadResult res = Load(t, table, [&](const char* row, const char*) { refused.push_back(row); });
+    CHECK(res.added == 3);
+    CHECK(res.refused == 5);
+    CHECK(table.Size() == 3);
+    const Row* fs = table.Find(22);
+    CHECK(fs && fs->count == 2 && fs->sub[0] == kFighter && fs->sub[1] == kSorcerer &&
+          std::string(fs->name) == "FIGHTER_SORCERER");
+    const Row* cbm = table.Find(24);
+    CHECK(cbm && cbm->count == 3 && cbm->sub[2] == kMonk);
+    CHECK(!table.Find(23) && !table.Find(150) && !table.Find(25) && !table.Find(7));
+    CHECK(refused.size() == 5 && refused[0] == "SORCERER_BARD" && refused[2] == "DUP" &&
+          refused[4] == "SORCERER_FIGHTER");  // same sub-classes as FIGHTER_SORCERER
+    // a row without a default ID has no ID until the game maps one
+    const int fp = table.RowOf("fighter_paladin");
+    CHECK(fp == 2 && table.IdOf(fp) == 0 && table.At(fp)->defaultId == 0);
+
+    // per-game IDs: FIGHTER_PALADIN takes 22 in this game, FIGHTER_SORCERER loses it
+    CHECK(table.Map(22, fp));
+    CHECK(table.Find(22) == table.At(fp) && table.IdOf(0) == 0 && table.IdOf(fp) == 22);
+    CHECK(!table.Map(151, fp) && !table.Map(22, 9));
+    CHECK(table.Map(24, fp));   // a row has one ID: 22 is free again, CLERIC_BARD_MONK lost 24
+    CHECK(!table.Find(22) && table.Find(24) == table.At(fp) && table.IdOf(1) == 0);
+    CHECK(table.Map(22, 0) && table.Find(22) == table.At(0));
+    table.ResetMap();
+    CHECK(table.Find(22) == table.At(0) && table.Find(24) == table.At(1) && table.IdOf(fp) == 0);
+
+    FakeCells noCols;
+    noCols.cols = {"ID", "A", "B"};
+    noCols.rows = {"X"};
+    noCols.cells = {{"22", "2", "19"}};
+    Table empty;
+    CHECK(Load(noCols, empty, [](const char*, const char*) {}).added == 0 && empty.Size() == 0);
+}
+
+// The shipped table (weidu/IEX/multiclass/iexmulti.2da, tools/multiclass/gen_table.py): every row loads.
+static void TestShippedTable(const char* path)
+{
+    std::ifstream in(path);
+    CHECK(in.good());
+    if (!in.good())
+        return;
+    std::string line;
+    std::getline(in, line);  // 2DA V1.0
+    std::getline(in, line);  // default
+    FakeCells t;
+    std::getline(in, line);
+    {
+        std::istringstream cols(line);
+        std::string c;
+        while (cols >> c)
+            t.cols.push_back(c);
+    }
+    while (std::getline(in, line)) {
+        std::istringstream words(line);
+        std::string label, w;
+        if (!(words >> label))
+            continue;
+        t.rows.push_back(label);
+        t.cells.emplace_back();
+        while (words >> w)
+            t.cells.back().push_back(w);
+    }
+    Table table;
+    int refused = 0;
+    const LoadResult res = Load(t, table, [&](const char* row, const char* why) {
+        std::printf("shipped row %s refused: %s\n", row, why);
+        ++refused;
+    });
+    CHECK(refused == 0);
+    CHECK(res.added == 157);
+    int fixed = 0;
+    for (int i = 0; i < table.Size(); ++i)
+        fixed += table.At(i)->defaultId ? 1 : 0;
+    CHECK(fixed == 124);
+    const Row* fs = table.Find(23);
+    CHECK(fs && std::string(fs->name) == "FIGHTER_SORCERER" && fs->sub[0] == kFighter && fs->sub[1] == kSorcerer);
+}
+
+// Sprite helpers, checked against the engine's own lists for classes 1-21 (a vanilla class as a Row of its
+// sub-classes): OfType's group lists, GetSecretDoorDetection's masks
+//
+static void TestSprite()
+{
+    const std::vector<std::vector<std::uint8_t>> vanilla = {
+        {}, {kMage}, {kFighter}, {kCleric}, {kThief}, {kBard}, {kPaladin}, {kFighter, kMage}, {kFighter, kCleric},
+        {kFighter, kThief}, {kFighter, kMage, kThief}, {kDruid}, {kRanger}, {kMage, kThief}, {kCleric, kMage},
+        {kCleric, kThief}, {kFighter, kDruid}, {kFighter, kMage, kCleric}, {kCleric, kRanger}, {kSorcerer}, {kMonk},
+        {kShaman},
+    };
+    struct Group {
+        std::uint8_t id;
+        std::vector<int> members;
+    };
+    const Group groups[] = {
+        {kMageAll, {1, 7, 10, 13, 14, 17, 19}}, {kFighterAll, {2, 7, 8, 9, 10, 16, 17, 20}},
+        {kClericAll, {3, 8, 14, 15, 17, 18}}, {kThiefAll, {4, 9, 10, 13, 15}}, {kBardAll, {5}},
+        {kPaladinAll, {6}}, {kDruidAll, {11, 16, 21}}, {kRangerAll, {12, 18}},
+    };
+    for (int id = 1; id <= 21; ++id) {
+        Row r;
+        for (std::uint8_t c : vanilla[id])
+            r.sub[r.count++] = c;
+        for (const Group& g : groups) {
+            bool member = false;
+            for (int m : g.members)
+                member = member || m == id;
+            CHECK(MatchesClassGroup(r, g.id) == member);
+        }
+        const DoorRow expect = ((1u << id) & 0x2759ccu) ? DoorRow::WarriorPriest
+                               : ((1u << id) & 0x10a630u) ? DoorRow::Rogue
+                                                          : DoorRow::Wizard;
+        CHECK(SecretDoorRow(r) == expect);
+    }
+    // Single classes and other multiclasses never match a multiclass.
+    CHECK(!MatchesClassGroup(MakeRow({kFighter, kSorcerer}), kMage));
+    CHECK(!MatchesClassGroup(MakeRow({kFighter, kSorcerer}), 7));
+    CHECK(MatchesClassGroup(MakeRow({kFighter, kSorcerer}), kMageAll));
+    CHECK(MatchesClassGroup(MakeRow({kMonk, kMage}), kFighterAll));
+    CHECK(!MatchesClassGroup(MakeRow({kPaladin, kMage}), kFighterAll));
+    CHECK(MatchesClassGroup(MakeRow({kShaman, kThief}), kDruidAll));
+    CHECK(SecretDoorRow(MakeRow({kPaladin, kRanger})) == DoorRow::WarriorPriest);
+    CHECK(SecretDoorRow(MakeRow({kMage, kSorcerer})) == DoorRow::Wizard);
+    CHECK(SecretDoorRow(MakeRow({kRanger, kMonk})) == DoorRow::Rogue);
+    CHECK(SecretDoorChance(DoorRow::Wizard, 15) == 15);
+    CHECK(SecretDoorChance(DoorRow::WarriorPriest, 25) == 30 && SecretDoorChance(DoorRow::WarriorPriest, 5) == 10);
+    CHECK(SecretDoorChance(DoorRow::Rogue, 15) == 25 && SecretDoorChance(DoorRow::Rogue, 10) == 20);
+    CHECK(SecretDoorChance(DoorRow::Rogue, 100) == 100);
+
+    const std::uint8_t level[] = {5, 7, 7};
+    const std::uint32_t remaining[] = {300, 300, 900};
+    ExperiencePick p = PickExperience(3, level, remaining);
+    CHECK(p.highest == 1 && p.nearest == 1);  // first highest level, last of the least remaining
+    const std::uint32_t negative[] = {100, 0xfffffff0u, 50};  // XP above the next level: huge as DWORD
+    p = PickExperience(3, level, negative);
+    CHECK(p.nearest == 2);
+    const std::uint8_t zero[] = {0, 0};
+    p = PickExperience(2, zero, remaining);
+    CHECK(p.highest == 0 && p.nearest == 1);
+}
+
+// multiclass_rules.cpp: the engine's 12 multiclasses must come out as the engine hardcodes them.
+static void TestRules()
+{
+    // GetHPCONBonus WARRIOR column.
+    CHECK(UsesWarriorConColumn(MakeRow({kFighter, kMage})));
+    CHECK(UsesWarriorConColumn(MakeRow({kCleric, kRanger})));
+    CHECK(!UsesWarriorConColumn(MakeRow({kCleric, kMage})));
+    CHECK(!UsesWarriorConColumn(MakeRow({kMonk, kThief})));
+    CHECK(UsesWarriorConColumn(MakeRow({kPaladin, kCleric})));
+    // Hit-dice cap: 10 only for M/T among the engine's multis.
+    CHECK(HitDiceCap(MakeRow({kMage, kThief})) == 10);
+    CHECK(HitDiceCap(MakeRow({kFighter, kMage, kThief})) == 9);
+    CHECK(HitDiceCap(MakeRow({kFighter, kThief})) == 9);
+    CHECK(HitDiceCap(MakeRow({kCleric, kThief})) == 9);
+    CHECK(HitDiceCap(MakeRow({kSorcerer, kThief})) == 10);
+    CHECK(HitDiceCap(MakeRow({kBard, kMage})) == 10);
+    CHECK(HitDiceCap(MakeRow({kMonk, kMage})) == 9);
+    // Proficiency / animation part.
+    CHECK(LeadingSub(MakeRow({kFighter, kMage})) == kFighter);
+    CHECK(LeadingSub(MakeRow({kFighter, kMage, kCleric})) == kFighter);
+    CHECK(LeadingSub(MakeRow({kCleric, kRanger})) == kRanger);
+    CHECK(LeadingSub(MakeRow({kMage, kThief})) == kThief);
+    CHECK(LeadingSub(MakeRow({kCleric, kMage})) == kCleric);
+    CHECK(LeadingSub(MakeRow({kCleric, kThief})) == kCleric);
+    CHECK(LeadingSub(MakeRow({kSorcerer, kDruid})) == kDruid);
+    CHECK(LeadingSub(MakeRow({kMonk, kMage})) == kMonk);
+    CHECK(LeadingSub(MakeRow({kMonk, kPaladin})) == kMonk);
+    CHECK(LeadingSub(MakeRow({kBard, kSorcerer})) == kBard);
+    // Level-up abilities: FIRST_LEVEL 1, RATE 0.5, no change level.
+    {
+        LevelUpPart p[2];
+        p[0].firstLevel = 1; p[0].rate = 0.5f; p[0].changeLevel = 0xffffffffu; p[0].oldLevel = 0; p[0].newLevel = 3;
+        p[1].firstLevel = 4; p[1].rate = 1.0f; p[1].changeLevel = 6; p[1].newRate = 2.0f; p[1].oldLevel = 5;
+        p[1].newLevel = 7;
+        // part 0: (3 + 1 - 1) * 0.5 = 1; part 1: (7 - 5) * 1 = 2, + (7 + 1 - 6) * (2 - 1) = 2.
+        CHECK(LevelUpAbilities(p, 2) == 5);
+        p[1].newRate = 30.0f;
+        CHECK(LevelUpAbilities(p, 2) == kMaxLevelUpAbilities);
+        LevelUpPart never;  // unreadable row
+        never.firstLevel = never.changeLevel = 0xffffffffu;
+        never.newLevel = 40;
+        CHECK(LevelUpAbilities(&never, 1) == 0);
+        const std::uint32_t lv[3] = {18, 14, 1};
+        CHECK(LevelUpFlags(MakeRow({kMage, kCleric}), lv) == 0x31);
+        CHECK(LevelUpFlags(MakeRow({kSorcerer, kShaman}), lv) == 0x01);
+        CHECK(LevelUpFlags(MakeRow({kFighter, kDruid}), lv) == 0x11);
+    }
+    // Hit points: new character at level 1 (averaged, divisor 1), new character above 1, level-up.
+    {
+        const Row r = MakeRow({kFighter, kMage, kThief});
+        int marks = 0;
+        auto roll = [](std::uint8_t sub, bool first, int divisor) { return (first ? 100 : sub * 12) / divisor; };
+        // (24 + 12 + 48) / 3 = 28
+        CHECK(MultiHitPoints(r, true, 1, roll, [&] { ++marks; }) == 28);
+        CHECK(marks == 0);
+        // first levels (300 / 3 = 100) + (8 + 4 + 16) = 128
+        CHECK(MultiHitPoints(r, true, 3, roll, [&] { ++marks; }) == 128);
+        CHECK(marks == 1);
+        CHECK(MultiHitPoints(r, false, 3, roll, [&] { ++marks; }) == 28);
+        CHECK(marks == 1);
+    }
+    // CON bonus total: levels 10 + 10 capped at 9 * 2 = 18, * 2 / 2.
+    {
+        Levels s;
+        s.level[0] = 10;
+        s.level[1] = 10;
+        CHECK(ConBonusTotal(MakeRow({kFighter, kMage}), s, 2) == 18);
+        CHECK(ConBonusTotal(MakeRow({kMage, kThief}), s, 2) == 20);
+        s.level[1] = 3;
+        CHECK(ConBonusTotal(MakeRow({kFighter, kMage}), s, 3) == 19);  // 13 * 3 / 2
+    }
+}
+
+// WEAPPROF.2DA of BG2EE 2.7.3 (read on the test install): the rule rebuilds the engine's own multiclass columns from
+// their parts' columns. Columns: MAGE FIGHTER CLERIC THIEF BARD PALADIN DRUID RANGER, then the 10 multiclasses
+// FM FC FT FMT MT CM CT FD FMC CR.
+static void TestWeapons()
+{
+    struct R { int single[8]; int multi[10]; };
+    const R rows[] = {
+        {{0, 5, 0, 0, 1, 2, 0, 2}, {2, 0, 2, 2, 0, 0, 0, 0, 0, 0}},  // LARGE_SWORD
+        {{1, 5, 0, 1, 1, 2, 0, 2}, {2, 0, 2, 2, 1, 0, 0, 0, 0, 0}},  // SMALL_SWORD
+        {{1, 5, 1, 1, 1, 2, 1, 2}, {2, 2, 2, 2, 1, 1, 1, 2, 2, 2}},  // BLUNT
+        {{0, 5, 0, 1, 1, 2, 0, 2}, {2, 0, 2, 2, 1, 0, 0, 0, 0, 0}},  // LONGSWORD
+        {{1, 5, 0, 1, 1, 2, 1, 2}, {2, 0, 2, 2, 1, 0, 0, 2, 0, 0}},  // DAGGER
+        {{0, 5, 1, 0, 1, 2, 0, 2}, {2, 2, 2, 2, 0, 1, 1, 0, 2, 2}},  // WARHAMMER
+        {{0, 2, 1, 1, 1, 2, 1, 2}, {2, 2, 2, 2, 1, 1, 1, 2, 2, 2}},  // 2HANDED
+        {{0, 3, 1, 1, 1, 3, 1, 3}, {3, 3, 3, 3, 1, 1, 1, 3, 3, 3}},  // 2WEAPON
+    };
+    auto col = [](std::uint8_t c) {
+        switch (c) {
+        case kMage: return 0; case kFighter: return 1; case kCleric: return 2; case kThief: return 3;
+        case kBard: return 4; case kPaladin: return 5; case kDruid: return 6; default: return 7;
+        }
+    };
+    const Row multis[] = {
+        MakeRow({kFighter, kMage}), MakeRow({kFighter, kCleric}), MakeRow({kFighter, kThief}),
+        MakeRow({kFighter, kMage, kThief}), MakeRow({kMage, kThief}), MakeRow({kCleric, kMage}),
+        MakeRow({kCleric, kThief}), MakeRow({kFighter, kDruid}), MakeRow({kFighter, kMage, kCleric}),
+        MakeRow({kCleric, kRanger})};
+    for (const R& w : rows) {
+        for (std::size_t m = 0; m < 10; ++m) {
+            const Row& r = multis[m];
+            int parts[3] = {};
+            for (int i = 0; i < r.count; ++i)
+                parts[i] = w.single[col(r.sub[i])];
+            CHECK(WeaponProficiency(r, parts, w.multi, false) == w.multi[m]);
+        }
+        // best of the parts: fighter/cleric gets the fighter's 5 stars in large swords
+        int fc[3] = {w.single[1], w.single[2]};
+        CHECK(WeaponProficiency(MakeRow({kFighter, kCleric}), fc, w.multi, true) == (fc[0] > fc[1] ? fc[0] : fc[1]));
+    }
+}
+
+// Virtual class rows: each rule gives back the engine's multiclass rows of BG2EE 2.7.3 from their parts' rows.
+static std::string Combine(CellRule rule, std::initializer_list<const char*> cells, const char* def = "0")
+{
+    const char* c[3] = {};
+    int n = 0;
+    for (const char* x : cells)
+        c[n++] = x;
+    char out[32];
+    return CombineCells(rule, c, n, def, out, sizeof(out)) ? std::string(out) : std::string("<default>");
+}
+
+static void TestTables()
+{
+    CHECK(Combine(CellRule::Max, {nullptr, "40"}) == "40");          // THIEFSKL FIGHTER_THIEF START_POINTS
+    CHECK(Combine(CellRule::Max, {nullptr, nullptr}) == "<default>");
+    CHECK(Combine(CellRule::Min, {"4", "2"}) == "2");                // NUMWSLOT FIGHTER_MAGE
+    CHECK(Combine(CellRule::Min, {"2", "3"}) == "2");                // NUMWSLOT CLERIC_RANGER
+    CHECK(Combine(CellRule::Min, {"1", "0"}) == "0");                // ALIGNMNT FIGHTER_DRUID C_G
+    CHECK(Combine(CellRule::Max, {"9", "12"}) == "12");              // ABCLASRQ FIGHTER_DRUID MIN_WIS
+    CHECK(Combine(CellRule::Min, {"2", "5"}) == "2");                // CLSWPBON FIGHTER_MAGE ZERO_SKILL_THAC0
+    CHECK(Combine(CellRule::Min, {"3", "5"}) == "3");                // CLSWPBON CLERIC_MAGE
+    CHECK(Combine(CellRule::Min, {"1", "0", nullptr}, "1") == "0");  // FALLEN: a BLACKGUARD part never falls
+    CHECK(Combine(CellRule::Sum, {"-2", "0"}) == "-2");              // ABCLSMOD BEAST_FRIEND part
+    CHECK(Combine(CellRule::Min, {"*", "*"}, "*") == "0");           // CLASTHAC: "*" reads as 0
+    CHECK(Combine(CellRule::First, {nullptr, "*", "Th0"}) == "Th0"); // LUABBR
+    CHECK(Combine(CellRule::Max, {"15", "100"}) == "100");
+    // STRTGOLD (SIDES ROLLS MODIFIER MULTIPLIER): FIGHTER > CLERIC > THIEF > MAGE, as FIGHTER_MAGE = FIGHTER,
+    // MAGE_THIEF = THIEF, CLERIC_THIEF = CLERIC, CLERIC_RANGER = RANGER.
+    const long fighter = StartingGold2(4, 5, 0, 10), mage = StartingGold2(4, 1, 1, 10);
+    const long cleric = StartingGold2(6, 3, 0, 10), thief = StartingGold2(6, 2, 0, 10);
+    CHECK(fighter > cleric && cleric > thief && thief > mage);
+    CHECK(MadeOfParts(kVanillaMultiParts[2], MakeRow({kFighter, kThief, kDruid})));   // FIGHTER_THIEF
+    CHECK(!MadeOfParts(kVanillaMultiParts[3], MakeRow({kFighter, kThief, kDruid})));  // FIGHTER_MAGE_THIEF
+}
+
+int main(int argc, char** argv)
+{
+    if (argc > 1)
+        TestShippedTable(argv[1]);
+    TestIds();
+    TestCheck();
+    TestLevels();
+    TestLoad();
+    TestSprite();
+    TestRules();
+    TestWeapons();
+    TestTables();
+    if (g_failures) {
+        std::printf("%d failure(s)\n", g_failures);
+        return 1;
+    }
+    std::printf("multiclass logic: all tests passed\n");
+    return 0;
+}
