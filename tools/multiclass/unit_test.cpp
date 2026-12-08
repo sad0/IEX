@@ -445,6 +445,29 @@ static void TestTables()
     CHECK(!MadeOfParts(kVanillaMultiParts[3], MakeRow({kFighter, kThief, kDruid})));  // FIGHTER_MAGE_THIEF
 }
 
+static void TestRemoveAbilities()
+{
+    std::uint8_t live = 0, next = 0;
+    const std::uint8_t a[] = {kFighter, kDruid, kMage};  // fighter -> DRUID_MAGE: keep both books
+    RemoveAbilitiesPair(a, 3, live, next);
+    CHECK(live == kMage && next == kCleric);
+    const std::uint8_t b[] = {kFighter, kMage, kDruid};  // FIGHTER_MAGE -> druid
+    RemoveAbilitiesPair(b, 3, live, next);
+    CHECK(live == kMage && next == kCleric);
+    const std::uint8_t c[] = {kFighter, kCleric, kRanger};  // racial enemy kept
+    RemoveAbilitiesPair(c, 3, live, next);
+    CHECK(live == kRanger && next == kRanger);
+    const std::uint8_t d[] = {kThief, kMage, kCleric};  // three needs, no ranger
+    RemoveAbilitiesPair(d, 3, live, next);
+    CHECK(live == kRanger && next == kMage);
+    const std::uint8_t e[] = {kFighter, kPaladin, kMonk};
+    RemoveAbilitiesPair(e, 3, live, next);
+    CHECK(live == kCleric && next == kThief);
+    const std::uint8_t f[] = {kFighter};
+    RemoveAbilitiesPair(f, 1, live, next);
+    CHECK(live == kFighter && next == kFighter);
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1)
@@ -457,6 +480,12 @@ int main(int argc, char** argv)
     TestRules();
     TestWeapons();
     TestTables();
+    TestRemoveAbilities();
+    CHECK(ProfSlotsFormula(1, 3, 0, 1) == 1);
+    CHECK(ProfSlotsFormula(1, 3, 2, 3) == 1);
+    CHECK(ProfSlotsFormula(1, 3, 3, 5) == 0);
+    CHECK(ProfSlotsFormula(4, 4, 0, 1) == 4);
+    CHECK(ProfSlotsFormula(4, 0, 2, 3) == 0);
     if (g_failures) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

@@ -1,4 +1,4 @@
-# Free kits and free dual-class
+# Free kits, free dual-class and free rules
 
 Two options of the multiclass module, **off by default** (IEX does not change the game's rules unless asked).
 Options screen, tab *Multiclasses*, or Baldur.lua section `[IEX]`. Code: `src/core/free_kits.cpp`,
@@ -49,6 +49,25 @@ New target classes (paladin, bard, monk, sorcerer, shaman), old classes the engi
 "original class" bits for fighter, mage, cleric, thief, druid, ranger only) and a kit for the new class need IEX's own
 dual-class code: IEX class IDs for the new pairs (docs/MULTICLASS.md), a replacement for `MakeDualClass`, the
 inactive-class rules for those IDs and the second kit in LOCALS (`IEXMCKIT2`, `src/core/multiclass_kits.cpp`).
+
+## Free rules (2026-12-07)
+
+Options of the same tab, all **off by default**. They only lift restrictions: no value is invented (John). Engine
+tables are answered in `FreeRulesCell` (`src/core/free_kits.cpp`, hook of `C2DArray::GetAt`); the 2DA files IEX's
+own Lua reads (`EEex_Resource_Load2DA`) get the same answers (`lua/IEX_FreeRules.lua`, `Array2DA:getAtLabels`).
+
+| Baldur.lua [IEX] key | On |
+|---|---|
+| `Multiclass Races` (Free Races) | every CLSRCREQ.2DA cell is 1: every race takes every class, vanilla multiclass (humans too: `UpdateClassPanel`) and kit the game lists, and may dual-class (row `DUALCLASS`, `IsDualClassButtonClickable`) |
+| `No Ability Minimums` | ABRACERQ / ABCLASRQ `MIN_` cells are 3, the lowest 3d6 roll (`RollAbility`; 0 would let the minus button wrap the BYTE minimum); ABDCSCRQ / ABDCDSRQ `MIN_` cells are 0. Race maximums stay |
+| `No Alignment Limits` | every ALIGNMNT.2DA cell is 1 (`IsValidAlignment`) |
+| `No Reputation Fall` | every FALLEN.2DA cell is 0: `CGameSprite::CheckReputation` only makes a paladin or ranger fall when `CanFall` (its only reader) reads 1. Story falls (`RemovePaladinHood` / `RemoveRangerHood`, ACTION.IDS 281 / 282, in AR2901-AR2905, DORN.BCS and dialogs; BALDUR.BCS has none) are unchanged |
+| `Fighter Multiclass Weapons` | a multiclass (not a dual-class) with a fighter part reaches the single-class fighter's WEAPPROF maximum (BG2EE 2.7.3: FIGHTER 5, fighter multiclasses 2 in weapons). Fighting styles are unchanged: no class goes above 2 stars in two-handed, sword and shield or single weapon in the game, and STYLBONU.2DA has no 3-star row for them |
+
+Game files read on 2026-12-07 (BG2EE 2.7.3 Linux BIFFs, nothing in override): WEAPPROF, PROFSMAX, STYLBONU, ACTION.IDS,
+every BCS and DLG for the fall actions.
+
+Extended dual-class (a two-class creature dual-classes into a third class): `docs/FREE_DUAL_EXT.md`.
 
 ## Platforms
 

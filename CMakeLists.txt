@@ -103,6 +103,8 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_dual COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_dual.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME free_rules COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_rules.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME multiclass_ui COMMAND ${IEX_LUA_EXE} tools/multiclass/test_ui.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()

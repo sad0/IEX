@@ -46,7 +46,7 @@ constexpr const char* kGetShare = "_ZN16CGameObjectArray8GetShareEiPP11CGameObje
 
 lua_State* g_L = nullptr;
 Word g_activeInactive = 0, g_dualPanel = 0, g_dualButton = 0, g_done = 0, g_getDualClass = 0, g_makeDual = 0,
-     g_makeDualChar = 0, g_selected = 0, g_chooseMage = 0;
+     g_makeDualChar = 0, g_selected = 0, g_chooseMage = 0, g_removeAbilities = 0, g_removeAbilitiesChar = 0;
 
 // Calls a Lua global with integer arguments; returns its integer result (or `fallback`).
 long long CallLua(const char* fn, const long long* args, int n, long long fallback)
@@ -105,7 +105,7 @@ void HookDualPanel(void* screen, void* sprite)
 {
     reinterpret_cast<void (*)(void*, void*)>(g_dualPanel)(screen, sprite);
     static const std::uint32_t objectId = SpriteField("CGameObject", "m_id");
-    if (Opt().freeDual && sprite && objectId) {
+    if (Opt().AnyDual() && sprite && objectId) {
         const long long a[] = {Read<std::int32_t>(reinterpret_cast<Word>(sprite) + objectId)};
         CallLua("IEX_FreeDual_Targets", a, 1, 0);
     }
@@ -114,7 +114,7 @@ void HookDualPanel(void* screen, void* sprite)
 int HookDualButton(void* screen)
 {
     const int engine = reinterpret_cast<int (*)(void*)>(g_dualButton)(screen);
-    if (engine || !Opt().freeDual || (!g_selected && !kVSelectedCharacter))
+    if (engine || !Opt().AnyDual() || (!g_selected && !kVSelectedCharacter))
         return engine;
     // CBaldurEngine::GetSelectedCharacter is virtual (include/ee/baldurengine.h): Windows has no symbol for it, the
     // slot is read from the screen's vtable there (MSVC: +0x1c0, IsDualClassButtonClickable 0x2a83fa).
@@ -125,6 +125,46 @@ int HookDualButton(void* screen)
     const long long a[] = {portrait};
     return CallLua("IEX_FreeDual_HasTarget", a, 1, 0) ? 1 : 0;
 }
+
+// The two classes of a two-class class (IEX row or vanilla multiclass) in level slot order; 0 for anything else.
+int TwoParts(std::uint8_t cls, std::uint8_t out[2])
+{
+    if (const Row* r = Find(cls); r && r->count == 2) {
+        out[0] = r->sub[0];
+        out[1] = r->sub[1];
+        return 2;
+    }
+    for (int i = 0; i < kVanillaMultis; ++i)
+        if (kVanillaMultiIds[i] == cls && kVanillaMultiParts[i].sub[2] == 0) {
+            out[0] = kVanillaMultiParts[i].sub[0];
+            out[1] = kVanillaMultiParts[i].sub[1];
+            return 2;
+        }
+    return 0;
+}
+
+// Extended dual-class into a multiclass (docs/FREE_DUAL_EXT.md): the class whose path the engine's dual steps take for
+// a two-class choice. One spell panel only: mage first (the engine's own), then bard, sorcerer, shaman (IEX's); else a
+// ranger's hated race; else the fighter's path (no extra step). A second spell class learns its spells at its next
+// level, as an IEX multiclass made at creation.
+std::int32_t PathClass(std::int32_t choice)
+{
+    std::uint8_t p[2] = {};
+    if (choice <= 0 || choice > 255 || TwoParts(static_cast<std::uint8_t>(choice), p) != 2)
+        return choice;
+    const auto has = [&](std::uint8_t c) { return p[0] == c || p[1] == c; };
+    for (std::uint8_t c : {kMage, kBard, kSorcerer, kShaman, kRanger})
+        if (has(c))
+            return c;
+    return kFighter;
+}
+
+// Puts the dual-class choice back when a step ran with its path class.
+struct ChoiceGuard {
+    Word at;
+    std::int32_t choice;
+    ~ChoiceGuard() { Write<std::int32_t>(at, choice); }
+};
 
 // The creature's class in its three AI types set to `cls` while the object lives (restored after): the engine's
 // spell panel reads GetAIType() / m_startTypeAI to pick the shaman's priest book (UpdateChooseMagePanel,
@@ -162,12 +202,18 @@ void HookDone(void* screen)
 {
     const auto engine = reinterpret_cast<void (*)(void*)>(g_done);
     const Word s = reinterpret_cast<Word>(screen);
-    if (!kScreenKnown || !screen || !Opt().freeDual) {
+    if (!kScreenKnown || !screen || !Opt().AnyDual()) {
         engine(screen);
         return;
     }
     const std::int32_t step = Read<std::int32_t>(s + kScreenStep);
-    const std::int32_t cls = Read<std::int32_t>(s + kScreenDualClass);
+    // A two-class choice (dual-class into a multiclass) runs the steps of its path class, then gets its choice back.
+    const std::int32_t choice = Read<std::int32_t>(s + kScreenDualClass);
+    // Only the proficiency and spell steps: the confirm step (GetDualClass, MakeDualClass) needs the choice itself.
+    const bool pathStep = step == kPanelDualProficiencies || step == kPanelDualSpells;
+    const std::int32_t cls = pathStep ? PathClass(choice) : choice;
+    ChoiceGuard guard{s + kScreenDualClass, choice};
+    Write<std::int32_t>(s + kScreenDualClass, cls);
     const Word sprite = EditedSprite();
     if (step == kPanelDualSpells && cls == kShaman && sprite) {
         ClassSwap as(sprite, kShaman);
@@ -213,6 +259,47 @@ void HookDone(void* screen)
     Write<std::int32_t>(s + kScreenDualClass, cls);
 }
 
+// RemoveAbilities(sprite, m_nDualClass, 1), called just before MakeDualClass (the
+// CScreenCharacter one in OnErrorButtonClick): it clears the wizard / priest books, thief skills and racial enemy
+// that neither the current class (m_liveTypeAI) nor the new class uses. An extended dual-class (docs/FREE_DUAL_EXT.md)
+// has two old classes (a two-class source) or two new ones (into a multiclass): the engine would test the IEX ID or
+// the two-class class and clear a book its old or new classes use. It runs with the two base classes that keep what
+// any of them uses (RemoveAbilitiesPair), m_liveTypeAI set to the first while it runs. RemoveNewSpecialAbilities
+// reads m_startTypeAI, left as it is.
+template <Word* Original>
+void HookRemoveAbilities(void* screen, void* sprite, int newClass, int refresh)
+{
+    static const std::uint32_t live = SpriteField("CGameSprite", "m_liveTypeAI");
+    const auto engine = reinterpret_cast<void (*)(void*, void*, int, int)>(*Original);
+    const Word s = reinterpret_cast<Word>(sprite);
+    if (!Opt().dualExt || !s || !live || newClass <= 0 || newClass > 255) {
+        engine(screen, sprite, newClass, refresh);
+        return;
+    }
+    const Word at = s + live + kTypeClass;
+    const std::uint8_t cur = Read<std::uint8_t>(at);
+    std::uint8_t classes[4] = {};
+    int n = TwoParts(cur, classes);
+    if (n == 0)
+        classes[n++] = cur;
+    std::uint8_t news[2] = {};
+    const int nNew = TwoParts(static_cast<std::uint8_t>(newClass), news);
+    if (n == 1 && nNew == 0) {  // single -> single: the engine's own case
+        engine(screen, sprite, newClass, refresh);
+        return;
+    }
+    if (nNew == 0)
+        classes[n++] = static_cast<std::uint8_t>(newClass);
+    for (int i = 0; i < nNew; ++i)
+        classes[n++] = news[i];
+    std::uint8_t first = 0, second = 0;
+    RemoveAbilitiesPair(classes, n, first, second);
+    Write<std::uint8_t>(at, first);
+    engine(screen, sprite, second, refresh);
+    Write<std::uint8_t>(at, cur);
+    Log("Extended dual class: RemoveAbilities %u -> %d run as %u -> %u", cur, newClass, first, second);
+}
+
 int HookGetDualClass(const void* rules, std::uint8_t a, std::uint8_t b, std::uint8_t* out)
 {
     const int engine = reinterpret_cast<int (*)(const void*, std::uint8_t, std::uint8_t, std::uint8_t*)>(
@@ -242,7 +329,7 @@ void HookMakeDual(void* screen, void* sprite, std::uint8_t newClass)
     static const std::uint32_t creFlags = SpriteField("CCreatureFileHeader", "m_flags");
     const auto engine = reinterpret_cast<void (*)(void*, void*, std::uint8_t)>(*Original);
     const Word s = reinterpret_cast<Word>(sprite);
-    if (!Opt().freeDual || !s || !start || !derived || !objectId) {
+    if (!Opt().AnyDual() || !s || !start || !derived || !objectId) {
         engine(screen, sprite, newClass);
         return;
     }
@@ -250,16 +337,48 @@ void HookMakeDual(void* screen, void* sprite, std::uint8_t newClass)
     const long long args[] = {Read<std::int32_t>(s + objectId), old, newClass};
     const long long id = CallLua("IEX_FreeDual_Prepare", args, 3, 0);
     const Row* r = id > 0 && id < 256 ? Find(static_cast<std::uint8_t>(id)) : nullptr;
-    if (!r || r->count != 2 || !Has(*r, old) || !Has(*r, newClass)) {
+    // The old classes and their level slots: a single class (step 2), or the two classes of a vanilla or IEX
+    // multiclass / dual-class (extended, docs/FREE_DUAL_EXT.md), whose levels are in the slots of its class.
+    std::uint8_t olds[2] = {old, 0};
+    int nOld = 1;
+    if (const Row* from = Find(old); from && from->count == 2) {
+        olds[0] = from->sub[0];
+        olds[1] = from->sub[1];
+        nOld = 2;
+    } else {
+        for (int i = 0; i < kVanillaMultis; ++i)
+            if (kVanillaMultiIds[i] == old && kVanillaMultiParts[i].sub[2] == 0) {
+                olds[0] = kVanillaMultiParts[i].sub[0];
+                olds[1] = kVanillaMultiParts[i].sub[1];
+                nOld = 2;
+            }
+    }
+    std::uint8_t news[2] = {newClass, 0};
+    int nNew = 1;
+    if (nOld == 1 && TwoParts(newClass, news) == 2)
+        nNew = 2;  // extended: a single class dual-classed into a two-class class
+    else
+        news[0] = newClass;
+    bool ok = r && r->count == nOld + nNew;
+    for (int i = 0; ok && i < nNew; ++i)
+        ok = Has(*r, news[i]);
+    for (int i = 0; ok && i < nOld; ++i)
+        ok = Has(*r, olds[i]) && olds[i] != news[0] && olds[i] != news[1];
+    if (!ok) {
         engine(screen, sprite, newClass);
         return;
     }
     const Word cds = s + derived;
-    const std::uint16_t oldLevel = Read<std::uint16_t>(cds + kStatsLevel1);
+    std::uint16_t oldLevels[2] = {};
+    for (int i = 0; i < nOld; ++i)
+        oldLevels[i] = Read<std::uint16_t>(cds + kStatsLevel1 + 2 * i);  // slot i of the old class
     for (int i = 0; i < 3; ++i)
         Write<std::uint16_t>(cds + kStatsLevel1 + 2 * i, 0);
-    Write<std::uint16_t>(cds + kStatsLevel1 + 2 * Slot(*r, old), oldLevel);
-    Write<std::uint16_t>(cds + kStatsLevel1 + 2 * Slot(*r, newClass), 1);
+    for (int i = 0; i < nOld; ++i)
+        Write<std::uint16_t>(cds + kStatsLevel1 + 2 * Slot(*r, olds[i]), oldLevels[i]);
+    for (int i = 0; i < nNew; ++i)
+        Write<std::uint16_t>(cds + kStatsLevel1 + 2 * Slot(*r, news[i]), 1);
+    const std::uint16_t oldLevel = oldLevels[0];
     Write<std::uint8_t>(s + start + kTypeClass, static_cast<std::uint8_t>(id));
     // The engine's switch sets the old class's CRE flag only in the case of that class, which an IEX ID never takes
     // (fighter 0x8, mage 0x10, cleric 0x20, thief 0x40, druid 0x80, ranger 0x100).
@@ -277,8 +396,32 @@ void HookMakeDual(void* screen, void* sprite, std::uint8_t newClass)
         const Word at = s + baseStats + creFlags;
         Write<std::uint32_t>(at, Read<std::uint32_t>(at) | flag);
     }
-    engine(screen, sprite, newClass);
-    Log("Free dual class: %u -> %u, class %lld, levels %u/1", old, newClass, id, oldLevel);
+    // Into a multiclass: the engine's MakeDualClass reads the new class only for the priest / wizard spell slots, the
+    // level 1 priest spells and the new class's special abilities (its switch on the old class never meets the IEX
+    // ID): it runs with the pair's priest part (spells only given here), else its wizard part, else its first part.
+    std::uint8_t engineNew = newClass;
+    if (nNew == 2) {
+        engineNew = news[0];
+        for (int i = 1; i >= 0; --i) {
+            const std::uint8_t c = news[i];
+            if (c == kMage || c == kBard || c == kSorcerer)
+                engineNew = c;
+        }
+        for (int i = 1; i >= 0; --i) {
+            const std::uint8_t c = news[i];
+            if (c == kCleric || c == kDruid || c == kPaladin || c == kRanger || c == kShaman)
+                engineNew = c;
+        }
+    }
+    engine(screen, sprite, engineNew);
+    if (nNew == 2)
+        Log("Extended dual class: %u %u -> %u (%u + %u), class %lld, engine part %u", old, oldLevel, newClass, news[0],
+            news[1], id, engineNew);
+    else if (nOld == 2)
+        Log("Extended dual class: %u (%u %u / %u %u) -> %u, class %lld", old, olds[0], oldLevels[0], olds[1],
+            oldLevels[1], newClass, id);
+    else
+        Log("Free dual class: %u -> %u, class %lld, levels %u/1", old, newClass, id, oldLevel);
 }
 
 // IEX_FreeDual_Choice() -> the class picked on the dual-class panel (CScreenCreateChar::m_nDualClass), 0 = none or
@@ -317,42 +460,117 @@ int LuaAddKnownMage(lua_State* L)
 
 } // namespace
 
-// LOCALS IEXDUAL of the creature of `type` (CLASS.IDS of the old class), 0 for none.
+// The IEX dual-class state of the creature of `type` (docs/FREE_DUAL_EXT.md): LOCALS IEXDUAL = the first old class,
+// IEXDUAL2 = the second (a multiclass dual-classed, or a dual-class dual-classed again), both parts of its IEX class;
+// the other parts are the new classes. Shapes: 2 parts = 1 old + 1 new (step 2); 3 parts = 2 old + 1 new, or 1 old +
+// 2 new (dual-classed into a multiclass). False when the creature is not an IEX dual-class.
+bool DualOf(const void* type, Dual& d)
+{
+    d = Dual{};
+    const Row* r = FindType(type);
+    if (!r || r->count < 2)
+        return false;
+    const Word sprite = SpriteOfType(type);
+    static const std::uint32_t derived = SpriteField("CGameSprite", "m_derivedStats");
+    if (!sprite || !derived)
+        return false;
+    const int o1 = SpriteLocalInt(sprite, "IEXDUAL"), o2 = SpriteLocalInt(sprite, "IEXDUAL2");
+    const auto part = [&](int c) { return c > 0 && c < 256 && Has(*r, static_cast<std::uint8_t>(c)); };
+    if (!part(o1))
+        return false;
+    d.r = r;
+    d.cds = sprite + derived;
+    d.old[d.olds++] = static_cast<std::uint8_t>(o1);
+    if (r->count == 3 && part(o2) && o2 != o1)
+        d.old[d.olds++] = static_cast<std::uint8_t>(o2);
+    for (int i = 0; i < r->count; ++i)
+        if (!d.IsOld(r->sub[i]))
+            d.nw[d.news++] = r->sub[i];
+    return d.news > 0;
+}
+
+std::uint16_t Dual::Level(std::uint8_t sub) const
+{
+    return Read<std::uint16_t>(cds + kStatsLevel1 + 2 * Slot(*r, sub));
+}
+
+bool Dual::IsOld(std::uint8_t sub) const
+{
+    for (int i = 0; i < olds; ++i)
+        if (old[i] == sub)
+            return true;
+    return false;
+}
+
+std::uint16_t Dual::NewLevel() const
+{
+    // John (2026-12-07): with two new classes, the highest one counts.
+    std::uint16_t m = 0;
+    for (int i = 0; i < news; ++i)
+        if (Level(nw[i]) > m)
+            m = Level(nw[i]);
+    return m;
+}
+
+// John (2026-12-07): each old class comes back on its own, once the new class's level is above its own.
+bool Dual::Regained(std::uint8_t sub) const
+{
+    return IsOld(sub) && Level(sub) < NewLevel();
+}
+
+// The pair the engine's 80 sites get: (new class, old class). With two old classes, the highest-level one still
+// unusable, else the highest-level one: the engine's level tests (hit points only past the old level, thief
+// skills, proficiencies) then hold until the last old class is back. With two new classes, the highest-level one.
+void Dual::Pair(std::uint8_t* active, std::uint8_t* inactive) const
+{
+    std::uint8_t best = nw[0];
+    for (int i = 1; i < news; ++i)
+        if (Level(nw[i]) > Level(best))
+            best = nw[i];
+    std::uint8_t pick = 0;
+    for (int pass = 0; pass < 2 && !pick; ++pass)
+        for (int i = 0; i < olds; ++i)
+            if ((pass == 1 || !Regained(old[i])) && (!pick || Level(old[i]) > Level(pick)))
+                pick = old[i];
+    *active = best;
+    *inactive = pick;
+}
+
+// LOCALS IEXDUAL of the creature of `type` (CLASS.IDS of the first old class), 0 for none.
 std::uint8_t DualOld(const void* type)
 {
-    const Row* r = FindType(type);
-    if (!r || r->count != 2)
-        return 0;
-    const Word sprite = SpriteOfType(type);
-    if (!sprite)
-        return 0;
-    const int old = SpriteLocalInt(sprite, "IEXDUAL");
-    return old > 0 && old < 256 && Has(*r, static_cast<std::uint8_t>(old)) ? static_cast<std::uint8_t>(old) : 0;
+    Dual d;
+    return DualOf(type, d) ? d.old[0] : 0;
 }
 
 bool DualRegained(const void* type)
 {
-    const std::uint8_t old = DualOld(type);
-    const Row* r = FindType(type);
-    const Word sprite = old ? SpriteOfType(type) : 0;
-    static const std::uint32_t derived = SpriteField("CGameSprite", "m_derivedStats");
-    if (!sprite || !r || !derived)
-        return false;
-    const std::uint8_t active = r->sub[0] == old ? r->sub[1] : r->sub[0];
-    const Word cds = sprite + derived;
-    const auto level = [&](std::uint8_t sub) { return Read<std::uint16_t>(cds + kStatsLevel1 + 2 * Slot(*r, sub)); };
-    return level(old) < level(active);
+    Dual d;
+    return DualOf(type, d) && d.Regained(d.old[0]);
 }
+
+namespace {
+// The last IEX dual-class answered (engine functions ask GetActiveInactiveClasses, then GetXP with the pair, which
+// carries no creature): GetXP finds the creature's old and new classes here.
+thread_local Dual t_last;
+thread_local std::uint8_t t_lastActive = 0, t_lastInactive = 0;
+} // namespace
 
 void ActiveInactive(const void* type, std::uint8_t* active, std::uint8_t* inactive)
 {
     reinterpret_cast<void (*)(const void*, std::uint8_t*, std::uint8_t*)>(g_activeInactive)(type, active, inactive);
-    const std::uint8_t old = DualOld(type);
-    if (!old)
-        return;
-    const Row* r = FindType(type);
-    *inactive = old;
-    *active = r->sub[0] == old ? r->sub[1] : r->sub[0];
+    Dual d;
+    if (DualOf(type, d)) {
+        d.Pair(active, inactive);
+        t_last = d;
+        t_lastActive = *active;
+        t_lastInactive = *inactive;
+    }
+}
+
+const Dual* LastDual(const Row* r, std::uint8_t active, std::uint8_t inactive)
+{
+    return t_last.r == r && t_lastActive == active && t_lastInactive == inactive ? &t_last : nullptr;
 }
 
 void FreeDualTargets(std::vector<HookTarget>& out)
@@ -388,6 +606,16 @@ void FreeDualTargets(std::vector<HookTarget>& out)
             return;
     for (const T& t : creation)
         out.push_back({t.symbol, t.hook, t.original});
+    // Extended dual-class only, each where its call site is known (Linux; not yet in the Windows description).
+    const T optional[] = {
+        {"_ZN17CScreenCreateChar15RemoveAbilitiesEP11CGameSpriteii",
+         reinterpret_cast<const void*>(&HookRemoveAbilities<&g_removeAbilities>), &g_removeAbilities},
+        {"_ZN16CScreenCharacter15RemoveAbilitiesEP11CGameSpriteii",
+         reinterpret_cast<const void*>(&HookRemoveAbilities<&g_removeAbilitiesChar>), &g_removeAbilitiesChar},
+    };
+    for (const T& t : optional)
+        if (!engineTypes.CallSitesOf(t.symbol).empty())
+            out.push_back({t.symbol, t.hook, t.original});
 }
 
 void FreeDualSetLua(lua_State* L)

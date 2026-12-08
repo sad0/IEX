@@ -208,7 +208,9 @@ const void* HookGetAt(const void* table, const void* column, const void* row)
 {
     const void* cell = reinterpret_cast<GetAtFn>(g_getAt)(table, column, row);
     // Free kits / free dual-class options (free_kits.cpp): kit race rules and DUALCLAS get another answer.
-    if ((Opt().freeKits || Opt().freeDual) && column && row) {
+    if ((Opt().freeKits || Opt().freeDual || Opt().races == RaceRule::Free || Opt().noMinimums || Opt().noAlignment ||
+         Opt().noFall) &&
+        column && row) {
         if (const char* text = FreeRulesCell(table, Text(column), Text(row)))
             return Cached(std::string("free|") + text, text);
     }

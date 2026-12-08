@@ -33969,6 +33969,9 @@ callsite 0x4fbfda _ZN17CScreenCreateChar17OnDoneButtonClickEv
 callsite 0x360dee _ZNK11CRuleTables12GetDualClassEhhRh
 callsite 0x3613e7 _ZN17CScreenCreateChar13MakeDualClassEP11CGameSpriteh
 callsite 0x3327cc _ZN16CScreenCharacter13MakeDualClassEP11CGameSpriteh
+# Extended dual-class (docs/FREE_DUAL_EXT.md), 2026-12-07: RemoveAbilities, one call each, just before MakeDualClass.
+callsite 0x3613d1 _ZN17CScreenCreateChar15RemoveAbilitiesEP11CGameSpriteii
+callsite 0x3327b8 _ZN16CScreenCharacter15RemoveAbilitiesEP11CGameSpriteii
 const IEX.mc.site.as5.0 0x41bcd4
 const IEX.mc.site.as5.1 0x45f61a
 const IEX.mc.site.as5.2 0x2d613f

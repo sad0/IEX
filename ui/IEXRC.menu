@@ -1,0 +1,180 @@
+-- IEX race & class screen with the game's own UI (lua/IEX_MulticlassUI.lua, docs/MULTICLASS.md "Creation"): the
+-- art, styles and 1024x768 frame of the race screen (CHARGEN_RACE), which it covers when the IEX multiclass module
+-- is on. Left box: race, base classes (1 to 3 picks). Right box: class kits (a title per class, then its kits),
+-- alignment, then the red line and the description. The marks show the picks: "> " (race, kit, alignment), "[n] " (class n).
+-- Colors: 'X' grey (added to fontcolors by the Lua when the UI has none), 'R' red.
+-- List variable names have no '_' (the engine cuts them there).
+
+menu
+{
+	name 'IEXRC'
+	modal
+	align center center
+	ignoreesc
+	onopen "IEXRC_OnOpen()"
+	label { area 0 0 1024 768  mosaic 'GUICGB'  enabled "CurrentlyInGame()" }
+	label { area 0 159 1024 609  mosaic 'GUISMF' }
+	label
+	{
+		area 22 164 334 44
+		text lua "IEXRC_Title()"
+		text style "title"
+	}
+	label
+	{
+		area 26 224 150 28
+		text lua "IEXRC_Text('race')"
+		text style "normal"
+		text upper
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 150 30
+				text lua "IEXRC_Mark(IEXRC_RaceSel(rowNumber)) .. IEXRC_RaceText(rowNumber)"
+				text style "list"
+				pad 6 0 0 0
+			}
+		}
+		action "IEXRC_RaceClick()"
+		rowheight 30
+		hidehighlight
+		area 26 256 150 348
+		table "chargen.races"
+		var iexrcRaceRow
+		scrollbar 'GUISCRC'
+	}
+	label
+	{
+		area 182 224 180 28
+		text lua "IEXRC_Text('classes')"
+		text style "normal"
+		text upper
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 180 30
+				enabled "IEXRC_BaseAllowed(rowNumber)"
+				text lua "IEXRC_BaseText(rowNumber)"
+				text style "list"
+				pad 6 0 0 0
+			}
+			label
+			{
+				area 0 0 180 30
+				enabled "not IEXRC_BaseAllowed(rowNumber)"
+				text lua "IEXRC_BaseText(rowNumber)"
+				text style "list"
+				text color 'X'
+				pad 6 0 0 0
+			}
+		}
+		action "IEXRC_BaseClick()"
+		rowheight 30
+		hidehighlight
+		area 182 256 180 348
+		table "iexrcBase"
+		var iexrcBaseRow
+		scrollbar 'GUISCRC'
+	}
+	label
+	{
+		area 414 180 286 30
+		text lua "IEXRC_Text('kit')"
+		text style "normal"
+		text upper
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 286 26
+				text lua "IEXRC_KitText(rowNumber)"
+				text style "list"
+				pad 6 0 0 0
+			}
+		}
+		action "IEXRC_KitClick()"
+		rowheight 26
+		hidehighlight
+		area 414 212 286 234
+		table "iexrcKits"
+		var iexrcKitRow
+		scrollbar 'GUISCRC'
+	}
+	label
+	{
+		area 704 180 284 30
+		text lua "IEXRC_Text('alignment')"
+		text style "normal"
+		text upper
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 284 26
+				text lua "IEXRC_Mark(IEXRC_AlignSel(rowNumber)) .. IEXRC_AlignText(rowNumber)"
+				text style "list"
+				pad 6 0 0 0
+			}
+		}
+		action "IEXRC_AlignClick()"
+		rowheight 26
+		hidehighlight
+		area 704 212 284 234
+		table "iexrcAlign"
+		var iexrcAlignRow
+		scrollbar 'GUISCRC'
+	}
+	text
+	{
+		area 414 498 574 106
+		text lua "IEXRC_Help()"
+		text style "normal"
+		scrollbar 'GUISCRC'
+	}
+	-- why Done cannot be clicked, or the alignment given
+	label
+	{
+		area 414 450 574 46
+		text lua "IEXRC_Problem()"
+		text style "normal"
+		text color 'R'
+		align center center
+	}
+	button
+	{
+		on escape
+		area 194 718 232 44
+		bam GUIOSTUL
+		text "BACK_BUTTON"
+		text style "button"
+		action "IEXRC_Back()"
+	}
+	button
+	{
+		on return
+		area 438 718 206 44
+		bam GUIOSTUM
+		text "DONE_BUTTON"
+		text style "button"
+		clickable lua "IEXRC_CanApply()"
+		action "IEXRC_Apply()"
+	}
+}

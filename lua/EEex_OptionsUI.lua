@@ -712,12 +712,22 @@ local function registerOwn()
 			'Multiclass Weapon Proficiencies', 'weapons', 0)
 		add('IEX_Options_MCItems', 'Additive Item Usability', 'Off (default): an item is usable when no class of the multiclass is barred from it, as for vanilla multiclasses. On: an item is usable when one class can use it.',
 			'Multiclass Item Usability', 'items', 0)
-		add('IEX_Options_MCRaces', 'Free Races', 'Off (default): a race can take a multiclass when it can take every vanilla multiclass made of its classes and each class alone; humans take none, as for vanilla multiclasses. On: every race can take every multiclass.',
+		add('IEX_Options_MCRaces', 'Free Races', 'Off (default): the game\'s race limits; a race can take an IEX multiclass when it can take every vanilla multiclass made of its classes and each class alone, humans take none. On: no race limit at all: every race can take every class, multiclass (humans too) and kit the game lists, and every race can dual-class.',
 			'Multiclass Races', 'races', 0)
 		add('IEX_Options_FreeKits', 'Free Kits', 'Off (default): each race takes the kits the game allows it (a gnome mage is always an Illusionist). On: every race can take every kit of its class, single class or multiclass (a gnome can be any mage specialist or a generalist, a human a Dwarven Defender).',
 			'Free Kits', 'kits', 0)
-		add('IEX_Options_FreeDual', 'Free Dual Class', 'Off (default): the game\'s dual-class table decides which classes and kits may dual-class. On: every class and kit may dual-class into every class the engine can join it with (mage, fighter, cleric, thief, druid, ranger pairs of the vanilla multiclasses). Humans only, ability minimums unchanged.',
+		add('IEX_Options_FreeDual', 'Free Dual Class', 'Off (default): the game\'s dual-class table decides which classes and kits may dual-class. On: every class and kit may dual-class into every class the engine can join it with (mage, fighter, cleric, thief, druid, ranger pairs of the vanilla multiclasses). Humans only unless Free Races is on, ability minimums unchanged unless No Ability Minimums is on.',
 			'Free Dual Class', 'dual', 0)
+		add('IEX_Options_DualExt', 'Extended Dual Class', 'Off (default): only a single-class character can dual-class, once. On: a character with two classes (multiclass or dual-class) can dual-class into a third class, three classes at most. Its two classes keep their levels and each comes back once the new class passes its level, as in a vanilla dual-class. Same race, alignment and ability rules as dual-classing.',
+			'Extended Dual Class', 'dualext', 0)
+		add('IEX_Options_NoMinimums', 'No Ability Minimums', 'Off (default): classes, kits and races need the game\'s ability scores (rolls at creation, 15 / 17 to dual-class). On: no minimum: any score from 3 at creation, and dual-classing asks for none.',
+			'No Ability Minimums', 'minimums', 0)
+		add('IEX_Options_NoAlignment', 'No Alignment Limits', 'Off (default): classes and kits allow only their alignments (a paladin is lawful good). On: every class and kit allows every alignment, at creation and when dual-classing.',
+			'No Alignment Limits', 'alignment', 0)
+		add('IEX_Options_NoFall', 'No Reputation Fall', 'Off (default): a paladin or ranger falls when the party\'s reputation drops too low. On: low reputation no longer makes them fall. Falls the story causes are unchanged.',
+			'No Reputation Fall', 'fall', 0)
+		add('IEX_Options_FighterWeapons', 'Fighter Multiclass Weapons', 'Off (default): a multiclass with a Fighter class stops at 2 stars in weapons, as in the game. On: it can go as high as a single-class Fighter (5 stars), with the game\'s own Fighter values.',
+			'Fighter Multiclass Weapons', 'fighter', 0)
 		EEex_Options_AddTab('IEX_OPTIONS_TAB_MC', function() return { entries } end)
 	end
 

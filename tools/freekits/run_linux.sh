@@ -2,8 +2,11 @@
 # Free Kits / Free Dual Class in-game test, native Linux (native Linux; docs/FREE_KITS.md). Private copy of the vanilla
 # Linux BG2EE 2.7.3 test game with IEX files copied in, IEXMULTI.2DA (the multiclass module needs it), the probe
 # (tools/freekits/probe/fk_body.lua) and, for the dual mode, the "Chapter 1 Start" save as "FREEKITS".
-#   bash tools/freekits/run_linux.sh <gnome|fighter|dual|paladin|paladinkit|monk|bard|sorcerer|shaman|mageshaman|bardgen|paladinsrc|sorcsrc|magebard|bardmage> <0|1> [tag]
-# The second argument is the value of Baldur.lua [IEX] 'Free Kits' and 'Free Dual Class'.
+#   bash tools/freekits/run_linux.sh <gnome|fighter|dual|paladin|paladinkit|monk|bard|sorcerer|shaman|mageshaman|bardgen|paladinsrc|sorcsrc|magebard|bardmage|humanmulti|extmulti|redual|intomulti|matrix> <0|1> [tag]
+# matrix: many multiclass / dual-class cases in one session (tools/freekits/probe/mx_body.lua; MX_ONLY="SP1 PS2"
+# runs only those cases); options Extended Dual Class and Free Dual Class = the second argument.
+# The second argument is the value of Baldur.lua [IEX] 'Free Kits' and 'Free Dual Class' (humanmulti: also 'Multiclass
+# Races'; extmulti / redual: 'Extended Dual Class', with 'Free Dual Class' 0).
 # Paths come from tools/linux/env.sh (IEX_DATA, IEX_GAMES, IEX_DOCSRC, IEX_BUILD_ROOT; all overridable).
 #   IEX_LINUX_BUILD   folder holding libiex.so (default $IEX_BUILD_ROOT/freekits)
 #   FK_BASE           source game (default $IEX_DATA/testgame/bg2ee-linux-2.7.3)
@@ -22,8 +25,11 @@ OUT="$IEX_DATA/freekits"
 NAME="Baldur's Gate II - Enhanced Edition (IEX freekits linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT="${FK_TIMEOUT:-300}"
+[ "$MODE" = matrix ] && TIMEOUT="${FK_TIMEOUT:-3000}"
+BODY="$SRC/tools/freekits/probe/fk_body.lua"
+[ "$MODE" = matrix ] && BODY="$SRC/tools/freekits/probe/mx_body.lua"
 
-case "$MODE" in gnome|fighter|dual|paladin|paladinkit|monk|bard|sorcerer|shaman|mageshaman|bardgen|paladinsrc|sorcsrc|magebard|bardmage) ;; *) echo "mode: see tools/freekits/probe/fk_body.lua"; exit 1 ;; esac
+case "$MODE" in gnome|fighter|dual|paladin|paladinkit|monk|bard|sorcerer|shaman|mageshaman|bardgen|paladinsrc|sorcsrc|magebard|bardmage|humanmulti|extmulti|redual|intomulti|matrix) ;; *) echo "mode: see tools/freekits/probe/fk_body.lua"; exit 1 ;; esac
 case "$OPT" in 0|1) ;; *) echo "option: 0 or 1"; exit 1 ;; esac
 for f in "$BUILD/libiex.so" "$BASE/chitin.key" "$SRC/weidu/IEX/multiclass/iexmulti.2da" "$IEX_DOCSRC/save/$SAVE/BALDUR.SAV"; do
     [ -e "$f" ] || { echo "missing: $f"; exit 1; }
@@ -42,10 +48,12 @@ mkdir -p IEX/engine
 cp "$SRC"/lua/*.lua IEX/ && cp "$SRC"/engine/*.iexd IEX/engine/ && cp "$SRC"/ui/*.menu override/
 cp "$SRC/tools/linux/iex-launch.sh" .
 # probe (body run inside load() + pcall: a load error never stops the game)
-python3 -I - "$SRC/tools/freekits/probe/fk_body.lua" override/M_FK.lua "$MODE" "$OPT" <<'PY'
+python3 -I - "$BODY" override/M_FK.lua "$MODE" "$OPT" "${MX_ONLY:-}" <<'PY'
 import sys
 body = open(sys.argv[1]).read()
-open(sys.argv[2], 'w').write("FK_MODE = '%s'\nFK_OPT = %d\n" % (sys.argv[3], int(sys.argv[4])) +
+only = sys.argv[5].split()
+mx = ("MX_ONLY = {%s}\n" % ", ".join("['%s'] = true" % c for c in only)) if only else ""
+open(sys.argv[2], 'w').write("FK_MODE = '%s'\nFK_OPT = %d\n" % (sys.argv[3], int(sys.argv[4])) + mx +
     "local src = [==========[\n" + body + "\n]==========]\n"
     "local fn, err = (loadstring or load)(src, '=fk')\nlocal ok = fn ~= nil\n"
     "if fn then ok, err = pcall(fn) end\n"
@@ -67,6 +75,12 @@ SetPrivateProfileString('Game Options','Auto Pause State','0')
 SetPrivateProfileString('IEX','Free Kits','$OPT')
 SetPrivateProfileString('IEX','Free Dual Class','$OPT')
 LUA
+# free rules / extended dual-class modes: their own option, the others off
+case "$MODE" in
+    humanmulti) printf "SetPrivateProfileString('IEX','Multiclass Races','%s')\n" "$OPT" >> "$DOCS/Baldur.lua" ;;
+    extmulti|redual|intomulti) printf "SetPrivateProfileString('IEX','Extended Dual Class','%s')\nSetPrivateProfileString('IEX','Free Dual Class','0')\n" "$OPT" >> "$DOCS/Baldur.lua" ;;
+    matrix) printf "SetPrivateProfileString('IEX','Extended Dual Class','%s')\n" "$OPT" >> "$DOCS/Baldur.lua" ;;
+esac
 rm -f IEX/freekits_status.txt IEX/freekits_out.txt IEX.log
 
 status() { tail -1 IEX/freekits_status.txt 2>/dev/null; }

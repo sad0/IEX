@@ -47,8 +47,11 @@ local tables = {
 		{ { 'FIGHTER', '15', '0', '0', '0', '0', '0' } }),
 }
 function EEex_Resource_Load2DA(name) return tables[name] end
-local option = 1
-function IEX_Multiclass_GetOption(n) return n == 'dual' and option or 0 end
+local option, extOption = 1, 0
+function IEX_Multiclass_GetOption(n)
+	if n == 'dual' then return option elseif n == 'dualext' then return extOption end
+	return 0
+end
 local classes = {
 	{ name = 'FIGHTER_PALADIN', id = 70, sub = { 2, 6 } },
 	{ name = 'FIGHTER_MONK', sub = { 2, 20 } },
@@ -58,7 +61,11 @@ local classes = {
 	{ name = 'FIGHTER_SHAMAN', id = 22, sub = { 2, 21 } },
 	{ name = 'MAGE_BARD', id = 53, sub = { 1, 5 } },
 	{ name = 'SHAMAN_MAGE', id = 54, sub = { 21, 1 } },
+	{ name = 'FIGHTER_PALADIN_THIEF', id = 120, sub = { 2, 6, 4 } },
+	{ name = 'FIGHTER_MONK_THIEF', sub = { 2, 20, 4 } },
 }
+local subClasses = { [70] = { 2, 6 }, [25] = { 2, 5 } }
+function IEX_Multiclass_SubClasses(id) return subClasses[id] end
 function IEX_Multiclass_Classes() return classes end
 local assigned
 function IEX_Multiclass_Assign(name)
@@ -68,7 +75,7 @@ end
 
 local function sprite(t)
 	local s = { locals = {}, m_startTypeAI = { m_Class = t.class or 2, m_Race = t.race or 1, m_Alignment = t.align or 0x11 },
-		m_baseStats = { m_level1 = t.level or 7, m_STRBase = t.str or 18, m_DEXBase = t.dex or 18, m_CONBase = 16,
+		m_baseStats = { m_level1 = t.level or 7, m_level2 = t.level2 or 6, m_level3 = 0, m_STRBase = t.str or 18, m_DEXBase = t.dex or 18, m_CONBase = 16,
 			m_INTBase = 10, m_WISBase = t.wis or 18, m_CHRBase = t.chr or 18 } }
 	return s
 end
@@ -193,6 +200,47 @@ objects[12] = sprite({ class = 5, align = 0x22 })
 check(IEX_FreeDual_Prepare(12, 5, 1) == 53, 'Prepare: bard -> mage (MAGE_BARD)')
 objects[13] = sprite({ class = 2 })
 check(IEX_FreeDual_Prepare(13, 2, 1) == 0, 'Prepare: fighter -> mage is the engine\'s pair')
+
+-- extended dual-class (docs/FREE_DUAL_EXT.md): two classes -> a third
+check(#IEX_FreeDual_List(sprite({ class = 9 })) == 0, 'ext off: fighter/thief has no target')
+extOption = 1
+option = 0
+-- vanilla FIGHTER_THIEF (9), L_G: paladin (FIGHTER_PALADIN_THIEF has an ID) and monk (FIGHTER_MONK_THIEF, none yet)
+check(ids(IEX_FreeDual_List(sprite({ class = 9 }))) == '6,20', 'ext: fighter/thief -> paladin, monk')
+check(ids(IEX_FreeDual_List(sprite({ class = 2 }))) == '', 'ext only: a single class gets nothing (Free Dual Class off)')
+check(#IEX_FreeDual_List(sprite({ class = 9, race = 2 })) == 0, 'ext: elf multiclass refused without Free Races')
+objects[104] = sprite({ class = 9 })
+objects[105] = sprite({ class = 9, level2 = 1 })
+check(IEX_FreeDual_HasTarget(4) == true, 'ext button: fighter 7 / thief 6')
+check(IEX_FreeDual_HasTarget(5) == false, 'ext button: a class at level 1')
+check(IEX_FreeDual_ClassFor(9, 6) == 120, 'ext ClassFor: fighter/thief + paladin')
+objects[14] = sprite({ class = 9 })
+objects[14].locals.IEXMCKIT2 = 0
+check(IEX_FreeDual_Prepare(14, 9, 6) == 120, 'ext Prepare: FIGHTER_PALADIN_THIEF')
+check(objects[14].locals.IEXDUAL == 2 and objects[14].locals.IEXDUAL2 == 4, 'ext Prepare: IEXDUAL fighter, IEXDUAL2 thief')
+check(IEX_FreeDual_Prepare(14, 9, 2) == 0, 'ext Prepare: a class it already has')
+-- an IEX dual-class (FIGHTER_PALADIN, 70) dual-classed again: into monk
+objects[15] = sprite({ class = 70 })
+check(IEX_FreeDual_Prepare(15, 70, 20) == 90 and objects[15].locals.IEXDUAL2 == 6, 'ext Prepare: re-dual FIGHTER_PALADIN -> monk')
+-- extended, case A: a single class dual-classes into a two-class class (PALADIN_MONK, 95)
+classes[#classes + 1] = { name = 'PALADIN_MONK', id = 95, sub = { 6, 20 } }
+subClasses[95] = { 6, 20 }
+local fl = IEX_FreeDual_List(sprite({}))
+check(ids(fl) == '95' and fl[1].pair[1] == 6 and fl[1].pair[2] == 20, 'into: L_G fighter -> PALADIN_MONK (triple FIGHTER_PALADIN_MONK)')
+check(#IEX_FreeDual_List(sprite({ chr = 10 })) == 0, 'into: CHR 10 fails paladin ABDCDSRQ, no pair')
+check(#IEX_FreeDual_List(sprite({ align = 0x22 })) == 0, 'into: TN fails both alignments')
+option = 1
+check(ids(IEX_FreeDual_List(sprite({}))) == '6,20,95', 'into + Free Dual Class: singles then the pair')
+option = 0
+objects[106] = sprite({})
+check(IEX_FreeDual_HasTarget(6) == true, 'into button: fighter 7, ext only')
+check(IEX_FreeDual_ClassFor(2, 95) == 90, 'into ClassFor: fighter + PALADIN_MONK -> FIGHTER_PALADIN_MONK')
+objects[16] = sprite({})
+objects[16].locals.IEXDUAL2, objects[16].locals.IEXMCKIT2 = 9, 9
+check(IEX_FreeDual_Prepare(16, 2, 95) == 90, 'into Prepare: FIGHTER_PALADIN_MONK')
+check(objects[16].locals.IEXDUAL == 2 and objects[16].locals.IEXDUAL2 == 0 and objects[16].locals.IEXMCKIT2 == 0, 'into Prepare: IEXDUAL fighter, IEXDUAL2 0, no kit')
+check(IEX_FreeDual_Prepare(17, 6, 95) == 0, 'into Prepare: the old class is in the pair')
+extOption, option = 0, 1
 
 if fails > 0 then print(fails .. ' failure(s)') os.exit(1) end
 print('free dual: all checks passed')

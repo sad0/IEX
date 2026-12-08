@@ -842,4 +842,49 @@ inline bool MadeOfParts(const VanillaMulti& m, const Row& r)
     return true;
 }
 
+// CScreenCreateChar / CScreenCharacter::RemoveAbilities(sprite, newClass, refresh)
+// keeps what the current class (m_liveTypeAI) or the new class uses: the wizard book (mage, bard, sorcerer), the
+// priest book (cleric, druid, paladin, ranger, shaman), the thief skills (thief, ranger, monk), the racial enemy
+// (ranger), and clears the rest. An extended dual-class has up to three classes there (old classes + new ones): the
+// two classes (live, new) to call it with so that it keeps what any of them uses. Three needs (wizard, priest,
+// thief skills, no ranger) cannot be told with two classes: ranger + mage then also keeps the racial enemy, which a
+// creature with no ranger class has none of.
+inline void RemoveAbilitiesPair(const std::uint8_t* classes, int n, std::uint8_t& live, std::uint8_t& next)
+{
+    bool wizard = false, priest = false, skills = false, enemy = false;
+    for (int i = 0; i < n; ++i) {
+        const std::uint8_t c = classes[i];
+        wizard = wizard || c == kMage || c == kBard || c == kSorcerer;
+        priest = priest || c == kCleric || c == kDruid || c == kPaladin || c == kRanger || c == kShaman;
+        skills = skills || c == kThief || c == kRanger || c == kMonk;
+        enemy = enemy || c == kRanger;
+    }
+    std::uint8_t pick[3] = {};
+    int k = 0;
+    if (enemy || (wizard && priest && skills)) {
+        live = kRanger;
+        next = wizard ? kMage : kRanger;
+        return;
+    }
+    if (wizard)
+        pick[k++] = kMage;
+    if (priest)
+        pick[k++] = kCleric;
+    if (skills)
+        pick[k++] = kThief;
+    live = k > 0 ? pick[0] : kFighter;
+    next = k > 1 ? pick[1] : live;
+}
+
+// CRuleTables::GetSubClassProficiencySlots: FIRST_LEVEL slots at level 1, then one
+// per RATE levels (unsigned division; RATE 0, which the engine would divide by, gives 0 here).
+inline int ProfSlotsFormula(int first, unsigned rate, int oldLevel, int newLevel)
+{
+    if (oldLevel == 0 && newLevel == 1)
+        return first;
+    if (rate == 0)
+        return 0;
+    return static_cast<int>(static_cast<unsigned>(newLevel) / rate - static_cast<unsigned>(oldLevel) / rate);
+}
+
 } // namespace iex::multiclass

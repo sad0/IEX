@@ -3105,6 +3105,10 @@ symbol _ZNK11CGameObject15GetVertListTypeEv 0x162800
 symbol _ZNK11CRuleTables12GetDreamFileERK7CString 0x240190
 symbol _ZNK11CRuleTables12GetMageSpellEii 0x241ec0
 symbol _ZNK11CRuleTables12GetNextLevelERK13CAIObjectTypeR13CDerivedStats 0x2428f0
+# GetNextLevelSubClass (decomp: win 0x242bf0): GetNextLevel calls it 8 times (+5 tail jumps); MS x64 args (this, class, sub,
+# active, inactive on the stack, cds). IEX's GetNextLevel hook calls it for every part of an IEX class (2026-12-07; missing
+# before: IEX classes on Windows got the engine's default, one fighter part).
+symbol _ZNK11CRuleTables20GetNextLevelSubClassEhhhhR13CDerivedStats 0x242bf0
 symbol _ZNK11CRuleTables13IsSpellHiddenE7CString 0x24ab80
 symbol _ZNK11CRuleTables14GetClassStringEhj 0x23dcb0
 symbol _ZNK11CRuleTables14GetNextLevelXPEhh 0x242d30
@@ -5837,6 +5841,11 @@ callsite 0x3e78a1 _ZN17CScreenCreateChar17OnDoneButtonClickEv
 callsite 0x2ba760 _ZNK11CRuleTables12GetDualClassEhhRh
 callsite 0x2ba924 _ZN17CScreenCreateChar13MakeDualClassEP11CGameSpriteh
 callsite 0x2aac66 _ZN16CScreenCharacter13MakeDualClassEP11CGameSpriteh
+# Extended dual-class (docs/FREE_DUAL_EXT.md), 2026-12-07: RemoveAbilities (symbol above, 0x2ac8d0) just before each
+# MakeDualClass call (tools/multiclass/win_callsites.py, checked by disassembly). MSVC folded CScreenCharacter's copy into
+# CScreenCreateChar's: its OnErrorButtonClick calls 0x2ac8d0 too (Linux: two functions, one call each).
+callsite 0x2ba90f _ZN17CScreenCreateChar15RemoveAbilitiesEP11CGameSpriteii
+callsite 0x2aac51 _ZN17CScreenCreateChar15RemoveAbilitiesEP11CGameSpriteii
 # GetClassStringMixed (from the decomp, the free kits hook needs its symbol) and AddKnownSpellMage: the 13-byte
 # wrapper over CGameSprite::AddKnownSpell 0x3480f0 with the wizard lists (+0x950, 0x38 per level, flag 1) that
 # Cheat_GiveAllSpells calls before GetKnownSpellIndexMage / MemorizeSpellMage (0x2ee7c2). Its priest twin is 0x3484a0.

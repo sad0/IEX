@@ -278,6 +278,34 @@ std::uint32_t PartKit(Word sprite, const void* rules, std::uint8_t sub)
     return kKitTrueClass;
 }
 
+PartKitScope::PartKitScope(void* sprite, std::uint8_t sub)
+{
+    const KitLayout& l = Layout();
+    const void* rules = GameRules();
+    if (!l.ok || !sprite || !rules || !kKitList)
+        return;
+    const auto self = reinterpret_cast<Word>(sprite);
+    const Word cre = self + l.baseStats;
+    upper_ = Read<std::uint16_t>(cre + l.upper);
+    lower_ = Read<std::uint16_t>(cre + l.lower);
+    const std::uint32_t kit = PartKit(self, rules, sub);
+    if (kit == ((static_cast<std::uint32_t>(upper_) << 16) | lower_))
+        return;
+    sprite_ = self;
+    Write<std::uint16_t>(cre + l.upper, static_cast<std::uint16_t>(kit >> 16));
+    Write<std::uint16_t>(cre + l.lower, static_cast<std::uint16_t>(kit & 0xffff));
+}
+
+PartKitScope::~PartKitScope()
+{
+    if (!sprite_)
+        return;
+    const KitLayout& l = Layout();
+    const Word cre = sprite_ + l.baseStats;
+    Write<std::uint16_t>(cre + l.upper, upper_);
+    Write<std::uint16_t>(cre + l.lower, lower_);
+}
+
 std::uint8_t ClassOfSprite(Word sprite)
 {
     // CGameObject::m_typeAI +0x30 (both builds), class byte +0xb.

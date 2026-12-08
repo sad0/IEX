@@ -149,8 +149,9 @@ end
 -- Phase 2 checks: creation screen files, options, installer rows, level loss experience ------------------------
 
 local function ui()
-	check('IEXMC menu loaded', EEex_Menu_Find and EEex_Menu_Find('IEXMC') ~= nil)
-	check('IEXMC_Open defined', type(IEXMC_Open) == 'function')
+	local menu = type(rgChargenSteps) == 'function' and 'IEXRCU' or 'IEXRC'
+	check(menu .. ' menu loaded', EEex_Menu_Find and EEex_Menu_Find(menu) ~= nil)
+	check('IEXRC_Apply defined', type(IEXRC_Apply) == 'function')
 	check('IEX_Multiclass_SetOption defined', type(IEX_Multiclass_SetOption) == 'function')
 	check('weapons option accepted', IEX_Multiclass_SetOption and IEX_Multiclass_SetOption('weapons', 0) == true)
 	check('races option accepted', IEX_Multiclass_SetOption and IEX_Multiclass_SetOption('races', 0) == true)

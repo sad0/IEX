@@ -22,9 +22,12 @@ export WINEPREFIX="${IEX_WINEPREFIX:-$IEX_DATA/wine/iex}" WINEDEBUG=-all
 export WINEDLLOVERRIDES="winepulse.drv,winealsa.drv,wineoss.drv=d;mscoree,mshtml="
 NAME="Baldur's Gate II - Enhanced Edition (IEX freekits win)"
 TIMEOUT="${FK_TIMEOUT:-400}"
+[ "$MODE" = matrix ] && TIMEOUT="${FK_TIMEOUT:-3600}"
+BODY="$SRC/tools/freekits/probe/fk_body.lua"
+[ "$MODE" = matrix ] && BODY="$SRC/tools/freekits/probe/mx_body.lua"
 
 case "${DISPLAY:-}" in ""|:0|:0.0) echo "run it on a virtual display (Xvfb :99 + DISPLAY=:99), not on :0"; exit 1 ;; esac
-case "$MODE" in gnome|fighter|dual|paladin|paladinkit|monk|bard|sorcerer|shaman|mageshaman|bardgen|paladinsrc|sorcsrc|magebard|bardmage) ;; *) echo "mode: see tools/freekits/probe/fk_body.lua"; exit 1 ;; esac
+case "$MODE" in gnome|fighter|dual|paladin|paladinkit|monk|bard|sorcerer|shaman|mageshaman|bardgen|paladinsrc|sorcsrc|magebard|bardmage|humanmulti|extmulti|redual|intomulti|matrix) ;; *) echo "mode: see tools/freekits/probe/fk_body.lua"; exit 1 ;; esac
 case "$OPT" in 0|1) ;; *) echo "option: 0 or 1"; exit 1 ;; esac
 for f in "$BUILD/IEX.dll" "$BUILD/IEXLauncher.exe" "$BASE/chitin.key" "$SRC/weidu/IEX/multiclass/iexmulti.2da" \
     "$IEX_DOCSRC/save/$SAVE/BALDUR.SAV"; do
@@ -42,10 +45,12 @@ for f in override/M_*.lua; do
     case "$f" in override/M_FK.lua) ;; *) [ -f "$f" ] && mv -f "$f" override_off/ ;; esac
 done
 cp "$SRC/weidu/IEX/multiclass/iexmulti.2da" override/IEXMULTI.2DA
-python3 -I - "$SRC/tools/freekits/probe/fk_body.lua" override/M_FK.lua "$MODE" "$OPT" <<'PY'
+python3 -I - "$BODY" override/M_FK.lua "$MODE" "$OPT" "${MX_ONLY:-}" <<'PY'
 import sys
 body = open(sys.argv[1]).read()
-open(sys.argv[2], 'w').write("FK_MODE = '%s'\nFK_OPT = %d\n" % (sys.argv[3], int(sys.argv[4])) +
+only = sys.argv[5].split()
+mx = ("MX_ONLY = {%s}\n" % ", ".join("['%s'] = true" % c for c in only)) if only else ""
+open(sys.argv[2], 'w').write("FK_MODE = '%s'\nFK_OPT = %d\n" % (sys.argv[3], int(sys.argv[4])) + mx +
     "local src = [==========[\n" + body + "\n]==========]\n"
     "local fn, err = (loadstring or load)(src, '=fk')\nlocal ok = fn ~= nil\n"
     "if fn then ok, err = pcall(fn) end\n"
@@ -71,6 +76,12 @@ SetPrivateProfileString('Game Options','Auto Pause State','0')
 SetPrivateProfileString('IEX','Free Kits','$OPT')
 SetPrivateProfileString('IEX','Free Dual Class','$OPT')
 LUA
+# free rules / extended dual-class modes: their own option (as run_linux.sh)
+case "$MODE" in
+    humanmulti) printf "SetPrivateProfileString('IEX','Multiclass Races','%s')\n" "$OPT" >> "$DOCS/Baldur.lua" ;;
+    extmulti|redual|intomulti) printf "SetPrivateProfileString('IEX','Extended Dual Class','%s')\nSetPrivateProfileString('IEX','Free Dual Class','0')\n" "$OPT" >> "$DOCS/Baldur.lua" ;;
+    matrix) printf "SetPrivateProfileString('IEX','Extended Dual Class','%s')\n" "$OPT" >> "$DOCS/Baldur.lua" ;;
+esac
 iex_guard_docs "$DOCS"
 rm -f IEX/freekits_status.txt IEX/freekits_out.txt IEX.log
 

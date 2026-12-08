@@ -169,8 +169,11 @@ private:
     bool made_ = false;
 };
 
+// One part's line (GetExperienceEntry), named after that part's kit when it has one (LOCALS IEXMCKIT2 / IEXMCKIT3 or
+// the CRE kit): the engine names the CRE kit for every part whose class it is, and the class for the others.
 void ExperienceEntry(EngineString& out, void* sprite, std::uint8_t cls)
 {
+    PartKitScope kit(sprite, cls);
 #if defined(_WIN32)
     g_exp.entry(sprite, out.Slot(), cls);
 #else

@@ -83,8 +83,26 @@ void FreeDualSetLua(lua_State* L);
 // LOCALS integer of a creature, 0 when it has none (multiclass_kits.cpp).
 int SpriteLocalInt(Word sprite, const char* name);
 
-// IEX dual-class (free_dual.cpp): the old class of the creature of `type` (LOCALS IEXDUAL), 0 when it is not an IEX
-// dual-class; GetActiveInactiveClasses with that answer (new, old).
+// IEX dual-class (free_dual.cpp, docs/FREE_DUAL_EXT.md): old classes (LOCALS IEXDUAL, IEXDUAL2) and new classes of
+// the creature's IEX class, read from the creature's own derived stats.
+struct Dual {
+    const Row* r = nullptr;
+    Word cds = 0;
+    std::uint8_t old[2] = {};
+    int olds = 0;
+    std::uint8_t nw[2] = {};
+    int news = 0;
+    std::uint16_t Level(std::uint8_t sub) const;
+    bool IsOld(std::uint8_t sub) const;
+    std::uint16_t NewLevel() const;        // the highest new class level
+    bool Regained(std::uint8_t sub) const; // an old class usable again
+    void Pair(std::uint8_t* active, std::uint8_t* inactive) const;
+};
+bool DualOf(const void* type, Dual& d);
+// The dual state of the last creature whose (active, inactive) pair was this one for IEX class `r`, nullptr if none.
+const Dual* LastDual(const Row* r, std::uint8_t active, std::uint8_t inactive);
+// The first old class of the creature of `type` (LOCALS IEXDUAL), 0 when it is not an IEX dual-class;
+// GetActiveInactiveClasses with that answer (new, old).
 std::uint8_t DualOld(const void* type);
 void ActiveInactive(const void* type, std::uint8_t* active, std::uint8_t* inactive);
 // The old class of an IEX dual-class is usable again (its level below the new class's level).
@@ -144,6 +162,20 @@ struct Options {
     bool freeKits = false;
     // Free dual-class (off by default): DUALCLAS.2DA allows every class and kit to dual-class (free_kits.cpp).
     bool freeDual = false;
+    // Free rules (off by default, free_kits.cpp FreeRulesCell, docs/FREE_KITS.md): no ability minimums (creation and
+    // dual-class tables), no alignment limits (ALIGNMNT.2DA), no reputation fall
+    // for paladins and rangers (FALLEN.2DA).
+    bool noMinimums = false;
+    bool noAlignment = false;
+    bool noFall = false;
+    // Fighter multiclass weapons (off by default, multiclass_rules.cpp HookGetClassProficiency): a multiclass with a
+    // fighter part may raise each proficiency as high as a single-class fighter (WEAPPROF FIGHTER column; vanilla
+    // multiclasses stop at 2 stars in weapons).
+    bool fighterWeapons = false;
+    // Extended dual-class (off by default, free_dual.cpp, docs/FREE_DUAL_EXT.md): a creature with two classes may
+    // dual-class into a third.
+    bool dualExt = false;
+    bool AnyDual() const { return freeDual || dualExt; }
 };
 Options& Opt();
 
@@ -187,6 +219,20 @@ public:
 
 private:
     Word saved_;
+};
+
+// While alive, the creature's CRE kit is the kit of its part `sub` (PartKit), so engine text built from the CRE kit
+// (CGameSprite::GetExperienceEntry -> CRuleTables::GetClassStringMixed) names that part's kit. Restored on exit.
+class PartKitScope {
+public:
+    PartKitScope(void* sprite, std::uint8_t sub);
+    ~PartKitScope();
+    PartKitScope(const PartKitScope&) = delete;
+    PartKitScope& operator=(const PartKitScope&) = delete;
+
+private:
+    Word sprite_ = 0;
+    std::uint16_t upper_ = 0, lower_ = 0;
 };
 
 } // namespace iex::multiclass

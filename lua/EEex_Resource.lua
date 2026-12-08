@@ -199,6 +199,11 @@ function Array2DA:getAtPoint(x, y)
 end
 
 function Array2DA:getAtLabels(columnLabel, rowLabel)
+	-- IEX free rules options (lua/IEX_FreeRules.lua): the same answers as the engine's tables get (C2DArray::GetAt hook).
+	if IEX_FreeRules_Cell then
+		local free = IEX_FreeRules_Cell(self.name, columnLabel, rowLabel)
+		if free then return free end
+	end
 	local x = self.columnIndex[string.upper(tostring(columnLabel))]
 	local y = self.rowIndex[string.upper(tostring(rowLabel))]
 	if not x or not y then return self.default end

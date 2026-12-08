@@ -208,13 +208,13 @@ int HookIsUsableSubClass(const void* type, std::uint8_t cls, int unused)
     if (const Row* r = FindType(type)) {
         // IEX dual-class (free_dual.cpp): as the engine's dual branch: the active class, or
         // the old class once the active class's level is above it.
-        if (const std::uint8_t old = DualOld(type)) {
-            const std::uint8_t active = r->sub[0] == old ? r->sub[1] : r->sub[0];
-            if (cls == active)
-                return 1;
-            if (cls != old)
+        // IEX dual-class (free_dual.cpp): as the engine's dual branch: a new class, or an old
+        // class once the new class's level is above it (each old class on its own).
+        Dual d;
+        if (DualOf(type, d)) {
+            if (!Has(*r, cls))
                 return 0;
-            return DualRegained(type) ? 1 : 0;
+            return d.IsOld(cls) ? (d.Regained(cls) ? 1 : 0) : 1;
         }
         return Has(*r, cls) ? 1 : 0;
     }
@@ -262,11 +262,14 @@ std::uint32_t HookGetXP(void* cds, std::uint8_t cls, std::uint8_t sub, std::uint
         // IEX dual-class (free_dual.cpp: active = new class, levelClass = old class, both parts of the class): as the
         // engine for its own dual-classes: the active class has all the XP, the old class the
         // XPLEVEL of its frozen level.
-        if (r->count == 2 && active != cls && active != levelClass && Has(*r, active) && Has(*r, levelClass)) {
+        // Extended (docs/FREE_DUAL_EXT.md): the new classes share the XP, each old class has the XPLEVEL of its level.
+        if (active != cls && active != levelClass && Has(*r, active) && Has(*r, levelClass)) {
             const Word c = reinterpret_cast<Word>(cds);
-            if (sub == active)
-                return LevelsOf(c).xp;
-            const int xp = LevelXP(levelClass, *LevelField(c, *r, levelClass));
+            const Dual* d = LastDual(r, active, levelClass);
+            const bool old = d ? d->IsOld(sub) : sub != active;  // no state: the shapes with one new class
+            if (!old)
+                return LevelsOf(c).xp / static_cast<std::uint32_t>(d && d->news > 1 ? d->news : 1);
+            const int xp = LevelXP(sub, *LevelField(c, *r, sub));
             return xp > 0 ? static_cast<std::uint32_t>(xp) : 0;
         }
         return XP(*r, LevelsOf(reinterpret_cast<Word>(cds)));
@@ -600,6 +603,11 @@ void ReadOptions()
     Opt().races = getInt("IEX", "Multiclass Races", 0) == 1 ? RaceRule::Free : RaceRule::Vanilla;
     Opt().freeKits = getInt("IEX", "Free Kits", 0) == 1;
     Opt().freeDual = getInt("IEX", "Free Dual Class", 0) == 1;
+    Opt().noMinimums = getInt("IEX", "No Ability Minimums", 0) == 1;
+    Opt().noAlignment = getInt("IEX", "No Alignment Limits", 0) == 1;
+    Opt().noFall = getInt("IEX", "No Reputation Fall", 0) == 1;
+    Opt().fighterWeapons = getInt("IEX", "Fighter Multiclass Weapons", 0) == 1;
+    Opt().dualExt = getInt("IEX", "Extended Dual Class", 0) == 1;
 }
 
 void InstallNow()
@@ -751,7 +759,9 @@ int LuaRaceAllowed(lua_State* L)
 }
 
 // IEX_Multiclass_SetOption(name, value): 'weapons' (0 vanilla, 1 best of the parts), 'items' (0 restrictive,
-// 1 additive), 'races' (0 vanilla extended, 1 free), 'kits' (free kits) or 'dual' (free dual-class). Returns true
+// 1 additive), 'races' (0 vanilla extended, 1 free), 'kits' (free kits), 'dual' (free dual-class), 'minimums' (no
+// ability minimums), 'alignment' (no alignment limits) or 'fall' (no reputation fall), 'fighter' (fighter multiclass weapons), 'dualext'
+// (extended dual-class). Returns true
 // when the option exists.
 int LuaSetOption(lua_State* L)
 {
@@ -768,6 +778,16 @@ int LuaSetOption(lua_State* L)
         Opt().freeKits = value == 1;
     else if (name && std::strcmp(name, "dual") == 0)
         Opt().freeDual = value == 1;
+    else if (name && std::strcmp(name, "minimums") == 0)
+        Opt().noMinimums = value == 1;
+    else if (name && std::strcmp(name, "alignment") == 0)
+        Opt().noAlignment = value == 1;
+    else if (name && std::strcmp(name, "fall") == 0)
+        Opt().noFall = value == 1;
+    else if (name && std::strcmp(name, "fighter") == 0)
+        Opt().fighterWeapons = value == 1;
+    else if (name && std::strcmp(name, "dualext") == 0)
+        Opt().dualExt = value == 1;
     else
         ok = false;
     lua.pushboolean(L, ok ? 1 : 0);
@@ -790,6 +810,16 @@ int LuaGetOption(lua_State* L)
         v = Opt().freeKits ? 1 : 0;
     else if (name && std::strcmp(name, "dual") == 0)
         v = Opt().freeDual ? 1 : 0;
+    else if (name && std::strcmp(name, "minimums") == 0)
+        v = Opt().noMinimums ? 1 : 0;
+    else if (name && std::strcmp(name, "alignment") == 0)
+        v = Opt().noAlignment ? 1 : 0;
+    else if (name && std::strcmp(name, "fall") == 0)
+        v = Opt().noFall ? 1 : 0;
+    else if (name && std::strcmp(name, "fighter") == 0)
+        v = Opt().fighterWeapons ? 1 : 0;
+    else if (name && std::strcmp(name, "dualext") == 0)
+        v = Opt().dualExt ? 1 : 0;
     if (v < 0)
         lua.pushnil(L);
     else

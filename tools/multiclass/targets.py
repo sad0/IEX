@@ -67,4 +67,6 @@ TARGETS = [
     '_ZNK11CRuleTables12GetDualClassEhhRh',
     '_ZN17CScreenCreateChar13MakeDualClassEP11CGameSpriteh',
     '_ZN16CScreenCharacter13MakeDualClassEP11CGameSpriteh',
+    '_ZN17CScreenCreateChar15RemoveAbilitiesEP11CGameSpriteii',
+    '_ZN16CScreenCharacter15RemoveAbilitiesEP11CGameSpriteii',
 ]

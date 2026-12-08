@@ -30,6 +30,18 @@ FK_MODE 'paladin' / 'monk' (step 2, docs/FREE_DUAL_STEP2.md): as 'dual' but lawf
                    list must hold paladin (6) and monk (20) with the option only; with it, the dual-class into the
                    mode's class is done and class (IEX FIGHTER_PALADIN / FIGHTER_MONK), levels 7/1, XP 0, LOCALS
                    IEXDUAL = 2 are written; then 5000 XP are given (op104) and only the new class may gain levels.
+FK_MODE 'humanmulti' (free rules, docs/FREE_KITS.md): New Game, human: the class panel lists FIGHTER_MAGE (7) only
+                   with Free Races (FK_OPT = Baldur.lua [IEX] 'Multiclass Races'); stops there.
+FK_MODE 'extmulti' / 'redual' (extended dual-class, docs/FREE_DUAL_EXT.md; FK_OPT = 'Extended Dual Class'): Player1
+                   becomes a true neutral human vanilla FIGHTER_MAGE 7/6 (extmulti) or a vanilla dual-class fighter 7 ->
+                   mage 8 (redual: class 7, CRE flag original fighter 0x8); the dual-class button and list (druid 11)
+                   follow the option; with it, druid is taken: class FIGHTER_DRUID_MAGE, fighter and mage keep their
+                   levels, druid 1, XP 0, LOCALS IEXDUAL 2 / IEXDUAL2 1; after 5000 XP and a level-up only druid
+                   advances.
+FK_MODE 'intomulti' (extended, dual-class into a multiclass; FK_OPT = 'Extended Dual Class'): a true neutral human
+                   fighter 7; the dual-class list holds DRUID_MAGE (42) only with the option; with it, DRUID_MAGE is
+                   taken (the mage's spell panel runs): class FIGHTER_DRUID_MAGE, fighter 7, druid 1, mage 1, XP 0,
+                   LOCALS IEXDUAL 2 / IEXDUAL2 0; after 5000 XP and a level-up druid and mage advance, fighter stays 7.
 Output: IEX/freekits_out.txt (values, PASS / FAIL lines), status IEX/freekits_status.txt. The runner sends F11
 (background key events) while the status ends with "- keys"; every F11 runs one driver step. Never saves.
 --]]
@@ -94,7 +106,15 @@ local function moduleInfo()
 		tostring(dual), tostring(FK_OPT)))
 	check('multiclass module installed (IEX_Features.multiclass > 0)', type(feat) == 'number' and feat > 0, feat)
 	check('GetOption(kits) = ' .. FK_OPT, kits == FK_OPT, kits)
-	check('GetOption(dual) = ' .. FK_OPT, dual == FK_OPT, dual)
+	if FK_MODE == 'extmulti' or FK_MODE == 'redual' or FK_MODE == 'intomulti' then
+		local de = IEX_Multiclass_GetOption and IEX_Multiclass_GetOption('dualext')
+		check('GetOption(dualext) = ' .. FK_OPT, de == FK_OPT, de)
+	elseif FK_MODE == 'humanmulti' then
+		local r = IEX_Multiclass_GetOption and IEX_Multiclass_GetOption('races')
+		check('GetOption(races) = ' .. FK_OPT, r == FK_OPT, r)
+	else
+		check('GetOption(dual) = ' .. FK_OPT, dual == FK_OPT, dual)
+	end
 	check('IEX_FreeKits_Rebuild defined', type(IEX_FreeKits_Rebuild) == 'function')
 end
 
@@ -102,6 +122,7 @@ end
 
 local RACE = FK_MODE == 'gnome' and 6 or 1
 local CLASS = FK_MODE == 'gnome' and 1 or FK_MODE == 'bardgen' and 5 or 2
+if FK_MODE == 'humanmulti' then CLASS = 2 end
 
 local function onStack(name) local ok, r = pcall(Infinity_IsMenuOnStack, name) return ok and r end
 local function cc(method, ...) local f = createCharScreen[method] return f(createCharScreen, ...) end
@@ -266,6 +287,12 @@ local CG = {
 	{ 'CHARGEN_KIT', kitPanel },
 	{ 'CHARGEN_CLASS', function()
 		out('class list: ' .. listText(chargen.class))
+		if FK_MODE == 'humanmulti' then
+			check('human: FIGHTER_MAGE (7) listed ' .. (FK_OPT == 1 and 'with' or 'only with') .. ' Free Races',
+				hasId(chargen.class, 7) == (FK_OPT == 1), listText(chargen.class))
+			finish()
+			return 'class list written'
+		end
 		local _, e = pick(chargen.class, function(x) return x.id == CLASS end)
 		if e then cc('OnClassSelectButtonClick', e.id) end
 		return popDone('class ' .. CLASS)
@@ -321,8 +348,16 @@ local STEP2 = { paladin = { id = 6, name = 'FIGHTER_PALADIN' }, monk = { id = 20
 	sorcsrc = { id = 3, name = 'CLERIC_SORCERER', tn = true, from = 19 },
 	magebard = { id = 5, name = 'MAGE_BARD', tn = true, book = 'mage', from = 1 },
 	bardmage = { id = 1, name = 'MAGE_BARD', tn = true, book = 'mage', from = 5 } }
-local BOOK_FROM = { [1] = true, [5] = true, [19] = true }  -- sources given MAGE_BOOK
+-- extended dual-class: a two-class source (vanilla FIGHTER_MAGE 7) into druid
+local EXT = { extmulti = { id = 11, name = 'FIGHTER_DRUID_MAGE', tn = true, from = 7, ext = true, levels = { 7, 6 }, flag = 0 },
+	redual = { id = 11, name = 'FIGHTER_DRUID_MAGE', tn = true, from = 7, ext = true, levels = { 7, 8 }, flag = 0x8 } }
+-- extended dual-class into a multiclass: fighter 7 into DRUID_MAGE (42); the mage's spell panel runs
+EXT.intomulti = { id = 42, name = 'FIGHTER_DRUID_MAGE', tn = true, into = true, book = 'mage', spellId = 1 }
+for k, v in pairs(EXT) do STEP2[k] = v end
+local BOOK_FROM = { [1] = true, [5] = true, [19] = true, [7] = true }  -- sources given MAGE_BOOK (7: extmulti, redual)
 local step2 = STEP2[FK_MODE]
+local ext = step2 and step2.ext
+local into = step2 and step2.into
 local FROM = step2 and step2.from or 2
 local FLAG = { [1] = 0x10, [2] = 0x8 }
 local MAGE_BOOK = { { 0, 'SPWI112' }, { 0, 'SPWI105' }, { 1, 'SPWI211' } }  -- kept by a mage -> shaman
@@ -340,6 +375,10 @@ local function dualSetup()
 	local b = sp.m_baseStats
 	pcall(function() b.m_race = 1 end)
 	b.m_level1, b.m_level2, b.m_level3 = 7, 0, 0
+	if ext then
+		b.m_level1, b.m_level2 = step2.levels[1], step2.levels[2]
+		pcall(function() b.m_flags = (tonumber(b.m_flags) or 0) - (tonumber(b.m_flags) or 0) % 0x200 + step2.flag end)
+	end
 	b.m_xp = 70000
 	if step2 then
 		b.m_mageSpecUpperWord, b.m_mageSpecialization = 0, 0x4000  -- true class
@@ -369,7 +408,10 @@ end
 local function dualClick()
 	local okC, clickable = pcall(function() return characterScreen:IsDualClassButtonClickable() end)
 	out(('IsDualClassButtonClickable: %s %s'):format(tostring(okC), tostring(clickable)))
-	if step2 then
+	if ext then
+		check('two classes: dual-class button clickable ' .. (FK_OPT == 1 and 'with' or 'only with') .. ' the option',
+			okC and clickable == (FK_OPT == 1), clickable)
+	elseif step2 then
 		check('fighter 7: dual-class button clickable', okC and clickable == true, clickable)
 	elseif FK_OPT == 1 then
 		check('Barbarian: dual-class button clickable with the option', okC and clickable == true, clickable)
@@ -397,7 +439,14 @@ local function dualStep()
 			local expect = FK_OPT == 1 and '1,3,6,19,20' or '1,3'
 			if step2.tn then expect = FK_OPT == 1 and '1,3,4,5,11,19,21' or '1,3,4,11' end
 			if FROM == 1 then expect = FK_OPT == 1 and '2,3,4,5,21' or '2,3,4' end
-			if FROM ~= 1 and FROM ~= 2 then
+			if into then
+				expect = nil
+				check('fighter: dual-class list holds DRUID_MAGE (42) ' .. (FK_OPT == 1 and 'with' or 'only with') .. ' the option',
+					hasId(list, 42) == (FK_OPT == 1), table.concat(ids, ','))
+			elseif ext then
+				expect = nil
+				check('two-class source: dual-class list holds druid (11)', hasId(list, 11), table.concat(ids, ','))
+			elseif FROM ~= 1 and FROM ~= 2 then
 				-- milestone (d): the engine offers nothing; the list must hold the target (logged in full above)
 				local has = false
 				for _, x in ipairs(ids) do if x == step2.id then has = true end end
@@ -407,7 +456,12 @@ local function dualStep()
 			if expect then
 				check('dual-class list = ' .. expect, table.concat(ids, ',') == expect, table.concat(ids, ','))
 			end
-			for _, x in ipairs(list) do
+			-- a two-class target is named by its CLASTEXT row, which only the WeiDU Multiclasses component adds
+			-- (iexmc.tpa); the test copy may not have it (run_linux.sh copies IEXMULTI.2DA only)
+			local ct = into and EEex_Resource_Load2DA('CLASTEXT')
+			local noRow = into and ct and ct:findRowLabel(step2.name:gsub('^FIGHTER_', '')) == -1
+			if noRow then out('CLASTEXT has no DRUID_MAGE row (Multiclasses component not installed): name not checked') end
+			for _, x in ipairs(noRow and {} or list) do
 				if x.id == step2.id then
 					check('new entry has name and desc strrefs', (tonumber(x.name) or -1) > 0 and (tonumber(x.desc) or -1) > 0,
 						tostring(x.name) .. '/' .. tostring(x.desc))
@@ -469,6 +523,16 @@ local function dualStep()
 	return nil
 end
 
+local function parts(sp)
+	local id = try(function() return sp.m_typeAI.m_Class end)
+	local sub = IEX_Multiclass_SubClasses and IEX_Multiclass_SubClasses(id)
+	local b = sp.m_baseStats
+	local lv = { b.m_level1, b.m_level2, b.m_level3 }
+	local out_ = {}
+	for i, c in ipairs(sub or {}) do out_[c] = lv[i] end
+	return out_
+end
+
 local function dualResult()
 	S.dual = false
 	toWorld()
@@ -482,9 +546,31 @@ local function dualResult()
 			try(function() return sp.m_typeAI.m_Class end))
 		check('start class too', id ~= nil and try(function() return sp.m_startTypeAI.m_Class end) == id)
 		local lv = { b.m_level1, b.m_level2 }
-		check('levels: old class 7, new class 1', (lv[1] == 7 and lv[2] == 1) or (lv[1] == 1 and lv[2] == 7), lv[1] .. '/' .. lv[2])
+		if into then
+			local pl = parts(sp)
+			check('levels: fighter 7, druid 1, mage 1', pl[2] == 7 and pl[11] == 1 and pl[1] == 1,
+				tostring(pl[2]) .. '/' .. tostring(pl[11]) .. '/' .. tostring(pl[1]))
+			-- the druid part learns its level 1 priest spells at once (MakeDualClass runs with the priest part)
+			local np = 0
+			pcall(function() for _ in EEex_Sprite_GetKnownPriestSpellsIterator(sp, 1, 1) do np = np + 1 end end)
+			out('known priest spells level 1: ' .. np)
+			check('druid part: level 1 priest spells known', np > 0, np)
+			check('LOCALS IEXDUAL = 2, IEXDUAL2 = 0', EEex_Sprite_GetLocalInt(sp, 'IEXDUAL') == 2 and
+				EEex_Sprite_GetLocalInt(sp, 'IEXDUAL2') == 0, EEex_Sprite_GetLocalInt(sp, 'IEXDUAL') .. '/' ..
+				EEex_Sprite_GetLocalInt(sp, 'IEXDUAL2'))
+		elseif ext then
+			local pl = parts(sp)
+			check(('levels: fighter %d, mage %d, druid 1'):format(step2.levels[1], step2.levels[2]),
+				pl[2] == step2.levels[1] and pl[1] == step2.levels[2] and pl[11] == 1,
+				tostring(pl[2]) .. '/' .. tostring(pl[1]) .. '/' .. tostring(pl[11]))
+			check('LOCALS IEXDUAL = 2, IEXDUAL2 = 1', EEex_Sprite_GetLocalInt(sp, 'IEXDUAL') == 2 and
+				EEex_Sprite_GetLocalInt(sp, 'IEXDUAL2') == 1, EEex_Sprite_GetLocalInt(sp, 'IEXDUAL') .. '/' ..
+				EEex_Sprite_GetLocalInt(sp, 'IEXDUAL2'))
+		else
+			check('levels: old class 7, new class 1', (lv[1] == 7 and lv[2] == 1) or (lv[1] == 1 and lv[2] == 7), lv[1] .. '/' .. lv[2])
+			check('LOCALS IEXDUAL = ' .. FROM, EEex_Sprite_GetLocalInt(sp, 'IEXDUAL') == FROM, EEex_Sprite_GetLocalInt(sp, 'IEXDUAL'))
+		end
 		check('XP 0', b.m_xp == 0, b.m_xp)
-		check('LOCALS IEXDUAL = ' .. FROM, EEex_Sprite_GetLocalInt(sp, 'IEXDUAL') == FROM, EEex_Sprite_GetLocalInt(sp, 'IEXDUAL'))
 		if BOOK_FROM[FROM] then
 			local known = {}
 			pcall(function()
@@ -500,7 +586,8 @@ local function dualResult()
 		end
 		if step2.book then
 			-- a new mage takes the engine's own panel: 2 spells (MXSPLWIZ + 1 at level 1)
-			local want = step2.id == 1 and 2 or (IEX_FreeDual_SpellCount and IEX_FreeDual_SpellCount(step2.id) or -1)
+			local sid = step2.spellId or step2.id
+			local want = sid == 1 and 2 or (IEX_FreeDual_SpellCount and IEX_FreeDual_SpellCount(sid) or -1)
 			out(('spell count for %s: %s, panel shown: %s'):format(FK_MODE, tostring(want), tostring(S.spellPanel)))
 			check('spell panel shown when the class learns spells', (want > 0) == (S.spellPanel == true), want)
 			if want > 0 then
@@ -551,20 +638,22 @@ local function xpResult()
 	local b = sp.m_baseStats
 	out('LEVEL=' .. tostring(stat(sp, 34)) .. ' LEVEL2=' .. tostring(stat(sp, 68)) .. ' xp=' .. tostring(b.m_xp))
 	check('XP received (5000)', b.m_xp == 5000, b.m_xp)
+	if into then
+		local pl = parts(sp)
+		check('fighter keeps level 7', pl[2] == 7, pl[2])
+		return
+	end
+	if ext then
+		local pl = parts(sp)
+		check('old classes keep their levels', pl[2] == step2.levels[1] and pl[1] == step2.levels[2],
+			tostring(pl[2]) .. '/' .. tostring(pl[1]))
+		return
+	end
 	check('old class level stays 7', math.max(b.m_level1, b.m_level2) == 7, b.m_level1 .. '/' .. b.m_level2)
 end
 
 -- Level-up of the new class (the engine's dual rule: only the active class advances). The character screen's
 -- level-up opens CHARGEN_PROFICIENCIES at PANEL_LEVEL_UP (28); its Done runs LevelUp, then the spell screens.
-local function parts(sp)
-	local id = try(function() return sp.m_typeAI.m_Class end)
-	local sub = IEX_Multiclass_SubClasses and IEX_Multiclass_SubClasses(id)
-	local b = sp.m_baseStats
-	local lv = { b.m_level1, b.m_level2, b.m_level3 }
-	local out_ = {}
-	for i, c in ipairs(sub or {}) do out_[c] = lv[i] end
-	return out_
-end
 
 local function levelUpStart()
 	if not S.xpGiven or not step2 then return end
@@ -599,6 +688,18 @@ local function levelUpResult()
 	local old, new = FROM, step2.id
 	out(('level-up: old %s -> %s, new %s -> %s'):format(tostring(S.before[old]), tostring(now[old]),
 		tostring(S.before[new]), tostring(now[new])))
+	if into then
+		check('level-up: fighter stays 7', now[2] == 7, now[2])
+		check('level-up: druid gains levels', (now[11] or 0) > (S.before[11] or 0), now[11])
+		check('level-up: mage gains levels', (now[1] or 0) > (S.before[1] or 0), now[1])
+		return
+	end
+	if ext then
+		check('level-up: fighter and mage keep their levels', now[2] == step2.levels[1] and now[1] == step2.levels[2],
+			tostring(now[2]) .. '/' .. tostring(now[1]))
+		check('level-up: druid gains levels (5000 XP)', (now[11] or 0) > (S.before[11] or 0), now[11])
+		return
+	end
 	check('level-up: the old class stays 7', now[old] == 7, now[old])
 	check('level-up: the new class gains levels (5000 XP)', (now[new] or 0) > (S.before[new] or 0), now[new])
 end

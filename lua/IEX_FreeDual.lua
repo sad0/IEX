@@ -64,6 +64,12 @@ FD.kit = FD.kit or {}  -- [new class] = KITLIST row picked on the dual-class ste
 
 local KIT_TEXT = { button = 'Kit', title = 'Kit: %s', none = 'No kit' }
 
+local function raceFree() return IEX_FreeRules_Races ~= nil and IEX_FreeRules_Races() end
+-- The race's column in KITTABLE / CLSRCREQ (HUMAN when the race has none).
+local function raceName(f)
+	return (IEX_FreeKits_RaceName and IEX_FreeKits_RaceName(f.race)) or 'HUMAN'
+end
+
 local function log(msg) if IEX_Log then IEX_Log('[FreeDual] ' .. msg) end end
 
 local function load2DA(name)
@@ -72,7 +78,41 @@ local function load2DA(name)
 end
 
 function IEX_FreeDual_On()
-	return IEX_Multiclass_GetOption ~= nil and IEX_Multiclass_GetOption('dual') == 1
+	return IEX_Multiclass_GetOption ~= nil and (IEX_Multiclass_GetOption('dual') == 1 or IEX_Multiclass_GetOption('dualext') == 1)
+end
+local function baseOn() return IEX_Multiclass_GetOption ~= nil and IEX_Multiclass_GetOption('dual') == 1 end
+local function extOn() return IEX_Multiclass_GetOption ~= nil and IEX_Multiclass_GetOption('dualext') == 1 end
+
+-- Extended dual-class (docs/FREE_DUAL_EXT.md, option 'Extended Dual Class', off by default): a creature with two
+-- classes (vanilla or IEX multiclass, vanilla or IEX dual-class) dual-classes into a third base class. Its two classes
+-- become old classes (LOCALS IEXDUAL, IEXDUAL2), each keeping its level and coming back once the new class passes it.
+-- Three classes at most: a creature has three level slots (CRE m_level1..3).
+-- Parts of the vanilla two-class multiclasses (CLASS.IDS 7-18) in level slot order (the order of the class name).
+local VANILLA_PARTS = { [7] = { 2, 1 }, [8] = { 2, 3 }, [9] = { 2, 4 }, [13] = { 1, 4 }, [14] = { 3, 1 },
+	[15] = { 3, 4 }, [16] = { 2, 11 }, [18] = { 3, 12 } }
+-- The two classes of `cls` in level slot order, nil for anything else (single, three classes).
+local function partsOf(cls)
+	if VANILLA_PARTS[cls] then return VANILLA_PARTS[cls] end
+	local s = IEX_Multiclass_SubClasses and IEX_Multiclass_SubClasses(cls)
+	if s and #s == 2 then return { s[1], s[2] } end
+	return nil
+end
+IEX_FreeDual_PartsOf = partsOf
+local VANILLA_NAMES = { [7] = 'FIGHTER_MAGE', [8] = 'FIGHTER_CLERIC', [9] = 'FIGHTER_THIEF', [13] = 'MAGE_THIEF',
+	[14] = 'CLERIC_MAGE', [15] = 'CLERIC_THIEF', [16] = 'FIGHTER_DRUID', [18] = 'CLERIC_RANGER' }
+-- The two-class class made of a and b: {id, name} (vanilla multiclass or IEX class), nil when none.
+local function twoClass(a, b)
+	for id, p in pairs(VANILLA_PARTS) do
+		if (p[1] == a and p[2] == b) or (p[1] == b and p[2] == a) then return { id = id, name = VANILLA_NAMES[id] } end
+	end
+	local c = IEX_Multiclass_Classes and (function()
+		for _, row in ipairs(IEX_Multiclass_Classes()) do
+			local s = row.sub
+			if #s == 2 and ((s[1] == a and s[2] == b) or (s[1] == b and s[2] == a)) then return row end
+		end
+	end)()
+	if c and c.id then return { id = c.id, name = c.name } end
+	return nil
 end
 
 -- The IEXMULTI.2DA row made of exactly classes a and b: {name, id (nil = none in this game yet)}.
@@ -85,11 +125,27 @@ local function pairRow(a, b)
 	return nil
 end
 
+-- The IEX class made of exactly the classes of `set` (3 classes), nil when none (the vanilla three-class multiclasses,
+-- FIGHTER_MAGE_THIEF and FIGHTER_MAGE_CLERIC, are not IEX classes and cannot hold a dual-class state).
+local function tripleRow(a, b, c)
+	if not IEX_Multiclass_Classes then return nil end
+	for _, row in ipairs(IEX_Multiclass_Classes()) do
+		local s = row.sub
+		if #s == 3 then
+			local has = {}
+			for _, x in ipairs(s) do has[x] = true end
+			if has[a] and has[b] and has[c] then return row end
+		end
+	end
+	return nil
+end
+
 -- Fields of the creature the rules read; nil when they cannot be read.
 local function facts(sprite)
 	local ok, f = pcall(function()
 		local t, b = sprite.m_startTypeAI, sprite.m_baseStats
-		local r = { class = t.m_Class, race = t.m_Race, alignment = t.m_Alignment, level = b.m_level1 }
+		local r = { class = t.m_Class, race = t.m_Race, alignment = t.m_Alignment, level = b.m_level1,
+			levels = { b.m_level1, b.m_level2, b.m_level3 } }
 		for _, a in ipairs(ABILITIES) do r[a[2]] = b[a[2]] end
 		return r
 	end)
@@ -111,11 +167,23 @@ function IEX_FreeDual_List(sprite)
 	local out = {}
 	if not IEX_FreeDual_On() or not sprite then return out end
 	local f = facts(sprite)
-	if not f or not SOURCES[f.class] or f.race ~= HUMAN then return out end
+	-- Humans only, as the engine (CLSRCREQ row DUALCLASS), unless Free Races (lua/IEX_FreeRules.lua) frees every race.
+	if not f or (f.race ~= HUMAN and not raceFree()) then return out end
+	local parts = extOn() and partsOf(f.class)
+	if not parts and not ((baseOn() or extOn()) and SOURCES[f.class]) then return out end
 	local align, clastext = ALIGNMENTS[f.alignment], load2DA('CLASTEXT')
 	local alignTable = load2DA('ALIGNMNT')
-	for _, target in ipairs(targetsFor(f.class)) do
-		local ok = pairRow(f.class, target.id) ~= nil and not (NOT_FROM[target.id] or {})[f.class]
+	local targets = parts and BASE or targetsFor(f.class)
+	-- extended, a single class: two new classes at once (dual-class into a multiclass), listed after the single ones
+	local pairTargets = not parts and extOn() and SOURCES[f.class]
+	if not parts and not baseOn() then targets = {} end
+	for _, target in ipairs(targets) do
+		local ok
+		if parts then
+			ok = target.id ~= parts[1] and target.id ~= parts[2] and tripleRow(parts[1], parts[2], target.id) ~= nil
+		else
+			ok = pairRow(f.class, target.id) ~= nil and not (NOT_FROM[target.id] or {})[f.class]
+		end
 		if ok and align and alignTable then
 			ok = tonumber(alignTable:getAtLabels(align, target.row)) ~= 0
 		end
@@ -124,6 +192,24 @@ function IEX_FreeDual_List(sprite)
 			out[#out + 1] = { id = target.id, row = target.row,
 				name = clastext and tonumber(clastext:getAtLabels('MIXED', target.row)) or -1,
 				desc = clastext and tonumber(clastext:getAtLabels('DESCSTR', target.row)) or -1 }
+		end
+	end
+	if pairTargets then
+		for i, a in ipairs(BASE) do
+			for j = i + 1, #BASE do
+				local b = BASE[j]
+				local two = a.id ~= f.class and b.id ~= f.class and tripleRow(f.class, a.id, b.id) and twoClass(a.id, b.id)
+				local ok = two ~= nil and two ~= false
+				for _, t in ipairs(ok and { a, b } or {}) do
+					if align and alignTable then ok = ok and tonumber(alignTable:getAtLabels(align, t.row)) ~= 0 end
+					ok = ok and meets('ABDCDSRQ', t.row, f)
+				end
+				if ok then
+					out[#out + 1] = { id = two.id, row = two.name, pair = { a.id, b.id },
+						name = clastext and tonumber(clastext:getAtLabels('MIXED', two.name)) or -1,
+						desc = clastext and tonumber(clastext:getAtLabels('DESCSTR', two.name)) or -1 }
+				end
+			end
 		end
 	end
 	return out
@@ -150,7 +236,16 @@ function IEX_FreeDual_HasTarget(portrait)
 	if not IEX_FreeDual_On() then return false end
 	local sprite = EEex_Sprite_GetInPortrait and EEex_Sprite_GetInPortrait(portrait)
 	local f = sprite and facts(sprite)
-	if not f or not SOURCES[f.class] or (f.level or 0) < 2 then return false end
+	if not f then return false end
+	local parts = extOn() and partsOf(f.class)
+	if parts then
+		-- each old class: level 2+ and its ABDCSCRQ minimums, as the engine asks of a single class
+		for i, c in ipairs(parts) do
+			if (f.levels[i] or 0) < 2 or not meets('ABDCSCRQ', ROW[c], f) then return false end
+		end
+		return #IEX_FreeDual_List(sprite) > 0
+	end
+	if not (baseOn() or extOn()) or not SOURCES[f.class] or (f.level or 0) < 2 then return false end
 	if not meets('ABDCSCRQ', SOURCES[f.class], f) then return false end
 	return #IEX_FreeDual_List(sprite) > 0
 end
@@ -168,9 +263,9 @@ function IEX_FreeDual_Kits(sprite, cls)
 	if not target or not f or not kitTable or not kitList then return out end
 	local rows = {}
 	if IEX_FreeKits_On and IEX_FreeKits_On() and IEX_FreeKits_Rows then
-		rows = IEX_FreeKits_Rows(target.row, 'HUMAN')
+		rows = IEX_FreeKits_Rows(target.row, raceName(f))
 	else
-		local file = kitTable:getAtLabels('HUMAN', target.row)
+		local file = kitTable:getAtLabels(raceName(f), target.row)
 		local k = file and file ~= '' and file ~= kitTable:getDefault() and load2DA(file)
 		if k then
 			local _, n = k:getDimensions()
@@ -184,7 +279,7 @@ function IEX_FreeDual_Kits(sprite, cls)
 		local ok = name and name ~= ''
 		-- KITLIST column 7 CLASS (ruletables.h:504-509): the kit must be the new class's
 		ok = ok and tonumber(kitList:getAtPoint(7, row)) == cls
-		ok = ok and (not req or tonumber(req:getAtLabels('HUMAN', name)) ~= 0)
+		ok = ok and (not req or tonumber(req:getAtLabels(raceName(f), name)) ~= 0)
 		ok = ok and (not align or not alignTable or tonumber(alignTable:getAtLabels(align, name)) ~= 0)
 		ok = ok and meets('ABDCDSRQ', name, f)
 		if ok then
@@ -255,12 +350,72 @@ function IEX_FreeDual_RestoreBook(spriteId)
 end
 
 function IEX_FreeDual_ClassFor(a, b)
-	local c = pairRow(a, b)
+	local parts = extOn() and partsOf(a)
+	local into = extOn() and not parts and SOURCES[a] and partsOf(b)  -- a single class into a two-class class
+	local c = parts and tripleRow(parts[1], parts[2], b) or into and tripleRow(a, into[1], into[2]) or pairRow(a, b)
 	return c and c.id or 0
 end
 
+-- Extended: `old` is a two-class creature's class; returns the three-class IEX class ID, 0 to leave the engine alone.
+local function prepareExt(spriteId, old, new, parts)
+	if new == parts[1] or new == parts[2] then return 0 end
+	local c = tripleRow(parts[1], parts[2], new)
+	local sprite = c and EEex_GameObject_Get and EEex_GameObject_Get(spriteId)
+	if not sprite then return 0 end
+	EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL', parts[1])
+	if EEex_Sprite_GetLocalInt(sprite, 'IEXDUAL') ~= parts[1] then
+		log('the creature has no LOCALS: dual class to ' .. tostring(new) .. ' not made')
+		return 0
+	end
+	local id = IEX_Multiclass_Assign(c.name)
+	if not id then
+		EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL', 0)
+		return 0
+	end
+	EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL2', parts[2])
+	-- the new class's kit goes in the first free kit slot (the CRE kit and IEXMCKIT2 may hold the old classes' kits)
+	local kit = 0
+	for _, k in ipairs(IEX_FreeDual_Kits(sprite, new)) do
+		if k.row == (FD.kit[new] or 0) then kit = k.row end
+	end
+	local slot = EEex_Sprite_GetLocalInt(sprite, 'IEXMCKIT2') == 0 and 'IEXMCKIT2' or 'IEXMCKIT3'
+	EEex_Sprite_SetLocalInt(sprite, slot, kit)
+	FD.kit = {}
+	log(('%d (%d + %d) -> %d: class %s (%d), kit row %d in %s'):format(old, parts[1], parts[2], new, c.name, id, kit, slot))
+	return id
+end
+
+-- Extended: a single class `old` into the two-class class `new`.
+local function prepareInto(spriteId, old, new, into)
+	if into[1] == old or into[2] == old then return 0 end
+	local c = tripleRow(old, into[1], into[2])
+	local sprite = c and EEex_GameObject_Get and EEex_GameObject_Get(spriteId)
+	if not sprite then return 0 end
+	EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL', old)
+	if EEex_Sprite_GetLocalInt(sprite, 'IEXDUAL') ~= old then
+		log('the creature has no LOCALS: dual class to ' .. tostring(new) .. ' not made')
+		return 0
+	end
+	local id = IEX_Multiclass_Assign(c.name)
+	if not id then
+		EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL', 0)
+		return 0
+	end
+	-- no kit for the new classes (the Kit button lists the kits of one class); the old class keeps the CRE kit
+	EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL2', 0)
+	EEex_Sprite_SetLocalInt(sprite, 'IEXMCKIT2', 0)
+	EEex_Sprite_SetLocalInt(sprite, 'IEXMCKIT3', 0)
+	FD.kit = {}
+	log(('%d -> %d (%d + %d): class %s (%d)'):format(old, new, into[1], into[2], c.name, id))
+	return id
+end
+
 function IEX_FreeDual_Prepare(spriteId, old, new)
-	if not IEX_FreeDual_On() or not SOURCES[old] then return 0 end
+	local parts = IEX_FreeDual_On() and extOn() and partsOf(old)
+	if parts then return prepareExt(spriteId, old, new, parts) end
+	local into = IEX_FreeDual_On() and extOn() and SOURCES[old] and partsOf(new)
+	if into then return prepareInto(spriteId, old, new, into) end
+	if not IEX_FreeDual_On() or not baseOn() or not SOURCES[old] then return 0 end
 	local free = isTarget(old, new) ~= nil
 	local c = free and not (NOT_FROM[new] or {})[old] and pairRow(old, new)
 	local sprite = c and EEex_GameObject_Get and EEex_GameObject_Get(spriteId)
@@ -275,6 +430,7 @@ function IEX_FreeDual_Prepare(spriteId, old, new)
 		EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL', 0)
 		return 0
 	end
+	EEex_Sprite_SetLocalInt(sprite, 'IEXDUAL2', 0)
 	-- the kit picked for the new class, when it is still one of its kits for this creature
 	local kit = 0
 	for _, k in ipairs(IEX_FreeDual_Kits(sprite, new)) do

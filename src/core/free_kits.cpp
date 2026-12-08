@@ -236,6 +236,28 @@ void HookClassStringMixed(const void* rules, std::uint8_t cls, std::uint32_t kit
 // The free kits / free dual-class answer for a cell, nullptr to keep the engine's.
 const char* FreeRulesCell(const void* table, const char* column, const char* row)
 {
+    // Free Races (Baldur.lua [IEX] 'Multiclass Races' = 1): every cell of CLSRCREQ.2DA allows the race, so every race
+    // takes every class, vanilla multiclass (humans too: CScreenCreateChar::UpdateClassPanel),
+    // kit, and may dual-class (row DUALCLASS, CScreenCharacter::IsDualClassButtonClickable).
+    if (Opt().races == RaceRule::Free && SameRes(table, "CLSRCREQ"))
+        return "1";
+    if (Opt().noMinimums) {
+        // Creation (RollAbility): the race and class minimums become 3, the lowest 3d6 roll
+        // (0 would let the panel's minus button go below 3 and wrap the BYTE minimum with a negative race modifier);
+        // the race maximums (MAX_ columns) stay. Dual-class: none.
+        const bool min = std::strncmp(column, "MIN_", 4) == 0;
+        if (min && (SameRes(table, "ABRACERQ") || SameRes(table, "ABCLASRQ")))
+            return "3";
+        if (min && (SameRes(table, "ABDCSCRQ") || SameRes(table, "ABDCDSRQ")))
+            return "0";
+    }
+    if (Opt().noAlignment && SameRes(table, "ALIGNMNT"))
+        return "1";  // CRuleTables::IsValidAlignment: every class and kit, every alignment
+    // No reputation fall: CGameSprite::CheckReputation makes a paladin or ranger fall under the
+    // reputation cutoff only when CRuleTables::CanFall (its only caller) reads 1 in FALLEN.2DA.
+    // Story falls (actions RemovePaladinHood / RemoveRangerHood in scripts and dialogs) do not read it.
+    if (Opt().noFall && SameRes(table, "FALLEN"))
+        return "0";
     if (Opt().freeKits && SameRes(table, "CLSRCREQ")) {
         // A kit row (KITLIST ROWNAME); class rows keep the engine's (or the multiclass Races rule).
         const void* rules = GameRules();

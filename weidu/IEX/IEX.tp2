@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.5.0~
+VERSION ~v0.6.0~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -227,7 +227,8 @@ REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 LAF ~IEX_INSTALL_EEEX_ALIAS~ END
 
 // IEX multiclasses (requested by Endarire, docs/MULTICLASS.md): IEXMULTI.2DA, the class names in CLASS.IDS and
-// CLASTEXT.2DA. In game, the class screen gets a Multiclass button; Baldur.lua [IEX] Multiclass = 0 turns it off.
+// CLASTEXT.2DA. In game, IEX's race & class screen replaces the race screen at character creation (1 to 3 base
+// classes); Baldur.lua [IEX] Multiclass = 0 turns it off.
 BEGIN ~Multiclasses (2 or 3 base classes, one kit per class)~
 DESIGNATED 4
 LABEL ~IEX-Multiclass~
@@ -235,3 +236,22 @@ REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 COPY ~IEX/multiclass/iexmulti.2da~ ~override/IEXMULTI.2DA~
 INCLUDE ~IEX/multiclass/iexmc.tpa~
 LAF ~IEX_INSTALL_UI~ END
+
+// Free alignments: every class and kit may take any alignment (ALIGNMNT.2DA all 1), single classes included. The
+// engine's alignment screen, IEX's race & class screen and IEX classes (their row is the lowest of their parts',
+// src/core/multiclass_tables.cpp) all read this table. Off by default: the game's rules stay unless it is picked.
+// Same effect as IEX_FreeRules' Baldur.lua [IEX] 'No Alignment Limits' option, which reads the table as all 1 at
+// run time; the two work together.
+BEGIN ~Free alignments (any alignment for every class and kit)~
+DESIGNATED 5
+LABEL ~IEX-FreeAlignments~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+COPY_EXISTING ~alignmnt.2da~ ~override~
+  COUNT_2DA_COLS cols
+  COUNT_2DA_ROWS cols rows
+  FOR (r = 0; r < rows; ++r) BEGIN
+    FOR (c = 1; c < cols; ++c) BEGIN
+      SET_2DA_ENTRY r c cols ~1~
+    END
+  END
+  BUT_ONLY

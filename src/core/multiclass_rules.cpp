@@ -47,6 +47,7 @@ constexpr std::uint32_t k2DSizeY = 0x32;
 // these offsets (lea rcx, [rbx + 0x14c8] / 0x1538 / 0x1998 / 0x2610 / 0x3708 ...; call 0x235e80), and GetXPCap
 // (0x249eac), LUNUMAB (0x242f5b), CLSWPBON (0x23a57b), XPLEVEL (0x1b7fa2), CLASTEXT (0x23e889) read them there.
 constexpr std::uint32_t kXPCap = 0x14c8;    // m_txpcap, XPCAP.2DA
+constexpr std::uint32_t kProfs = 0x118;     // m_tProfs, PROFS.2DA (ruletables.h:1129; CRuleTables offsets = Linux on Windows)
 constexpr std::uint32_t kWSPATCK = 0x1538;  // m_tWSPATCK, WSPATCK.2DA
 constexpr std::uint32_t kLUNumAb = 0x3008;  // m_tLUNumAb, LUNUMAB.2DA
 constexpr std::uint32_t kCLSWPBON = 0x3778; // m_tCLSWPBON, CLSWPBON.2DA
@@ -393,10 +394,17 @@ void HookGetNextLevel(const void* rules, const void* type, void* cds)
         Engine<NextLevelFn>(g_getNextLevel)(rules, type, cds);
         return;
     }
-    // IEX dual-class (free_dual.cpp): the active class only, as the engine for its own.
+    // IEX dual-class (free_dual.cpp): the new classes only, as the engine for its own; two new
+    // classes when the creature dual-classed into a multiclass (each with its XP share, HookGetXP).
     std::uint8_t active = cls, inactive = cls;
     ActiveInactive(type, &active, &inactive);
     if (active != inactive) {
+        Dual d;
+        if (DualOf(type, d) && d.news > 1) {
+            for (int i = 0; i < d.news; ++i)
+                sub(rules, cls, d.nw[i], active, inactive, cds);
+            return;
+        }
         sub(rules, cls, active, active, inactive, cds);
         return;
     }
@@ -495,12 +503,22 @@ int HookGetProficiencySlots(const void* rules, const void* type, void* cdsOld, v
     const Row* r = Find(cls);
     using SubFn = int (*)(const void*, int, int, int);
     const auto sub = r ? Helper<SubFn>(kGetSubClassProfSlots) : nullptr;
-    if (!r || !sub)
+    if (!r || (!sub && !TablesKnown()))
         return Engine<ProfSlotsFn>(g_getProficiencySlots)(rules, type, cdsOld, cdsNew, inactive);
     // The PROFS.2DA row of the leading part: an IEX class has no row of its own, and RATE 0 divides by zero
     //
     const std::uint8_t part = LeadingSub(*r);
-    return sub(rules, part, PartLevel(*r, cdsOld, part), PartLevel(*r, cdsNew, part));
+    const int oldLevel = PartLevel(*r, cdsOld, part), newLevel = PartLevel(*r, cdsNew, part);
+    if (sub)
+        return sub(rules, part, oldLevel, newLevel);
+    // Windows: MSVC inlined GetSubClassProficiencySlots (no function to call); its formula on PROFS.2DA.
+    char name[64];
+    EngineClassName(rules, part, kKitTrueClass, name, sizeof(name));
+    int first = 0;
+    unsigned rate = 0;
+    std::sscanf(Cell(rules, kProfs, "FIRST_LEVEL", name), "%d", &first);
+    std::sscanf(Cell(rules, kProfs, "RATE", name), "%u", &rate);
+    return ProfSlotsFormula(first, rate, oldLevel, newLevel);
 }
 
 // GetAnimationType: the engine's switch on the leading part (LeadingSub; gender and
@@ -594,8 +612,8 @@ int PartProficiency(const void* rules, Word sprite, std::uint8_t sub, std::uint3
 using ClassProfFn = std::uint16_t (*)(const void*, std::uint8_t, std::uint8_t, std::uint8_t, int, std::uint32_t,
                                       std::uint32_t);
 
-std::uint16_t HookGetClassProficiency(const void* rules, std::uint8_t cls, std::uint8_t active, std::uint8_t inactive,
-                                      int dualMax, std::uint32_t proficiency, std::uint32_t kit)
+std::uint16_t ClassProficiency(const void* rules, std::uint8_t cls, std::uint8_t active, std::uint8_t inactive,
+                               int dualMax, std::uint32_t proficiency, std::uint32_t kit)
 {
     const auto engine = Engine<ClassProfFn>(g_getClassProficiency);
     const Row* r = Find(cls);
@@ -615,6 +633,44 @@ std::uint16_t HookGetClassProficiency(const void* rules, std::uint8_t cls, std::
         vanilla[i] = WeapProfCell(rules, Engine<ProfIndexFn>(g_getProficiencyClassIndex)(rules, kVanillaMultiIds[i],
                                                                                           kKitTrueClass), row);
     return static_cast<std::uint16_t>(WeaponProficiency(*r, values, vanilla, Opt().weapons == WeaponRule::Best));
+}
+
+// The multiclass `cls` (vanilla or IEX) has a fighter part.
+bool HasFighterPart(std::uint8_t cls)
+{
+    if (const Row* r = Find(cls))
+        return Has(*r, kFighter);
+    for (int i = 0; i < kVanillaMultis; ++i)
+        if (kVanillaMultiIds[i] == cls)
+            for (std::uint8_t p : kVanillaMultiParts[i].sub)
+                if (p == kFighter)
+                    return true;
+    return false;
+}
+
+// GetClassProficiency: the IEX answer above; with Fighter Multiclass Weapons, a multiclass (not dual-classed: active
+// = inactive) with a fighter part gets at least the single-class fighter's maximum, read in WEAPPROF's FIGHTER column
+// (the fighter part's kit column for an IEX class). Nothing is invented: vanilla values only (BG2EE 2.7.3, read in
+// the game files 2026-12-07: FIGHTER 5 in weapons, FIGHTER_MAGE and the other fighter multiclasses 2).
+std::uint16_t HookGetClassProficiency(const void* rules, std::uint8_t cls, std::uint8_t active, std::uint8_t inactive,
+                                      int dualMax, std::uint32_t proficiency, std::uint32_t kit)
+{
+    const std::uint16_t v = ClassProficiency(rules, cls, active, inactive, dualMax, proficiency, kit);
+    if (!Opt().fighterWeapons || active != inactive || !kWeapProf || !HasFighterPart(cls))
+        return v;
+    const int row = WeapProfRow(rules, proficiency);
+    if (row < 0)
+        return v;
+    int fighter = 0;
+    if (Find(cls)) {
+        Word sprite = EditedSprite();
+        if (sprite && ClassOfSprite(sprite) != cls)
+            sprite = 0;
+        fighter = PartProficiency(rules, sprite, kFighter, kKitTrueClass, row);
+    } else {
+        fighter = WeapProfCell(rules, Engine<ProfIndexFn>(g_getProficiencyClassIndex)(rules, kFighter, kKitTrueClass), row);
+    }
+    return static_cast<std::uint16_t>(fighter > v ? fighter : v);
 }
 
 // GetProficiencyClassIndex for an IEX class (its only other use is Add25StartEquipment, the

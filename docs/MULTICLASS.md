@@ -120,13 +120,50 @@ can fall, a ranger part gets the hated race bonus.
 
 ### Character creation
 
-The class screen (`CHARGEN_CLASS`) gets a **Multiclass** button next to Done. BG2EE 2.7.3 has no separate multiclass
-screen: the vanilla multiclasses are in the class list itself, so the button sits there. It opens `IEXMC`
-(`ui/IEXMC.menu`, `lua/IEX_MulticlassUI.lua`): pick 2 or 3 base classes, then one kit per class. The kits offered
-are those the race may take (KITTABLE, CLSRCREQ). Done sets the class and the first kit like the vanilla buttons and
-the creation goes on with the steps of the parts: spells to learn and memorize for each book, the ranger's hated race,
-the ranger's two-weapon stars, a kitted mage's ability minimum, exceptional strength with a warrior part. The kit of the
-second and third part is kept in LOCALS `IEXMCKIT2` / `IEXMCKIT3` (KITLIST rows).
+With the module on, IEX's race & class screen covers the race screen (`CHARGEN_RACE`, opened by the engine on the race
+step): `ui/IEXRCU.menu` with Infinity UI++ (its art and the layout of its RACE & CLASS screen, detected by UI++'s global
+`rgChargenSteps`), `ui/IEXRC.menu` with the game's own UI (the race screen's art and 1024x768 frame); the code is
+`lua/IEX_MulticlassUI.lua`. `[IEX] Multiclass = 0` brings back the game's screens. Columns:
+- Race: any; a change re-checks the classes, kits and alignments and drops the last picks no class of the race can
+  hold.
+- Classes: the 11 base classes, 1 to 3 picks. Classes no class of the race can join to the picks are grey.
+- Class Kit: a title per class, then the kits the engine offers it for the race (KITTABLE, K_ tables, CLSRCREQ; Free
+  Kits option: every kit of the class).
+- Alignment, then the description of the last thing clicked.
+
+The class made:
+- 1 class: the game's class and one of its kits.
+- The parts of one of the 10 game multiclasses (fighter + mage...): that class (FIGHTER_MAGE = 7...), with the kits
+  the engine offers it (none in 2.7.3: KITTABLE names K_FM_* tables that do not exist).
+- Any other combination: the IEX class (`IEX_Multiclass_Assign`), one kit per part. The mage part's kit goes in the
+  creature (specialist schools read it), else the first part's; the other parts' kits go in LOCALS `IEXMCKIT2` /
+  `IEXMCKIT3` (KITLIST rows).
+
+Alignments: those ALIGNMNT.2DA allows for every part (the kit's row when the table has one, else the class's), as the
+engine's alignment screen. When none fits them all, the character is still made: the most virtuous alignment any part
+allows is given (LG, NG, CG, LN, N, CN, LE, NE, CE), with a red line saying so (paladin + druid: lawful good). WeiDU
+component 5 "Free alignments" sets every ALIGNMNT cell to 1.
+
+Done plays the engine's steps in a row with the picks (`createCharScreen` race, class, kit and alignment
+`On*SelectButtonClick` + `OnDoneButtonClick`; the alignment step needs `currentChargenAlignment`), closes the race,
+class, kit and alignment screens, sets the UI's variables (`currentChargenRace`, `chargen.class` with a row for an IEX
+or game multiclass right after the base classes, `chargen.kit` with one entry per part for an IEX class,
+`chargen.alignment`, Infinity UI++'s `rgChargenStep*`) and opens the abilities screen. The creation then goes on with
+the steps of the parts: spells to learn and memorize for each book, the ranger's hated race, the ranger's two-weapon
+stars, a kitted mage's ability minimum, exceptional strength with a warrior part.
+
+Tested in game on Linux (BG2EE 2.7.3, :99, private copies with UI++ v1.41 and with the game's UI), each to the game:
+human fighter Kensai; elf fighter + mage (class 7); half-elf fighter/sorcerer/thief Kensai / - / Assassin; human
+paladin + druid with Free Races (lawful good given; with Free alignments: chaotic evil); live race change (elf
+fighter/sorcerer, human drops the sorcerer, half-elf fighter + thief = class 9).
+With the free rules options (docs/FREE_KITS.md, 2026-12-08, both copies): Free Races, human fighter + mage = class 7;
+No Alignment Limits, paladin with all 9 alignments, chaotic evil to the game; No Ability Minimums, paladin strength
+down to 3 on the abilities screen.
+
+Record screen: each part's line (`CGameSprite::GetExperienceEntry`, also `characters[id].classlevel.*.details` read by
+Infinity UI++) names that part's kit: IEX sets the CRE kit to the part's kit (CRE kit or LOCALS IEXMCKIT2 /
+IEXMCKIT3, `PartKitScope`) for the call. Tested in game (Linux, UI++): fighter/sorcerer/thief Kensai / - / Assassin
+shows Kensai, Sorcerer, Assassin (was Thief). The header stays the class name, as for the engine's multiclasses.
 
 Creation limits (tested in game, Linux):
 - The spell screens pre-pick the spells to learn (UTIL.LUA `autopickMageSpells()`), so the counter reads 0 and LEARN
@@ -176,6 +213,10 @@ WeiDU component 4 of `IEX/IEX.tp2`, "Multiclasses": copies `IEXMULTI.2DA`, adds 
 can name the class) and a CLASTEXT row per class with its names, description and biography (English;
 `weidu/IEX/multiclass/iexmc.tpa`, generated by `tools/multiclass/gen_install.py`). CLASSID is -1 in these rows: the
 class may have no fixed ID, and IEX finds the row by name.
+
+WeiDU component 5, "Free alignments" (not installed unless picked): every ALIGNMNT.2DA cell 1, single classes and
+kits included. IEX_FreeRules' Baldur.lua `[IEX] 'No Alignment Limits'` option gives the same answers at run time
+without changing the file; the two work together.
 
 ## Engine side
 
