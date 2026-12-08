@@ -17,11 +17,15 @@
 --       IEX's save advantage / bonus die (docs/DICE_ROLLS.md)
 --     casterLevel(sprite, spellResRef, casterType 1 wizard / 2 priest, school 1..10, level): after IEX's school /
 --       combo bonuses (docs/CASTER_LEVEL_SCHOOLS.md)
+--     effectDice(source or nil, target, opcode 12 / 17, dice, die size, roll): an opcode 12 / 17 effect's dice
+--       total, after the caster's IEX_SPELL_DICE_* stats (docs/DAMAGE_DICE.md)
 --   anyTrue points: every listener runs; one true = yes.
 --     attackCancel(attacker, target) -> cancel      hideInSight(spriteId) -> allow hiding while seen
 --     keepAmmo(sprite, item) -> keep the count      deathDrop(sprite) -> keep the inventory on the corpse
 --     groundContainer(container, sprite) -> list its items in the ground bar
 --     findTrapsButton(sprite) -> handled (the engine's own handling is skipped)
+--     itemClassUsable(sprite, item) -> usable: the item's class / kit test said no (inventory check, equipping);
+--       true makes it usable with no feedback message (Skills and Abilities' Favored Soul)
 --   plain listeners: attackResult(attacker, target, hit 0/1), attackIndex(attacker, target, index),
 --     doubleCritical(attacker, target, critical flag): a hit with two natural 20s among the advantage dice,
 --     spellCombo(sprite, spellResRef, casterType): a cast got the arcane / divine combo,

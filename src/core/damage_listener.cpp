@@ -9,6 +9,7 @@
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
+#include "metamagic.h"
 #include "platform_memory.h"
 
 #include <cstring>
@@ -59,6 +60,7 @@ Word EngineSymbol(const char* name)
 Word HookApply(Word effect, Word sprite)
 {
     const auto original = reinterpret_cast<Word (*)(Word, Word)>(g_original);
+    MetaBeforeDamageApply(effect);  // elemental substitution of the caster (metamagic.h), listeners or not
     if (!g_listening || !g_L || !effect || !sprite)
         return original(effect, sprite);
     ++g_calls;

@@ -22,6 +22,7 @@ functions; engine knowledge comes from our own reverse engineering of the game b
 | `EEex_Projectile_IsOfType(p, t)` / `p:isOfType(t)` | true if the class is `t` or derives from it |
 | `IEX_ProjectileAddEffect(p, e)` | the engine's `CProjectile::AddEffect`, without running the effect mutators |
 | `IEX_ProjectileMutatorInfo()` | counters: hooked sites, decodes, Lua dispatches |
+| `IEX_Projectile_SetLingering(p [, rounds])` | Lingering Spell: an area projectile that goes off at once goes off again `rounds` rounds later (a cloud lasts that much longer); false for other classes and waiting traps (docs/METAMAGIC_HOOKS.md) |
 
 Globals run first, then the opcode 408 effects of the creature (timed list, then equipped list). An error in a
 mutator is written to IEX.log and the other mutators still run.

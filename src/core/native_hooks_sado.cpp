@@ -210,14 +210,30 @@ bool HookAllCalls(const char* fn, Word& target, const void* hook, std::string& w
         why = std::string("no call sites of ") + fn + " in the engine description";
         return false;
     }
-    for (std::uint32_t s : calls)
-        if (nh::RelTarget(EngineImageBase() + s) != target) {
+    // A call already redirected by another IEX hook (a call-site thunk: jmp qword ptr [rip+0] ; imm64, e.g.
+    // metamagic.cpp's Silent Spell hook on Spell) is chained: `target` becomes that thunk, which calls the engine.
+    auto finalOf = [](Word t) {
+        const auto* b = reinterpret_cast<const std::uint8_t*>(t);
+        if (b[0] == 0xFF && b[1] == 0x25 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0) {
+            Word w = 0;
+            std::memcpy(&w, b + 6, sizeof(w));
+            return w;
+        }
+        return t;
+    };
+    const Word first = nh::RelTarget(EngineImageBase() + calls.front());
+    for (std::uint32_t s : calls) {
+        const Word t = nh::RelTarget(EngineImageBase() + s);
+        if (t != target && (finalOf(t) == t || finalOf(t) != finalOf(first))) {
             why = std::string("a call of ") + fn + " is patched by something else";
             return false;
         }
+    }
     int n = 0;
     for (std::uint32_t s : calls)
-        n += HookCallSite(EngineImageBase() + s, target, hook) ? 1 : 0;
+        n += HookCallSite(EngineImageBase() + s, nh::RelTarget(EngineImageBase() + s), hook) ? 1 : 0;
+    if (first != target)
+        target = first;
     if (n != static_cast<int>(calls.size()))
         Log("Native hooks: only %d of %d calls of %s hooked", n, static_cast<int>(calls.size()), fn);
     return n == static_cast<int>(calls.size());

@@ -468,6 +468,36 @@ static void TestRemoveAbilities()
     CHECK(live == kFighter && next == kFighter);
 }
 
+// Class IDs held by another mod's classes in CLASS.IDS (Skills and Abilities' sorcerer multiclasses use 22-26).
+static void TestClaims()
+{
+    Table t;
+    Row a = MakeRow({kFighter, kShaman}, "FIGHTER_SHAMAN");
+    a.defaultId = 22;
+    Row b = MakeRow({kFighter, kSorcerer}, "FIGHTER_SORCERER");
+    b.defaultId = 23;
+    Row c = MakeRow({kFighter, kMonk}, "FIGHTER_MONK");
+    c.defaultId = 24;
+    CHECK(t.Add(a) && t.Add(b) && t.Add(c));
+    const char ids[] =
+        "IDS V1.0\r\n0 NO_CLASS\n2 FIGHTER\n22 FIGHTER_SHAMAN\n0x17 OTHER_FIGHTER_SORCERER\n"
+        "  113   DRIZZT\n150 OTHERMOD_SLIME\n24\nbad line\n";
+    std::vector<unsigned> seen;
+    const int n = ClaimForeignIds(ids, sizeof(ids) - 1, t, [&](unsigned id, const char*) { seen.push_back(id); });
+    CHECK(n == 2);
+    CHECK(seen.size() == 2 && seen[0] == 23 && seen[1] == 150);
+    CHECK(t.Taken(23) && t.Taken(150) && !t.Taken(22) && !t.Taken(113) && !t.Taken(2));
+    CHECK(t.Find(22) && t.Find(24) && !t.Find(23));
+    CHECK(t.IdOf(t.RowOf("FIGHTER_SORCERER")) == 0);
+    CHECK(!t.Map(23, t.RowOf("FIGHTER_SORCERER")));
+    CHECK(t.Map(150, t.RowOf("FIGHTER_SORCERER")) == false);
+    CHECK(t.Map(30, t.RowOf("FIGHTER_SORCERER")) && t.Find(30));
+    t.ResetMap();
+    CHECK(!t.Find(23) && t.Find(22) && t.IdOf(t.RowOf("FIGHTER_SORCERER")) == 0);
+    t.Clear();
+    CHECK(!t.Taken(23));
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1)
@@ -481,6 +511,7 @@ int main(int argc, char** argv)
     TestWeapons();
     TestTables();
     TestRemoveAbilities();
+    TestClaims();
     CHECK(ProfSlotsFormula(1, 3, 0, 1) == 1);
     CHECK(ProfSlotsFormula(1, 3, 2, 3) == 1);
     CHECK(ProfSlotsFormula(1, 3, 3, 5) == 0);

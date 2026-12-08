@@ -51,6 +51,8 @@ set(IEX_CORE_SOURCES
     src/core/object_ids.cpp
     src/core/native_hooks.cpp
     src/core/native_hooks_sado.cpp
+    src/core/item_usable.cpp
+    src/core/morpheus_fixpack.cpp
     src/core/pathfinding.cpp
     src/core/settings.cpp
     src/core/lua_ini.cpp
@@ -59,6 +61,8 @@ set(IEX_CORE_SOURCES
     src/core/native_stick.cpp
     src/core/dice.cpp
     src/core/casting.cpp
+    src/core/metamagic.cpp
+    src/core/haste_level.cpp
     src/core/hook_points.cpp
 )
 
@@ -100,6 +104,12 @@ if(IEX_BUILD_TESTS)
     add_executable(casting_rules_test tools/castingtest/casting_rules_test.cpp)
     target_include_directories(casting_rules_test PRIVATE src/core)
     add_test(NAME casting_rules COMMAND casting_rules_test)
+    add_executable(damage_dice_rules_test tools/dicetest/damage_dice_rules_test.cpp)
+    target_include_directories(damage_dice_rules_test PRIVATE src/core)
+    add_test(NAME damage_dice_rules COMMAND damage_dice_rules_test)
+    add_executable(haste_rules_test tools/hastetest/haste_rules_test.cpp)
+    target_include_directories(haste_rules_test PRIVATE src/core)
+    add_test(NAME haste_rules COMMAND haste_rules_test)
     add_executable(multiclass_test tools/multiclass/unit_test.cpp)
     target_include_directories(multiclass_test PRIVATE src/core)
     add_test(NAME multiclass COMMAND multiclass_test ${CMAKE_CURRENT_SOURCE_DIR}/weidu/IEX/multiclass/iexmulti.2da)

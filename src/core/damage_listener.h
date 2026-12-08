@@ -8,6 +8,7 @@
 // description, so the slot is found at run time: the first opcode 12 effect that CGameEffect::DecodeEffect returns
 // (effects.cpp already hooks every DecodeEffect call site), or the weapon damage effect CGameSprite::Damage returns,
 // gives the vtable, and its ApplyEffect slot (CGameEffect.vtable.apply) is replaced once. Every opcode 12 effect shares that vtable, copies included.
+// The same hook applies the caster's IEX_DAMAGE_TYPE_SUBST before the effect runs (metamagic.h).
 #include <cstdint>
 
 struct lua_State;

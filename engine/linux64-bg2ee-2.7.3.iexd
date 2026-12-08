@@ -77,6 +77,9 @@ field m_pEngineDLC 0x1198 ptr:CScreenDLC
 field m_cMessageHandler 0x17b8 struct:CMessageHandler
 type CBaldurEngine 0x0
 type CBaldurProjector 0x0
+type CBounceEntry 0x20
+field m_effectId 0x4 i32
+field m_levelDecrement 0x10 i32
 type CButtonData 0x34
 field m_icon 0x0 resref
 field m_name 0x8 i32
@@ -176,6 +179,8 @@ field m_nCON 0x58 i16
 field m_nCHR 0x5a i16
 field m_nHatedRace 0x72 i16
 field m_nDamageBonus 0x80 i16
+field m_nSpellfailuremage 0x82 i16
+field m_nSpellfailurepriest 0x84 i16
 field m_nTurnUndeadLevel 0x8a i16
 field m_nBackstabDamageMultiplier 0x8c i16
 field m_bSanctuary 0xa0 u32
@@ -190,12 +195,15 @@ field m_DamageBonusLeft 0xf0 u32
 field m_nStoneSkins 0xf4 u32
 field m_nProficiency2Weapon 0x15c u32
 field m_nKit 0x224 u32
+field m_nImprovedhaste 0x230 u32
 field m_nMeleeTHAC0Bonus 0x25c u32
 field m_nMeleeDamageBonus 0x260 u32
 field m_nMissileDamageBonus 0x264 u32
 field m_nFistTHAC0Bonus 0x26c u32
 field m_nFistDamageBonus 0x270 u32
 field m_bImmunityToBackStab 0x284 u32
+field m_nAnimationOnlyHaste 0x2ac u32
+field m_nDeadMagic 0x2d4 u32
 field m_cToHitBonusList 0x3f8 list:CSelectiveBonus
 field m_cDamageBonusList 0x430 list:CSelectiveBonus
 field m_disabledButtons 0xb18 array:16:i32
@@ -203,6 +211,7 @@ field m_disabledSpellTypes 0xb58 array:4:i32
 field m_cProtectionList 0xbd8 list:CSelectiveBonus
 field m_cCriticalEntryList 0xc48 list:CCriticalEntry
 field m_spellStates 0xc80 array:8:u32
+field m_cImmunitiesSecondaryTypeLevelDec 0x808 struct:CPtrList
 type CGameAIBase 0x540 base=CGameObject@0x0
 field m_lHitter 0x60 struct:CAIObjectType
 field m_lSummonedBy 0x170 struct:CAIObjectType
@@ -386,6 +395,8 @@ field m_useDerivedStats 0x4e8c i32
 field m_pLocalVariables 0x4ea0 ptr:CVariableHash
 field m_contingencyCountdown 0x5028 i32
 field m_persistantEffects 0x4a38 list:CPersistantEffect
+field m_lBounceList 0x4eb0 struct:CPtrList
+field m_nBounceCounter 0x4eec i32
 type CGameSpriteEquipment 0x160
 field m_items 0x0 array:39:ptr:CItem
 field m_selectedWeapon 0x138 u8
@@ -472,6 +483,7 @@ type CPoint 0x8
 field x 0x0 i32
 field y 0x4 i32
 type CProjectile 0x0
+field m_effectList 0x70 struct:CPtrList
 type CPtrList 0x38
 field m_pNodeHead 0x8 ptr:CPtrList::CNode
 field m_pNodeTail 0x10 ptr:CPtrList::CNode
@@ -2628,6 +2640,39 @@ callsite 0x4391aa IEX_Fn_GetCasterLevelLocal
 callsite 0x4391ed IEX_Fn_GetCasterLevelLocal
 callsite 0x43cc06 IEX_Fn_GetCasterLevelLocal
 callsite 0x43cc41 IEX_Fn_GetCasterLevelLocal
+# damage dice / metamagic (src/core/metamagic.cpp, native_stick.cpp), haste level (haste_level.cpp), 2026-12-08:
+# CUtil::UtilRandInt calls of the weapon / launcher dice loops of CGameSprite::Damage (0x433490 / 0x433571, the third
+# one at 0x433d83 is the 3E sneak attack die), of the dice loop of CGameEffectDamage::ApplyEffect (0x1ec273: effect
+# in rbp, creature in rbx) and CGameEffectHeal::ApplyEffect (0x1db77f: effect rbp, creature r12); the GetAtOffset
+# call of CRuleTables::IsProtectedFromSpell (0x29f2d7, the SPLPROT stat column).
+symbol IEX_DiceLoc_DamageEffect 0x10006
+symbol IEX_DiceLoc_DamageSprite 0x10001
+symbol IEX_DiceLoc_HealEffect 0x10006
+symbol IEX_DiceLoc_HealSprite 0x1000b
+symbol IEX_Site_EffectDieDamage 0x1ec273
+symbol IEX_Site_EffectDieHeal 0x1db77f
+symbol IEX_Site_LauncherDie 0x433571
+symbol IEX_Site_SplprotStat 0x29f2d7
+symbol IEX_Site_WeaponDie 0x433490
+# metamagic (src/core/metamagic.cpp), 2026-12-08: the engine calls of the cast checks with a silence test
+# (CGameSprite::Spell / SpellPoint from ExecuteAction; HaveSpell from CGameAIBase / CGameSprite::EvaluateStatusTrigger
+# and CScreenInventory::GetSpellIdentifyEnabled) and of CGameSprite::CheckCastingRange (Spell, SpellPoint,
+# CGameAIBase::ForceSpell, ForceSpellPoint); E8 scan of the 2.7.3 binary. CProjectileArea fields for
+# IEX_Projectile_SetLingering (CProjectileArea::AIUpdate 0x28d340: m_nDuration, m_explosionFrequency,
+# m_frequencyCounter, m_bDelayedTrigger; m_bTriggered read by AreaEffect 0x289d30).
+callsite 0x45cb5e _ZN11CGameSprite10SpellPointEv
+callsite 0x1641c9 _ZN11CGameSprite9HaveSpellERK7CString
+callsite 0x4559fa _ZN11CGameSprite9HaveSpellERK7CString
+callsite 0x36b51f _ZN11CGameSprite9HaveSpellERK7CString
+callsite 0x438992 _ZN11CGameSprite17CheckCastingRangeEP6CSpellRK6CPoint
+callsite 0x43b7dd _ZN11CGameSprite17CheckCastingRangeEP6CSpellRK6CPoint
+callsite 0x55613b _ZN11CGameSprite17CheckCastingRangeEP6CSpellRK6CPoint
+callsite 0x557f36 _ZN11CGameSprite17CheckCastingRangeEP6CSpellRK6CPoint
+const IEX.projarea.count 0x3be
+const IEX.projarea.frequency 0x3c4
+const IEX.projarea.counter 0x3c6
+const IEX.projarea.triggered 0x3c8
+const IEX.projarea.delayed 0x3f4
 symbol IEX_UiCapture 0xdd5d80
 symbol IEX_VtOff_AddToArea 0x18
 symbol IEX_VtOff_AnimPersonalSpace 0xc8
@@ -34221,3 +34266,35 @@ const IEX.proj.add.32 0x559f5e
 const IEX.proj.add.33 0x55a7ae
 const IEX.proj.add.34 0x55ab76
 const IEX.proj.add.35 0x55ae40
+# itemClassUsable (src/core/item_usable.cpp): BaldursGateII 2.7.3, 2026-12-08. The CheckItemUsableByClass calls of
+# CheckItemUsable (0x2eb69f) and SwapItemPersonal (0x2e9b72), the Windows MOFS-* sites' counterparts. Sprite: rbx
+# in both.
+symbol IEX_Site_ItemClassView 0x2eb69f
+symbol IEX_Site_ItemClassEquip 0x2e9b72
+symbol IEX_ItemClassLoc_ViewSprite 0x10001
+symbol IEX_ItemClassLoc_EquipSprite 0x10001
+symbol IEX_Site_MoSummon 0x1ddc0b
+symbol IEX_Target_MoSummon 0x2996e0
+symbol IEX_Site_MoScribe 0x1cf07a
+symbol IEX_Target_MoScribe 0x2ba1f0
+symbol IEX_Site_MoFog 0x2caafe
+symbol IEX_Target_MoFog 0x2be340
+symbol IEX_Site_MoSeqRange 0x559ef8
+symbol IEX_MoSeqFireRet0 0x544112
+symbol IEX_MoSeqFireRet1 0x544150
+symbol IEX_MoSeqFireRet2 0x544274
+symbol IEX_Site_MoBoltArrival 0x28cf30
+symbol IEX_Site_MoBoltRay 0x287a6c
+symbol IEX_Site_MoBoltRay2 0x287c35
+symbol CProjectileArea::VFTable 0xcf3b48
+symbol IEX_Site_MoShieldDeliver 0x277e00
+symbol IEX_Site_MoShieldCheck 0x1eea6d
+symbol IEX_Target_MoShieldCheck 0x231060
+symbol IEX_Site_MoBackstabDex 0x431ecb
+symbol IEX_Site_MoNpcItemSlot 0x54b9a0
+symbol IEX_Site_MoTriggerScope 0x56c41d
+symbol IEX_Site_MoSaveFeedback 0x1d30e9
+symbol IEX_Site_MoSightStat 0x479656
+symbol IEX_Target_MoSetVisualRange 0x41f7a0
+symbol IEX_Site_MoDeathNotify 0x1f00b0
+symbol IEX_Target_MoOnDeath 0x463400

@@ -44,28 +44,37 @@ function EEex_Resource_Demand(resref, ext)
 	return result
 end
 
--- (resref, ext) -> the resource object: for ITM / SPL, as EEex, an object with pHeader (the typed header),
--- pAbilities (first Item_ability_st / Spell_ability_st) and pEffects (first Item_effect_st of the file); header
--- fields also read through it. Other types: same as Demand (IEX keeps every demanded resource loaded).
+-- (resref, ext) -> the resource object, as EEex's CRes: res:Demand() gives the file data (the typed header for
+-- ITM / SPL / EFF / STO, else its address; EEex_UDToPtr gives the address of either) and res.nSize its byte count.
+-- ITM / SPL also have pHeader (the typed header), pAbilities (first Item_ability_st / Spell_ability_st) and pEffects
+-- (first Item_effect_st of the file); header fields also read through it. nil when the resource does not exist.
 local fetched = {}
 local resObjectTypes = { ITM = 'Item_ability_st', SPL = 'Spell_ability_st' }
 function EEex_Resource_Fetch(resref, ext)
 	local header = EEex_Resource_Demand(resref, ext)
-	local abilityType = type(ext) == 'string' and resObjectTypes[string.upper(ext)]
-	if header == nil or not abilityType or type(header) == 'number' then return header end
+	if header == nil then return end
 	local key = string.upper(resref) .. '.' .. string.upper(ext)
 	local res = fetched[key]
 	if res then return res end
-	local base = IEX_Address(header)
-	local function at(field, typeName)
-		local ok, v = pcall(function() return IEX_ToObject(base + header[field], typeName) end)
-		return ok and v or nil
+	local _, size = IEX_ResourceData(resref, EEex_Resource_ExtToType(ext))
+	local function demand() return header end
+	local abilityType = resObjectTypes[string.upper(ext)]
+	if abilityType and type(header) ~= 'number' then
+		local base = IEX_Address(header)
+		local function at(field, typeName)
+			local ok, v = pcall(function() return IEX_ToObject(base + header[field], typeName) end)
+			return ok and v or nil
+		end
+		res = setmetatable({
+			pHeader = header,
+			pAbilities = at('abilityOffset', abilityType),
+			pEffects = at('effectsOffset', 'Item_effect_st'),
+			nSize = size or 0,
+			Demand = demand,
+		}, { __index = function(_, k) return header[k] end })
+	else
+		res = { pHeader = header, nSize = size or 0, Demand = demand }
 	end
-	res = setmetatable({
-		pHeader = header,
-		pAbilities = at('abilityOffset', abilityType),
-		pEffects = at('effectsOffset', 'Item_effect_st'),
-	}, { __index = function(_, k) return header[k] end })
 	fetched[key] = res
 	return res
 end

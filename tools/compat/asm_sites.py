@@ -76,6 +76,24 @@ POINTS = {
     'timeStopClock':     ('effects', 'effect timers under Time Stop / Haste (chriz CBRTC gates)', 'todo'),
     'raceString':        ('rules', 'CRuleTables::GetRaceString: extra races', 'todo'),
     'layeredAnimResRef': ('anim', 'CGameAnimationTypeMonsterLayered::GetAnimationResRef: weapon shown', 'todo'),
+    'moSummonPools':     ('effects', 'opcode 67 NORMAL summon limit: celestials and Wish genies apart (morpheus #11)', 'native'),
+    'simulacrumLevelDrain': ('effects', 'IEX engine fix 9: Simulacrum level drain of a dual class (engine_fixes.cpp)',
+                             'feature'),
+    'moScribeSchool':    ('effects', 'opcode 147: no school modifier without a school (morpheus #11)', 'native'),
+    'moSeqRange':        ('effects', 'creature sequencer range: footprint contact (morpheus #11)', 'native'),
+    'moSimulacrumBook':  ('ui', 'wizard spellbook follows a Simulacrum only when selected (morpheus #11, Windows)',
+                          'native'),
+    'moBoltPath':        ('effects', 'Lightning Bolt keeps its incoming direction (morpheus #11)', 'native'),
+    'moShieldDelivery':  ('effects', 'Spell Shield: projectile delivery to a warded sprite (morpheus #11)', 'native'),
+    'moShieldCheck':     ('effects', 'Spell Shield: one charge per projectile (morpheus #11)', 'native'),
+    'moCoastFog':        ('world', 'CFog::Initialize fog selector variable (morpheus #11)', 'native'),
+    'moBlindDeath':      ('world', 'blind-death softlock: no SetVisualRange / OnDeath for a dead creature (morpheus #11)',
+                          'native'),
+    'moTimeStop':        ('effects', 'Time Stop pauses creature timers in the caster area (morpheus #12, Windows)', 'native'),
+    'moNpcLevel':        ('world', 'CInfGame::LoadArea level-table swap keeps the live companion (morpheus #11, Windows)',
+                          'native'),
+    'itemClassUsable':   ('item', 'CInfGame::CheckItemUsableByClass refused the item to the class (CheckItemUsable / '
+                          'SwapItemPersonal)', 'native'),
     'unidentifiedIcon':  ('item', 'CItem icon / ground icon / PushToLua resref of an unidentified item', 'todo'),
     'xpBank':            ('xp', 'XP bank: identity, award, writer, cap, reset, party (mod DLLs)', 'todo'),
     'dualClassProgression': ('xp', 'dual-class progression detours into the mod DLLs', 'todo'),
@@ -116,6 +134,44 @@ BINDINGS = {
     0x1403B902A: {'point': 'keepAmmo', 'args': ['obj1', 'obj2'], 'ret': 'boolean', 'fn': 'SQAmmo_Hook_Keep'},
     'SQCONT':    {'point': 'containerMarker', 'label': ('Hook-CGameContainer::Render()-B3EmptyContainer', 0x39),
                   'bridge': 'SadoEE valuable containers'},
+    # Skills and Abilities, Favored Soul (M_MOFSWP.lua): labels of its InfinityLoader.db patterns, hook after the
+    # E8 at +13 (lua/IEX_HookRequests.lua IEX_LoaderLabels gives the labels)
+    'MOFSVIEW':  {'point': 'itemClassUsable', 'label': ('MOFS-WeaponClassCheck', 13), 'args': ['obj1', 'obj2'],
+                  'ret': 'boolean', 'fn': 'MOFS_CanEquipWeapon'},
+    'MOFSEQUIP': {'point': 'itemClassUsable', 'label': ('MOFS-EquipClassCheck', 13), 'args': ['obj1', 'obj2'],
+                  'ret': 'boolean', 'fn': 'MOFS_CanEquipWeapon'},
+    # morpheus-tweaks #11 Engine-Level Fixpack (docs/MORPHEUS_FIXPACK.md): pure asm, IEX's point does the same
+    'MOSUM':     {'point': 'moSummonPools', 'label': ('MO-SummonNormalCount', 0), 'switch': True},
+    # Simulacrum (M_MOSIML.lua): IEX's engine fix 9 does the same (engine_fixes.cpp), nothing to bind
+    'MOSIML':    {'point': 'simulacrumLevelDrain', 'label': ('MO-SimulacrumAverage', 0)},
+    'MOSCRB':    {'point': 'moScribeSchool', 'label': ('MO-ScribeSchoolCheck', 0), 'switch': True},
+    'MOSQRG':    {'point': 'moSeqRange', 'label': ('MO-SeqRangeAccepted', 0), 'args': ['obj1', 'obj2', 'arg3'],
+                  'ret': 'boolean', 'fn': 'MO_SeqInContact'},
+    'MOSIMB':    {'point': 'moSimulacrumBook', 'label': ('MO-SimulacrumBookOwner', 28), 'switch': True},
+    'MOBOLT':    {'point': 'moBoltPath', 'label': ('MO-BoltArrival', 0), 'args': ['arg1'], 'ret': 'boolean',
+                  'fn': 'IEX_MoBoltPath_IsBolt'},
+    'MOBOLT2':   {'point': 'moBoltPath', 'label': ('MO-BoltRayDirection', 0), 'args': ['arg1'], 'ret': 'boolean',
+                  'fn': 'IEX_MoBoltPath_IsBolt'},
+    'MOSSHD0':   {'point': 'moShieldDelivery', 'label': ('MO-ShieldDelivery', 0), 'args': ['obj1', 'obj2'],
+                  'fn': 'MO_ShieldDelivery'},
+    'MOSSHD':    {'point': 'moShieldCheck', 'label': ('MO-ShieldImmunity', 0), 'args': ['obj1', 'obj2'],
+                  'ret': 'boolean', 'fn': 'MO_ShieldAlreadySpent'},
+    'MOFOG':     {'point': 'moCoastFog', 'label': ('MO-FogSelector', 0), 'args': ['obj1', 'arg2'], 'ret': 'number',
+                  'fn': 'MO_ResolveCoastFog'},
+    # M_MOCPIN.lua: its 3 requests turn the point on; the listener (IEX_MoNpcLevel, IEX_ModFilePoints) calls the
+    # mod's MO_KeepNpcTemplate / MO_NpcPrepareInventory / MO_NpcReleaseInventory
+    # M_MOBLND.lua, blind-death guards: its 2 EEex_HookBeforeCall requests turn the point on
+    'MOBLND':    {'point': 'moBlindDeath', 'label': ('MO-SightOnStatChange', 0), 'switch': True},
+    'MOBLND2':   {'point': 'moBlindDeath', 'label': ('MO-NotifyOnDeath', 0), 'switch': True},
+    # morpheus-tweaks #12, M_MOTIME.lua: its 5 requests turn the point on (IEX hooks the callers of the 3 updates)
+    'MOTIME':    {'point': 'moTimeStop', 'label': ('MO-TimeStop-Area', 0), 'switch': True},
+    'MOTIME2':   {'point': 'moTimeStop', 'label': ('MO-TimeStop-Persistent', 0), 'switch': True},
+    'MOTIME3':   {'point': 'moTimeStop', 'label': ('MO-TimeStop-Poll', 0), 'switch': True},
+    'MOTIME4':   {'point': 'moTimeStop', 'label': ('MO-TimeStop-Conditions', 0), 'switch': True},
+    'MOTIME5':   {'point': 'moTimeStop', 'label': ('MO-TimeStop-Tick', 0), 'switch': True},
+    'MOCPIN':    {'point': 'moNpcLevel', 'label': ('MO-NpcLevelReplacement', 0), 'switch': True},
+    'MOCPIN2':   {'point': 'moNpcLevel', 'label': ('MO-NpcLevelReplacement', 0xD4), 'switch': True},
+    'MOCPIN3':   {'point': 'moNpcLevel', 'label': ('MO-NpcLevelReplacement', 0x114), 'switch': True},
 }
 
 def load_jsonl(path):

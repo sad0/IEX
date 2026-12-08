@@ -10,6 +10,9 @@ EngineGlobals.capture = IEX_EngineGlobalAt('IEX_UiCapture', 'uiCapture')
 -- Address <-> object.
 EEex_PtrToUD = IEX_ToObject
 EEex_UDToPtr = IEX_Address
+-- Size of an engine pointer in bytes (x64 builds only; Favored Soul walks CPtrArray slots with it).
+EEex_PointerSize = 8
+EEex_PtrSize = 8
 
 -- Same engine object (address compare).
 function EEex_UDEqual(a, b)

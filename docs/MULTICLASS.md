@@ -55,6 +55,14 @@ rows named `FIGHTER_SORCERER` to those tables. `CLASS` is the default ID, or `*`
 base classes (CLASS.IDS 1 to 6, 11, 12, 19, 20, 21) in level slot order: SUB1 uses LEVEL, SUB2 LEVEL2, SUB3 LEVEL3.
 `SUB3` is 0 (or `*`) for a pair.
 
+**IDs of other mods' classes.** At start-up IEX reads CLASS.IDS: an ID in its range whose symbol is not an IEX class
+belongs to another mod (Skills and Abilities' sorcerer multiclasses use 22-26 if they are registered there). That ID is
+left alone: the IEX class whose default it was has no ID until a game uses it (as the rows marked `*`), and no game
+gives it to an IEX class (IEX.log: `class ID 23 is ... in CLASS.IDS (another mod's class)`). The recycled creature IDs
+keep their game names (DRIZZT...) and stay IEX's. IEX.tp2 does not write a CLASS.IDS line over an ID another mod
+already lists; the recycled IDs get their IEX line next to the game's, as before (vanilla install: no ID left out).
+Mods adding classes in 22-254 should list them in CLASS.IDS, before or after IEX.
+
 A row is refused, with a line in IEX.log, when its ID is not free, when it has fewer than two or more than three
 sub-classes, when a sub-class is not a base class or appears twice, when its spell books clash as above, or when its
 ID, name or set of sub-classes is already used by an earlier row.
@@ -151,6 +159,12 @@ or game multiclass right after the base classes, `chargen.kit` with one entry pe
 `chargen.alignment`, Infinity UI++'s `rgChargenStep*`) and opens the abilities screen. The creation then goes on with
 the steps of the parts: spells to learn and memorize for each book, the ranger's hated race, the ranger's two-weapon
 stars, a kitted mage's ability minimum, exceptional strength with a warrior part.
+
+With IE Subraces (morpheus-tweaks #7) the screen lists that mod's races (`mosrRaces`: the game's races and
+Planetouched, a human) and a race click opens its subrace popup (`MOSR_SUBRACE`, `mosrSelectRace`) over the screen.
+While the screen is up, the popup's commit (`mosrCommitRace`) only records the subrace (`mosrChosen`, shown in the
+race name); Done plays the engine's steps as above. Tested 2026-12-08 with UI++ (Linux and Wine): elf, Moon Elf,
+fighter, abilities step reached with `mosrChosen = MEL` (tools/morpheus/sr_body.lua).
 
 Tested in game on Linux (BG2EE 2.7.3, :99, private copies with UI++ v1.41 and with the game's UI), each to the game:
 human fighter Kensai; elf fighter + mage (class 7); half-elf fighter/sorcerer/thief Kensai / - / Assassin; human

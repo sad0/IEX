@@ -18,10 +18,12 @@
 #include "effects.h"
 #include "engine_types.h"
 #include "events.h"
+#include "haste_level.h"
 #include "iex_core.h"
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
+#include "metamagic.h"
 #include "platform_memory.h"
 
 #include <cctype>
@@ -53,7 +55,7 @@ constexpr std::int16_t kActionDone = -1;
 constexpr std::size_t kEffTiming = 0x24, kEffDone = 0x114;  // m_done: past the record (both AddEffect copies)
 constexpr std::size_t kEffOpcode = 0x10, kEffParam1 = 0x1c, kEffParam2 = 0x20, kEffRes = 0x30, kEffSave = 0x40,
                       kEffSpecial = 0x48, kEffSchool = 0x4c, kEffResist = 0x5c, kEffSourceType = 0x90,
-                      kEffSourceRes = 0x94, kEffProjectile = 0xa0, kEffSecondary = 0xd0;
+                      kEffSourceRes = 0x94, kEffProjectile = 0xa0, kEffSlotNum = 0xa4, kEffSecondary = 0xd0;
 // CAITrigger (same on both builds, read from both EvaluateStatusTrigger copies): id +0, int1 +4, object +8,
 // flags +0x20, string1 +0x30 (CString).
 constexpr std::size_t kTrigInt1 = 0x4, kTrigObject = 0x8, kTrigString1 = 0x30;
@@ -313,6 +315,7 @@ bool ExtendedStat(std::int32_t spriteId, int stat, std::int32_t& value)
     const std::size_t index = static_cast<std::size_t>(stat - kFirstExtendedStat);
     auto it = g_stats.find(spriteId);
     value = it != g_stats.end() && index < it->second.size() ? it->second[index] : g_statDefs[index].def;
+    HasteStatOverride(spriteId, stat, value);  // IEX_HASTE_LEVEL: computed after each effect pass (haste_level.h)
     return true;
 }
 
@@ -425,11 +428,11 @@ Word InertApplyEffect(Word effect, Word sprite)
 {
     if (!effect || !sprite)
         return 1;
-    // Timing 1 (permanent): applied once, then the engine drops the effect (m_done).
+    // Timing 1 (permanent): applied once, then the engine drops the effect (m_done). Set after the call: a 402
+    // function sees m_done as the engine left it (Radiant and Negative Energy's M_MOEN.lua returns at once when
+    // m_done is already set, and sets it itself).
     const bool permanent = Read<std::uint32_t>(effect + kEffTiming) == 1;
     const std::uint32_t opcode = Read<std::uint32_t>(effect + kEffOpcode);
-    if (permanent && (opcode == 401 || opcode == 402))
-        Put32(effect + kEffDone, 1);
     switch (opcode) {
     case 400:
         if (IsSprite(sprite))
@@ -451,7 +454,64 @@ Word InertApplyEffect(Word effect, Word sprite)
     default:
         break;
     }
+    if (permanent && (opcode == 401 || opcode == 402))
+        Put32(effect + kEffDone, 1);
     return 1;
+}
+
+// --- SPLPROT.2DA rows on extended stats ---
+// CRuleTables::IsProtectedFromSpell reads a STATS.IDS stat with CDerivedStats::GetAtOffset on the target's active
+// stats (one call, IEX_Site_SplprotStat), which returns 0 for ids without a field: an X-STATS.2DA stat (id > 202)
+// is read from IEX's table there instead, so opcodes 318 / 324 / 326 rows can test it (IEX_HASTE_LEVEL...). Ids
+// that are not X-STATS.2DA stats still go to the engine.
+
+Word g_getAtOffset = 0;
+std::uint32_t g_offDerived = 0, g_offUseDerived = 0;
+
+// The sprite owning `stats` (its m_derivedStats or m_tempStats: GetActiveStats picks the first one when the
+// "use derived stats" flag is set).
+Word SpriteOfStats(Word stats)
+{
+    if (!g_offDerived || !g_offUseDerived || !g_off.tempStats)
+        return 0;
+    if (stats > g_offDerived) {
+        const Word a = stats - g_offDerived;
+        if (Read<std::int32_t>(a + g_offUseDerived) != 0 && IsSprite(a))
+            return a;
+    }
+    if (stats > g_off.tempStats) {
+        const Word b = stats - g_off.tempStats;
+        if (Read<std::int32_t>(b + g_offUseDerived) == 0 && IsSprite(b))
+            return b;
+    }
+    return 0;
+}
+
+// CDerivedStats::GetAtOffset(this, short stat) -> int, at the SPLPROT stat read.
+Word HookSplprotStat(Word stats, Word stat)
+{
+    const auto id = static_cast<std::int16_t>(stat);
+    if (id >= kFirstExtendedStat && static_cast<std::size_t>(id - kFirstExtendedStat) < g_statDefs.size()) {
+        std::int32_t value = 0;
+        if (const Word sprite = SpriteOfStats(stats); sprite && ExtendedStat(ObjectId(sprite), id, value))
+            return static_cast<Word>(static_cast<std::uint32_t>(value));
+    }
+    return reinterpret_cast<Word (*)(Word, Word)>(g_getAtOffset)(stats, stat);
+}
+
+bool InstallSplprotStats()
+{
+    const Word base = EngineImageBase();
+    const std::uint32_t site = engineTypes.Symbol("IEX_Site_SplprotStat");
+    const std::uint32_t fn = engineTypes.Symbol("_ZN13CDerivedStats11GetAtOffsetEs");
+    g_offDerived = FieldOffset("CGameSprite", "m_derivedStats");
+    g_offUseDerived = FieldOffset("CGameSprite", "m_useDerivedStats");  // Linux description name
+    if (!g_offUseDerived)
+        g_offUseDerived = FieldOffset("CGameSprite", "m_bAllowEffectListCall");  // Windows description name
+    if (!site || !fn || !g_offDerived || !g_offUseDerived)
+        return false;
+    g_getAtOffset = base + fn;
+    return HookCallSite(base + site, g_getAtOffset, reinterpret_cast<const void*>(&HookSplprotStat));
 }
 
 // --- Effect lists resolved ---
@@ -493,19 +553,33 @@ void DispatchListsResolved(Word sprite)
     g_dispatching.erase(sprite);
 }
 
+// Stats IEX computes from the re-evaluated ones, before the OpcodeListsResolved listeners see the sprite:
+// IEX_HASTE_LEVEL (haste_level.h), the silence / spell failure stats (metamagic.h).
+void AfterEffectPass(Word sprite)
+{
+    MetaAfterEffectPass(sprite);
+    HasteAfterEffectPass(sprite);
+}
+
 Word HookProcessEffectList(Word sprite, Word arg)
 {
     const auto engineCall = Engine<Word (*)(Word, Word)>(kProcessEffectList);
     if (!g_perf.on) {
         const Word result = engineCall(sprite, arg);
-        if (g_reevaluated.erase(sprite) && !g_dispatching.count(sprite))
-            DispatchListsResolved(sprite);
+        if (g_reevaluated.erase(sprite)) {
+            AfterEffectPass(sprite);
+            if (!g_dispatching.count(sprite))
+                DispatchListsResolved(sprite);
+        }
         return result;
     }
     const double t0 = PerfNowUs();
     const Word result = engineCall(sprite, arg);
     ++g_perf.calls;
-    if (g_reevaluated.erase(sprite) && !g_dispatching.count(sprite)) {
+    const bool reevaluated = g_reevaluated.erase(sprite) != 0;
+    if (reevaluated)
+        AfterEffectPass(sprite);
+    if (reevaluated && !g_dispatching.count(sprite)) {
         ++g_perf.reevals;
         const double t1 = PerfNowUs();
         DispatchListsResolved(sprite);
@@ -624,7 +698,10 @@ void HookSpriteAddEffect(Word sprite, Word effect, Word list, Word noSave, Word 
         DiceBeforeAddEffect(sprite);  // the round's saving throws: advantage / disadvantage / bonus die (dice.h)
         CastingBeforeAddEffect(sprite, effect);  // arcane / divine combo: save penalty (casting.h)
     }
+    // Spell penetration: the round's magic resistance roll is raised for this effect's CheckAdd only (metamagic.h).
+    const MetaAddEffectState meta = MetaBeforeAddEffect(sprite, effect);
     reinterpret_cast<void (*)(Word, Word, Word, Word, Word)>(g_spriteAddEffect)(sprite, effect, list, noSave, immediate);
+    MetaAfterAddEffect(meta);
 }
 
 // --- Triggers ---
@@ -810,6 +887,8 @@ int LuaApplyEffect(lua_State* L)
         Put<std::uint32_t>(e, kEffSchool, FieldInt(L, 2, "m_school", 0));
     if (FieldPresent(L, 2, "m_secondaryType"))
         Put<std::uint32_t>(e, kEffSecondary, FieldInt(L, 2, "m_secondaryType", 0));
+    if (FieldPresent(L, 2, "m_slotNum"))
+        Put<std::int32_t>(e, kEffSlotNum, static_cast<std::int32_t>(FieldInt(L, 2, "m_slotNum", -1)));
     if (FieldPresent(L, 2, "m_projectileType"))
         Put<std::uint32_t>(e, kEffProjectile, FieldInt(L, 2, "m_projectileType", 0));
     if (FieldPresent(L, 2, "m_flags"))
@@ -937,6 +1016,11 @@ void InstallOpcodeHooks()
     g_spriteAddEffect = HookSlot("IEX_VtSlot_SpriteAddEffect", reinterpret_cast<const void*>(&HookSpriteAddEffect));
     Log("Opcode 403 (sprite AddEffect): %s", g_spriteAddEffect ? "on" : "off");
     DiceSetSavesInstalled(g_spriteAddEffect != 0);
+
+    // SPLPROT rows on extended stats, haste level, damage dice / metamagic sites.
+    Log("SPLPROT extended stats: %s", InstallSplprotStats() ? "on" : "site not in this build's engine description");
+    InstallHasteLevel();
+    InstallMetamagicHooks();
 
     // Triggers.
     int baseTriggers = 0;

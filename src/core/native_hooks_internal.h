@@ -74,4 +74,9 @@ bool SadoLastingModesAvailable();
 bool SadoFindTrapsButtonAvailable();
 bool SadoStealthRevealsAvailable();
 
+// itemClassUsable (item_usable.cpp): registers its installer.
+void RegisterItemUsablePoint();
+// morpheus562's Engine-Level Fixpack points (morpheus_fixpack.cpp): registers their installers.
+void RegisterMorpheusFixpackPoints();
+
 } // namespace iex

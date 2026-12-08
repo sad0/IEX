@@ -179,7 +179,40 @@ local function holds(o, set)
 	return true
 end
 
+-- IE Subraces (morpheus-tweaks #7) present: its race list (the engine's races plus Planetouched, a human) and its
+-- subrace popup (MOSR_SUBRACE, M_MOSR.lua mosrSelectRace) are used on this screen.
+local function subraces()
+	return type(mosrRaces) == 'table' and #mosrRaces > 0 and type(mosrSelectRace) == 'function'
+		and type(mosrCommitRace) == 'function'
+end
+
+-- The race rows the screen lists (iexrcRaces: the menus' table).
+local function raceRows()
+	if subraces() then return mosrRaces end
+	return type(chargen) == 'table' and chargen.races or {}
+end
+
+-- Subraces' popup commits the race itself (mosrCommitRace: race select + Done on the engine's race screen). While
+-- this screen is up it only records the pick: Done here plays the engine's steps (IEXRC_Apply).
+local function subraceCommitHook()
+	if M.mosrCommit or type(mosrCommitRace) ~= 'function' then return end
+	local orig = mosrCommitRace
+	M.mosrCommit = orig
+	mosrCommitRace = function(...)
+		if onStack('IEXRC') or onStack('IEXRCU') then
+			M.subrace = mosrChosen
+			if M.refresh then M.refresh() end
+			return
+		end
+		return orig(...)
+	end
+end
+
 local function raceName()
+	if M.subrace and type(mosrStr) == 'table' and mosrStr[M.subrace] and mosrStr[M.subrace].name then
+		local s = strref(mosrStr[M.subrace].name)
+		if s ~= '' then return (s:lower():gsub('^%l', string.upper)) end
+	end
 	for _, r in ipairs(type(chargen) == 'table' and chargen.races or {}) do
 		if r.id == M.race then
 			local s = strref(r.name)
@@ -301,6 +334,7 @@ local function refresh()
 	rebuildKits(M.cur)
 	refreshAlignments(M.cur)
 end
+M.refresh = refresh
 
 -- Drops the last picks until some class of the race can still hold them (after a race change).
 local function prune()
@@ -329,10 +363,12 @@ end
 
 function IEXRC_OnOpen()
 	local c = IEX_Multiclass_Creation and IEX_Multiclass_Creation()
-	M.race = nil
+	M.race, M.raceRow, M.subrace = nil, nil, nil
 	iexrcRaceRow = nil
-	for i, r in ipairs(type(chargen) == 'table' and chargen.races or {}) do
-		if c and r.id == c.race then M.race, iexrcRaceRow = r.id, i end
+	iexrcRaces = raceRows()
+	if subraces() then subraceCommitHook() end
+	for i, r in ipairs(iexrcRaces) do
+		if c and r.id == c.race and not M.raceRow then M.race, M.raceRow, iexrcRaceRow = r.id, i, i end
 	end
 	M.picked, M.kits, M.align, M.help, M.opts = {}, {}, nil, '', nil
 	iexrcBase = {}
@@ -369,23 +405,30 @@ end
 function IEXRC_Mark(on) return on and '> ' or '   ' end
 
 function IEXRC_RaceText(row)
-	local r = type(chargen) == 'table' and chargen.races and chargen.races[row]
+	local r = (iexrcRaces or raceRows())[row]
 	return r and strref(r.name) or ''
 end
 
 function IEXRC_RaceSel(row)
-	local r = type(chargen) == 'table' and chargen.races and chargen.races[row]
-	return r ~= nil and r.id == M.race
+	return M.raceRow ~= nil and row == M.raceRow
 end
 
 function IEXRC_RaceClick()
-	local r = type(chargen) == 'table' and chargen.races and chargen.races[iexrcRaceRow]
+	local r = (iexrcRaces or raceRows())[iexrcRaceRow]
 	if not r then return end
-	M.race = r.id
+	M.race, M.raceRow, M.subrace = r.id, iexrcRaceRow, nil
 	M.help = strref(r.desc)
 	M.opts = M.opts or options()
 	prune()
 	refresh()
+	if subraces() then
+		-- the subrace popup over this screen (races without subraces: mosrSelectRace sets mosrChosen and commits)
+		subraceCommitHook()
+		currentChargenRace = iexrcRaceRow
+		mosrChosen = nil
+		local ok, err = pcall(mosrSelectRace)
+		if not ok then log('IE Subraces popup: ' .. tostring(err)) end
+	end
 end
 
 function IEXRC_BaseText(row)

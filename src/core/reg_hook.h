@@ -9,6 +9,7 @@
 // the stack, calls the site's handler, pops them back (with the handler's changes) and returns to the engine.
 // The original call is made by the handler (CallOriginal), so a handler can run code before and after it.
 // Nothing is assembled at run time and no engine instruction is moved: only the call's rel32 changes.
+#include <cstddef>
 #include <cstdint>
 
 namespace iex {
@@ -31,16 +32,27 @@ struct RegHookSite;
 using RegHandler = void (*)(RegContext& ctx, const RegHookSite& site);
 
 struct RegHookSite {
-    std::uintptr_t original;  // what the call targeted before the hook (the engine function, or another IEX hook)
+    std::uintptr_t original;  // what the call targeted before the hook (the engine function, or another IEX hook);
+                              // code sites: the `data` given to HookCodeSiteRegs
     RegHandler handler;
-    std::uintptr_t site;      // address of the E8
+    std::uintptr_t site;      // address of the E8 (code sites: of the first replaced byte)
     void* user;               // handler data
+    std::uint64_t* savedR11 = nullptr;  // code sites: the engine's r11, saved by the stub (ctx.r11 gets it back)
 };
 
 // Redirects the call at `site` (an E8) to `handler`. The call may target anything (`expectedTarget` = 0) or must
 // target `expectedTarget`, either directly or through an IEX thunk already sitting there; the current target is
 // kept as RegHookSite::original. Returns nullptr (and changes nothing) if the bytes are not a call.
 const RegHookSite* HookCallSiteRegs(std::uintptr_t site, RegHandler handler, void* user = nullptr);
+
+// Code-site hook: the `size` (5..16) bytes at `site` (whole instructions, no jump lands inside them) become a
+// call to `handler` (and NOPs). The handler sees the registers as they are at `site`, r11 included, and must do
+// what the replaced instructions did; returning resumes at site + size, or at ctx.returnAddress if the handler
+// changes it (a replaced conditional jump: the taken target). Flags are not kept: the replaced bytes must not read
+// flags set before them unless the handler recomputes the condition (a jcc whose cmp it repeats), and no flag the
+// following code reads may come from them. `data` is kept as RegHookSite::original. The caller checks the bytes.
+const RegHookSite* HookCodeSiteRegs(std::uintptr_t site, std::size_t size, RegHandler handler, void* user,
+                                    std::uintptr_t data);
 
 // Calls site.original with the integer arguments of the engine's call (win64: rcx, rdx, r8, r9, then the stack
 // arguments; linux64: rdi, rsi, rdx, rcx, r8, r9, then the stack arguments; up to 6 stack arguments are passed)

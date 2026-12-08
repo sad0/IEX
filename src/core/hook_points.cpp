@@ -59,6 +59,9 @@ const Info kPoints[kCount] = {
     {"spellCombo", "cast", Kind::Listener, Result::None,
      "CGameSprite::Spell / SpellPoint, first tick of a cast: the spell gets the arcane / divine combo (sprite, spell "
      "resref, caster type)"},
+    {"effectDice", "effect", Kind::Listener, Result::Value,
+     "CGameEffectDamage / CGameEffectHeal::ApplyEffect dice loop (opcode 12 / 17): the dice total after IEX's spell "
+     "dice stats (source sprite or nil, target, opcode, dice, die size, roll) -> roll"},
     {"keepAmmo", "swing", Kind::Listener, Result::AnyTrue,
      "CGameSprite::Swing: one charge / piece of ammo used (sprite, item) -> true keeps the count"},
     {"groundMoveClick", "world", Kind::Listener, Result::None,
@@ -81,6 +84,50 @@ const Info kPoints[kCount] = {
      "Find Traps button clicked (sprite) -> true = handled"},
     {"stealthReveals", "modal", Kind::Switch, Result::None,
      "stealth: reveals clear the hidden flag; talking / containers / items / friendly spells do not reveal"},
+    {"itemClassUsable", "item", Kind::Listener, Result::AnyTrue,
+     "CInfGame::CheckItemUsableByClass in CheckItemUsable / SwapItemPersonal refused the item to the sprite's class "
+     "(sprite, item) -> true makes it usable (no feedback message)"},
+    {"moSummonPools", "effects", Kind::Switch, Result::None,
+     "opcode 67 NORMAL summon limit: devas, planetars (CELESTIAL limit) and the Wish genies are not refused by it"},
+    {"moScribeSchool", "effects", Kind::Switch, Result::None,
+     "opcode 147 scroll learning: a wizard without a school or a generalist gets no school +/-15"},
+    {"moCoastFog", "world", Kind::Listener, Result::Value,
+     "CFog::Initialize: global fog variable found (area, CVariable address or 0) -> address or 0"},
+    {"moSeqRange", "effects", Kind::Listener, Result::AnyTrue,
+     "CGameAIBase::FireSpell from a creature-targeted sequencer, out of range: range + 2 tiles accepted, then "
+     "(caster, target, max(dx^2, dy^2) tiles) -> true accepts"},
+    {"moSimulacrumBook", "ui", Kind::Switch, Result::None,
+     "wizard spellbook sprite of a portrait (Windows): a Simulacrum image only while it is the first selected"},
+    {"moBoltPath", "effects", Kind::Listener, Result::AnyTrue,
+     "travelling CProjectileArea arrival and continuation ray: (projectile type) -> true = a Lightning Bolt, which "
+     "keeps its incoming direction (asked once per type)"},
+    {"moShieldDelivery", "effects", Kind::Listener, Result::None,
+     "CProjectile::DeliverEffects to a sprite with a decrementing secondary-type ward (op 226), before the "
+     "effects are queued: (sprite, projectile)"},
+    {"moShieldCheck", "effects", Kind::Listener, Result::AnyTrue,
+     "CGameEffect::CheckAdd: the effect's secondary type is on the sprite's decrementing ward list (op 226): "
+     "(sprite, effect) -> true lets the effect through (the ward does not stop it)"},
+    {"moBackstabDex", "attack", Kind::Switch, Result::None,
+     "CGameSprite::Hit (Linux): an invisible backstabber keeps only a negative DEXMOD AC entry of the target"},
+    {"moNpcItemSlot", "item", Kind::Switch, Result::None,
+     "CGameAIBase::CreateItem (Linux): scripted item creation on a non-party creature skips the magical-weapon slot"},
+    {"moTriggerScope", "ai", Kind::Switch, Result::None,
+     "CAICondition::Hold (Linux): a TriggerOverride with a missing actor consumes only its own condition"},
+    {"moSaveFeedback", "effects", Kind::Switch, Result::None,
+     "CGameEffect::CheckSave: the save feedback names the category that won after all bonuses"},
+    {"moNpcLevel", "world", Kind::Listener, Result::AnyTrue,
+     "CInfGame::LoadArea, level-table companion swap (Windows): (\"keep\", sprite, selected resref, frame) -> true "
+     "keeps the live companion; (\"prepare\", frame, pair) after CRes::GetData (pair: data +0, size +8, may be "
+     "replaced); (\"release\", frame) after the creature is built"},
+    {"moWeaponHand", "attack", Kind::Switch, Result::None,
+     "selective to-hit / damage bonuses (op 177-179, Windows): a bonus from an equipped weapon applies only to "
+     "attacks with that hand"},
+    {"moBlindDeath", "world", Kind::Switch, Result::None,
+     "CGameSprite::CheckStatsChange -> SetVisualRange and CGameEffectDeath::ApplyEffect -> OnDeath: skipped for a "
+     "creature already dead (blind-death softlock)"},
+    {"moTimeStop", "effects", Kind::Switch, Result::None,
+     "Time Stop (Windows): creature timers in the caster's area pause (deadlines moved each world tick, polling "
+     "and recurring-effect updates skipped) while the world clock runs"},
     {"spellSlots99", "chargen", Kind::Switch, Result::None,
      "CRuleTables::GetMageSpell / GetPriestSpell: class spell lists read slots 01-99 instead of 01-50"},
     {"spellLists", "chargen", Kind::Switch, Result::None,

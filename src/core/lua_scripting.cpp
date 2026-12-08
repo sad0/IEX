@@ -539,6 +539,34 @@ int LuaEvalObjectString(lua_State* L)
     return 1;
 }
 
+// IEX_EvalObjectType(objectType, caller) -> the object a compiled CAIObjectType (EEex_Object_ParseString) matches
+// for the caller, as IEX_EvalObjectString does for a string, or nil. The engine's decode writes into the type, so a
+// copy is decoded: the mod's type stays reusable (Tactics Remix keeps its parsed types in tables).
+int LuaEvalObjectType(lua_State* L)
+{
+    const Word source = ToObjectAddress(L, 1);
+    const Word caller = ToObjectAddress(L, 2);
+    const auto getShare = Engine<Word (*)(Word, Word, Word)>(kTypeGetShare);
+    const auto stringCtor = Engine<void (*)(Word*, const char*)>(kStringCtor);
+    const auto stringDtor = Engine<void (*)(Word*)>(kStringDtor);
+    if (!source || !g_decode || !getShare || !stringCtor || !stringDtor)
+        LuaError(L, "IEX_EvalObjectType: object type expected / not available for this game build");
+    if (!caller) {
+        lua.pushnil(L);
+        return 1;
+    }
+    alignas(8) std::uint8_t copy[kObjectTypeAlloc] = {};
+    const Word type = reinterpret_cast<Word>(copy);
+    const char* text = Read<const char*>(source + kTypeName);
+    stringCtor(reinterpret_cast<Word*>(type + kTypeName), text ? text : "");
+    std::memcpy(copy + kTypeFields, reinterpret_cast<const void*>(source + kTypeFields), kTypeFieldsSize);
+    DecodeObjectType(type, caller);
+    const Word object = getShare(type, caller, 0);
+    stringDtor(reinterpret_cast<Word*>(type + kTypeName));
+    PushObject(L, object, engineTypes.Get("CGameObject"));
+    return 1;
+}
+
 // IEX_NearestOpenPosition(area, x, y [, personalSpace [, terrainTable]]) -> x, y of the nearest walkable point of
 // the area's search map (CSearchBitmap::GetNearestOpenSquare, the search the engine uses to place jumping and
 // created creatures). The point itself when its square is open, else the centre of the open square found.
@@ -851,18 +879,28 @@ int LuaEngineGlobalAt(lua_State* L)
     return 1;
 }
 
-// IEX_FieldOffset(typeName, field) -> byte offset of the field in the engine description, or nil.
+// IEX_FieldOffset(typeName, field) -> byte offset of the field in the engine description (or nil), and the type
+// name of an embedded struct / pointed-to object ("CPtrList" for an embedded list), for EEex_OffsetOf paths.
 int LuaFieldOffset(lua_State* L)
 {
     const char* typeName = lua.tolstring(L, 1, nullptr);
     const char* field = lua.tolstring(L, 2, nullptr);
     const TypeDesc* type = typeName ? engineTypes.Get(typeName) : nullptr;
     std::uint32_t offset = 0;
-    if (type && field && type->Find(field, offset))
-        lua.pushinteger(L, offset);
+    const FieldDesc* f = type && field ? type->Find(field, offset) : nullptr;
+    if (!f) {
+        lua.pushnil(L);
+        return 1;
+    }
+    lua.pushinteger(L, offset);
+    const FieldKind* k = f->kind;
+    if (k && k->kind == Kind::List)
+        lua.pushstring(L, "CPtrList");
+    else if (k && (k->kind == Kind::Struct || k->kind == Kind::Ptr) && k->type)
+        lua.pushstring(L, k->type->name.c_str());
     else
         lua.pushnil(L);
-    return 1;
+    return 2;
 }
 
 // IEX_FreeCPtrList(list, elementSize, listSize): deletes every element (engine operator delete, trivially destructible
@@ -923,6 +961,7 @@ void OpenLuaScripting(lua_State* L)
     Register(L, "IEX_RangeColor", LuaRangeColor);
     Register(L, "IEX_DisplayText", LuaDisplayText);
     Register(L, "IEX_EvalObjectString", LuaEvalObjectString);
+    Register(L, "IEX_EvalObjectType", LuaEvalObjectType);
     Register(L, "IEX_NearestOpenPosition", LuaNearestOpenPosition);
     Register(L, "IEX_EngineAlloc", LuaEngineAlloc);
     Register(L, "IEX_EngineFree", LuaEngineFree);

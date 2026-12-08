@@ -40,9 +40,17 @@ enum Point : int {
     kSaveRoll, kDoubleCritical,
     // caster level by school, arcane / divine combo (casting.cpp)
     kCasterLevel, kSpellCombo,
+    // damage dice of opcode 12 / 17 effects (metamagic.cpp)
+    kEffectDice,
     // SadoEE behaviours (native_hooks.cpp, native_hooks_sado.cpp)
     kKeepAmmo, kGroundMoveClick, kDeathDrop, kRespecGear, kCampMarker, kCampSameArea, kGroundContainer,
     kSmallFootprint, kContainerMarker, kLastingModes, kFindTrapsButton, kStealthReveals,
+    // items (item_usable.cpp)
+    kItemClassUsable,
+    // morpheus562's Engine-Level Fixpack (morpheus_fixpack.cpp)
+    kMoSummonPools, kMoScribeSchool, kMoCoastFog, kMoSeqRange, kMoSimulacrumBook, kMoBoltPath, kMoShieldDelivery,
+    kMoShieldCheck, kMoBackstabDex, kMoNpcItemSlot, kMoTriggerScope,
+    kMoSaveFeedback, kMoNpcLevel, kMoWeaponHand, kMoBlindDeath, kMoTimeStop,
     // spell lists (spell_slots.cpp, spell_lists.cpp)
     kSpellSlots99, kSpellLists,
     // rendering (hd_tiles.cpp)

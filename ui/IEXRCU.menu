@@ -67,7 +67,7 @@ menu
 		rowheight dynamic
 		hidehighlight
 		area 100 142 200 458
-		table "chargen.races"
+		table "iexrcRaces"
 		var iexrcRaceRow
 		scrollbar 'rgdscrl1'
 	}

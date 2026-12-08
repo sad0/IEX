@@ -10,6 +10,8 @@ extern "C" void iex_reg_thunk();
 
 extern "C" void iex_reg_dispatch(iex::RegContext* ctx, const iex::RegHookSite* site)
 {
+    if (site->savedR11)
+        ctx->r11 = *site->savedR11;
     site->handler(*ctx, *site);
 }
 
@@ -53,6 +55,46 @@ const RegHookSite* HookCallSiteRegs(std::uintptr_t site, RegHandler handler, voi
         return nullptr;
     const auto rel32 = static_cast<std::int32_t>(rel);
     if (!platform::PatchCode(reinterpret_cast<void*>(site + 1), &rel32, 4))
+        return nullptr;
+    return record;
+}
+
+const RegHookSite* HookCodeSiteRegs(std::uintptr_t site, std::size_t size, RegHandler handler, void* user,
+                                    std::uintptr_t data)
+{
+    if (size < 5 || size > 16)
+        return nullptr;
+    // Stub near the image:
+    //   4C 89 1D <rel32>    mov [rip+saved], r11      (the engine's r11: the stub needs r11 for the record)
+    //   49 BB <imm64>       mov r11, record
+    //   FF 25 00 00 00 00   jmp qword ptr [rip+0]
+    //   <imm64>             iex_reg_thunk
+    //   <8 bytes>           saved r11
+    auto* stub = static_cast<std::uint8_t*>(platform::AllocExecNear(site, 40));
+    if (!stub)
+        return nullptr;
+    auto* record = new RegHookSite{data, handler, site, user, reinterpret_cast<std::uint64_t*>(stub + 31)};
+    const auto rec = reinterpret_cast<std::uint64_t>(record);
+    const auto thunk = reinterpret_cast<std::uint64_t>(&iex_reg_thunk);
+    std::uint8_t code[39] = {0x4C, 0x89, 0x1D};
+    const std::int32_t savedRel = 31 - 7;
+    std::memcpy(code + 3, &savedRel, 4);
+    code[7] = 0x49;
+    code[8] = 0xBB;
+    std::memcpy(code + 9, &rec, 8);
+    code[17] = 0xFF;
+    code[18] = 0x25;
+    std::memcpy(code + 23, &thunk, 8);
+    std::memcpy(stub, code, sizeof(code));
+    const std::int64_t rel = reinterpret_cast<std::int64_t>(stub) - static_cast<std::int64_t>(site + 5);
+    if (rel < INT32_MIN || rel > INT32_MAX)
+        return nullptr;
+    std::uint8_t patch[16];
+    std::memset(patch, 0x90, sizeof(patch));
+    patch[0] = 0xE8;
+    const auto rel32 = static_cast<std::int32_t>(rel);
+    std::memcpy(patch + 1, &rel32, 4);
+    if (!platform::PatchCode(reinterpret_cast<void*>(site), patch, size))
         return nullptr;
     return record;
 }

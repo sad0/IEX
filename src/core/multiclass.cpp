@@ -143,6 +143,35 @@ private:
     Word t_;
 };
 
+// Class IDs other mods' classes hold: CLASS.IDS lines in IEX's range whose symbol is no IEX class (a mod that
+// registers its own classes there, e.g. a sorcerer multiclass pack). Those IDs are left to that mod: the IEX class
+// with that default ID gets an ID only when a game uses it (lua/IEX_Multiclass.lua). IEX.tp2 does not write a
+// CLASS.IDS line over an ID already listed.
+void ClaimOtherModsIds()
+{
+    const auto makeResRef = reinterpret_cast<void (*)(void*, const char*)>(Sym("_ZN7CResRefC1EPKc"));
+    const auto getResObject = reinterpret_cast<void* (*)(const void*, int, bool)>(Sym("_Z16dimmGetResObjectRK7CResRefib"));
+    const auto demand = reinterpret_cast<void* (*)(void*)>(Sym("_ZN4CRes6DemandEv"));
+    if (!makeResRef || !getResObject || !demand)
+        return;
+    alignas(8) char resRef[8];
+    makeResRef(resRef, "CLASS");
+    void* res = getResObject(resRef, 0x3F0, false);  // IDS
+    if (!res)
+        return;
+    demand(res);
+    const auto base = reinterpret_cast<Word>(res);
+    const char* data = Read<const char*>(base + 0x40);  // CRes data / size (same offsets on both builds)
+    const std::uint32_t size = Read<std::uint32_t>(base + 0x48);
+    if (!data || size < 2 || (static_cast<unsigned char>(data[0]) == 0xFF && static_cast<unsigned char>(data[1]) == 0xFF))
+        return;
+    const int n = ClaimForeignIds(data, size, g_table, [](unsigned id, const char* symbol) {
+        Log("Multiclass: class ID %u is %s in CLASS.IDS (another mod's class): no IEX class takes it", id, symbol);
+    });
+    if (n)
+        Log("Multiclass: %d class IDs left to other mods", n);
+}
+
 void LoadTable()
 {
     g_loaded = true;
@@ -172,6 +201,7 @@ void LoadTable()
     });
     g_refused = result.refused;
     Log("Multiclass: %d IEX classes from %s.2DA (%d rows refused)", result.added, kTableRes, result.refused);
+    ClaimOtherModsIds();
 }
 
 // --- core hooks (same C++ signatures on both ABIs: `this` first, BYTE arguments, scalar results) -----------

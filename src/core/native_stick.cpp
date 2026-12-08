@@ -11,11 +11,14 @@
 #include "callsite_hook.h"
 #include "casting.h"
 #include "crit_rules.h"
+#include "damage_dice_rules.h"
 #include "dice.h"
 #include "dice_rules.h"
 #include "engine_types.h"
 #include "hook_points.h"
 #include "iex_core.h"
+#include "haste_level.h"
+#include "metamagic.h"
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
@@ -103,6 +106,10 @@ struct DamageCtx {
     int critical;
     bool multiplierSwapped = false;
     std::int16_t savedMultiplier = 0;
+    // weapon dice (metamagic.h): the loop being rolled (1 weapon, 2 launcher) and its running totals
+    int diceLoop = 0;
+    damage_dice::Plan dicePlan;
+    damage_dice::Running diceRun;
 };
 thread_local DamageCtx* g_damage = nullptr;
 
@@ -224,6 +231,34 @@ Word HookDamage(Word self, Word weapon, Word launcher, Word ability, Word critic
     if (c.multiplierSwapped)
         platform::PatchCode(reinterpret_cast<void*>(g_critMultiplierGlobal), &c.savedMultiplier, 2);
     return r;
+}
+
+// --- Weapon dice (metamagic.h): the UtilRandInt calls of Damage's weapon (1) and launcher (2) dice loops ---
+
+Word g_weaponDieFn = 0;  // CUtil::UtilRandInt
+bool g_weaponDiceReady = false;
+
+// CUtil::UtilRandInt(sides, luck) -> 0..sides-1. The engine adds the value + 1 for each die (16 bits).
+template <int Loop>
+Word HookWeaponDie(Word sides, Word luck)
+{
+    const auto roll = reinterpret_cast<Word (*)(Word, Word)>(g_weaponDieFn);
+    DamageCtx* d = g_damage;
+    if (!d || !WeaponDiceStatsDefined())
+        return roll(sides, luck);
+    if (d->diceLoop != Loop) {
+        d->diceLoop = Loop;
+        d->diceRun = damage_dice::Running{};
+        d->dicePlan = damage_dice::Make(MetaStatValue(d->attacker, MetaStat::WeaponAdvantage),
+                                        MetaStatValue(d->attacker, MetaStat::WeaponDisadvantage),
+                                        MetaStatValue(d->attacker, MetaStat::WeaponRerollBelow));
+    }
+    if (damage_dice::Plain(d->dicePlan))
+        return roll(sides, luck);
+    const int v = damage_dice::NextDie(d->diceRun, d->dicePlan, [&] {
+        return static_cast<int>(static_cast<std::int32_t>(roll(sides, luck)));
+    });
+    return static_cast<Word>(static_cast<std::int64_t>(v));
 }
 
 struct SwingCtx {
@@ -567,6 +602,8 @@ void OpenLuaStickHooks(lua_State* L)
     lua.setfield(L, -2, "critStats");
     lua.settop(L, -2);
     OpenLuaDice(L, g_diceAttackReady);
+    OpenLuaMetamagic(L, g_weaponDiceReady);
+    OpenLuaHasteLevel(L);
     OpenLuaCasting(L);
 }
 
@@ -635,6 +672,25 @@ void InstallStickHooks()
         g_offBonusLeft = t->Find("m_THAC0BonusLeft", o) ? o : 0;
     }
     InstallCastingHooks();  // caster level by school, arcane / divine combo (casting.h)
+    // Weapon dice (metamagic.h): both dice loops of Damage, inside the Damage context.
+    {
+        int n = 0;
+        if (damageCtx) {
+            if (const Word site = SiteOf("IEX_Site_WeaponDie"))
+                n += Chain(site, g_weaponDieFn, reinterpret_cast<const void*>(&HookWeaponDie<1>)) ? 1 : 0;
+            Word launcherFn = 0;
+            if (const Word site = SiteOf("IEX_Site_LauncherDie"); site && Chain(site, launcherFn,
+                                                                                reinterpret_cast<const void*>(&HookWeaponDie<2>))) {
+                if (g_weaponDieFn && Resolve(launcherFn) != Resolve(g_weaponDieFn))
+                    Log("[stick] weapon and launcher dice sites call different functions");
+                if (!g_weaponDieFn)
+                    g_weaponDieFn = launcherFn;
+                ++n;
+            }
+        }
+        g_weaponDiceReady = n == 2;
+        Log("[stick] weapon dice sites %d/2", n);
+    }
     hp::MarkInstalled(kDoubleCritical, g_diceAttackReady, g_diceAttackReady ? 1 : 0,
                       g_diceAttackReady ? nullptr : "Hit roll site missing");
     if (const Word s = SiteOf("IEX_Site_StickCritValue")) {

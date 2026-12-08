@@ -42,6 +42,15 @@ function CAIObjectType.free(objectType)
 	IEX_FreeObjectType(objectType)
 end
 
+-- objectType:evalAsAIBase(caller) -> the object the compiled type matches from caller's point of view (as
+-- EEex_Object_EvalStringAsAIBase does for a string; nearest match for type filters), nil when none. The type is
+-- not changed and can be evaluated again (Tactics Remix: MONearestEnemyObjects[n]:evalAsAIBase(...)). The result is
+-- typed to its real class (a creature is a CGameSprite: Tactics Remix reads .m_curAction / .m_baseStats on it).
+function CAIObjectType.evalAsAIBase(objectType, caller)
+	if not objectType or not caller then return nil end
+	return EEex_GameObject_CastUserType(IEX_EvalObjectType(objectType, caller))
+end
+
 -- --- Conditionals: trigger lines ("See([PC])\n!Global(...)") compiled and evaluated by the engine ---
 
 local Conditional = {}
@@ -184,7 +193,7 @@ end
 -- nearest match), as the engine's own scripts resolve it; nil when none.
 function EEex_Object_EvalStringAsAIBase(objectString, aiBase)
 	if not aiBase then return nil end
-	return IEX_EvalObjectString(objectString, aiBase)
+	return EEex_GameObject_CastUserType(IEX_EvalObjectString(objectString, aiBase))
 end
 
 -- --- Object searches (the engine's own search, as NumCreature() and friends) ---
@@ -287,6 +296,15 @@ CGameSprite.getModalTimer = EEex_Sprite_GetModalTimer
 function EEex_Sprite_GetCastTimer(sprite) return sprite.m_castCounter end
 CGameSprite.getCastTimer = EEex_Sprite_GetCastTimer
 
+-- Casting counter as a percentage, 0 when not casting. The engine counts it up from 0 once per AI update
+-- (CGameSprite::DoAction) and resets it to -1 past 99 (Enhanced Powergaming Scripts: > 0 = casting cooldown).
+function EEex_Sprite_GetCastTimerPercentage(sprite)
+	local c = sprite.m_castCounter
+	if c < 0 then return 0 end
+	return math.min(c, 100)
+end
+CGameSprite.getCastTimerPercentage = EEex_Sprite_GetCastTimerPercentage
+
 -- SPLSTATE.IDS state of the active stats.
 function EEex_Sprite_GetSpellState(sprite, id)
 	if type(id) ~= 'number' or id < 0 or id >= 256 then return false end
@@ -294,6 +312,13 @@ function EEex_Sprite_GetSpellState(sprite, id)
 	return bit32.band(word, bit32.lshift(1, id % 32)) ~= 0
 end
 CGameSprite.getSpellState = EEex_Sprite_GetSpellState
+
+-- The engine's CDerivedStats methods as the game's Lua binding names them (IE Subraces M_MOSR.lua:
+-- EEex_Sprite_GetActiveStats(sprite):GetSpellState(state) ~= 0). Numbers, as the engine's BOOL / int.
+if CDerivedStats then
+	function CDerivedStats.GetSpellState(stats, state) return IEX_SpellState(stats, state) end
+	function CDerivedStats.GetAtOffset(stats, stat) return IEX_GetStat(stats, stat) end
+end
 
 -- PERSONALSPACE of the creature's animation.
 function EEex_Sprite_GetPersonalSpace(sprite) return IEX_PersonalSpace(sprite) end

@@ -6,6 +6,7 @@
 #include "projectile_mutators.h"
 
 #include "callsite_hook.h"
+#include "damage_dice_rules.h"
 #include "engine_types.h"
 #include "iex_core.h"
 #include "log.h"
@@ -73,6 +74,12 @@ T Read(Word address)
     T value;
     std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(T));
     return value;
+}
+
+template <typename T>
+void Write(Word address, T value)
+{
+    std::memcpy(reinterpret_cast<void*>(address), &value, sizeof(T));
 }
 
 std::uint32_t FieldOffset(const char* type, const char* field)
@@ -291,6 +298,36 @@ int LuaClass(lua_State* L)
     return 1;
 }
 
+// CProjectileArea fields for Lingering Spell (engine description constants IEX.projarea.*).
+struct AreaFields {
+    std::uint32_t count = 0, frequency = 0, counter = 0, triggered = 0, delayed = 0;
+    bool ok = false;
+} g_area;
+
+// IEX_Projectile_SetLingering(projectile [, rounds = 1]) -> true when changed (Lingering Spell). For an area
+// projectile (CProjectileArea) that goes off at once (not a trap waiting for a creature): a one-shot area goes off
+// once more `rounds` rounds later, a repeating area (cloud) lasts `rounds` rounds longer. Call it from an opcode 408
+// projectileMutator, before the projectile arrives. Rules: damage_dice_rules.h LingeringOf.
+int LuaSetLingering(lua_State* L)
+{
+    const Word p = ToObjectAddress(L, 1);
+    const lua_Integer rounds = lua.type(L, 2) == LUA_TNUMBER ? lua.tointegerx(L, 2, nullptr) : 1;
+    const char* cls = ClassOf(p);
+    if (!p || !g_area.ok || !cls || std::strcmp(cls, "CProjectileArea") != 0 || rounds <= 0 || rounds > 100 ||
+        Read<std::int32_t>(p + g_area.triggered) != 0) {
+        lua.pushboolean(L, 0);
+        return 1;
+    }
+    const auto l = damage_dice::LingeringOf(Read<std::int16_t>(p + g_area.count),
+                                            Read<std::uint16_t>(p + g_area.frequency), static_cast<int>(rounds));
+    Write<std::int16_t>(p + g_area.count, static_cast<std::int16_t>(l.count > 0x7fff ? 0x7fff : l.count));
+    Write<std::uint16_t>(p + g_area.frequency, static_cast<std::uint16_t>(l.frequency > 0xffff ? 0xffff : l.frequency));
+    if (l.delayed)
+        Write<std::int32_t>(p + g_area.delayed, 1);
+    lua.pushboolean(L, 1);
+    return 1;
+}
+
 void SetInteger(lua_State* L, const char* field, lua_Integer value)
 {
     lua.pushinteger(L, value);
@@ -326,6 +363,8 @@ void OpenLuaProjectileMutators(lua_State* L)
     lua.setglobal(L, "IEX_ProjectileClass");
     lua.pushcclosure(L, LuaInfo, 0);
     lua.setglobal(L, "IEX_ProjectileMutatorInfo");
+    lua.pushcclosure(L, LuaSetLingering, 0);
+    lua.setglobal(L, "IEX_Projectile_SetLingering");
     lua.getglobal(L, "IEX_Features");
     if (lua.type(L, -1) != LUA_TTABLE) {
         lua.settop(L, -2);
@@ -335,6 +374,8 @@ void OpenLuaProjectileMutators(lua_State* L)
     }
     lua.pushboolean(L, g_decodeSites > 0);
     lua.setfield(L, -2, "projectileMutators");
+    lua.pushboolean(L, g_decodeSites > 0 && g_area.ok);
+    lua.setfield(L, -2, "lingering");
     lua.settop(L, -2);
 }
 
@@ -352,6 +393,15 @@ void InstallProjectileMutators()
     g_head = FieldOffset("CPtrList", "m_pNodeHead");
     g_next = FieldOffset("CPtrList::CNode", "pNext");
     g_data = FieldOffset("CPtrList::CNode", "data");
+    {
+        std::uint64_t v[5] = {};
+        const char* names[5] = {"count", "frequency", "counter", "triggered", "delayed"};
+        bool all = true;
+        for (int i = 0; i < 5; ++i)
+            all = engineTypes.Const(std::string("IEX.projarea.") + names[i], v[i]) && all;
+        g_area = {static_cast<std::uint32_t>(v[0]), static_cast<std::uint32_t>(v[1]), static_cast<std::uint32_t>(v[2]),
+                  static_cast<std::uint32_t>(v[3]), static_cast<std::uint32_t>(v[4]), all};
+    }
     const bool ready = g_decode && g_addEffect && g_getShare && g_objectType && g_id && g_effectId && g_effectSource &&
                        g_lists[0] && g_lists[1] && g_head && g_data;  // (pNext is at 0)
     if (!ready) {

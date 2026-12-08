@@ -709,9 +709,13 @@ int LuaIterateList(lua_State* L)
     return 0;
 }
 
-// IEX_Address(object) -> integer
+// IEX_Address(object) -> integer (a number is returned as it is: already an address)
 int LuaAddress(lua_State* L)
 {
+    if (lua.type(L, 1) == LUA_TNUMBER) {  // already an address (EEex_UDToPtr on a value IEX gives as a number)
+        lua.pushinteger(L, lua.tointegerx(L, 1, nullptr));
+        return 1;
+    }
     if (lua.type(L, 1) == LUA_TLIGHTUSERDATA) {  // a light userdata is its address
         lua.pushinteger(L, static_cast<lua_Integer>(reinterpret_cast<std::uintptr_t>(lua.touserdata(L, 1))));
         return 1;

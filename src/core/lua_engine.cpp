@@ -154,6 +154,19 @@ int LuaGetStat(lua_State* L)
     return 1;
 }
 
+// IEX_SpellState(derivedStats, state) -> 1 / 0: CDerivedStats::GetSpellState (SPLSTATE.IDS state set in these stats;
+// the engine's own test, states past 255 included). Linux 0x15cfc0, win64 0x1532a0 (2.7.3).
+int LuaSpellState(lua_State* L)
+{
+    const std::uintptr_t stats = ToObjectAddress(L, 1);
+    const auto state = static_cast<std::uint32_t>(lua.tointegerx(L, 2, nullptr));
+    const auto getSpellState = Engine<int (*)(std::uintptr_t, std::uint32_t)>("_ZN13CDerivedStats13GetSpellStateEj");
+    if (!stats || !getSpellState)
+        LuaError(L, "IEX_SpellState: CDerivedStats object expected / not available for this game build");
+    lua.pushinteger(L, getSpellState(stats, state) ? 1 : 0);
+    return 1;
+}
+
 // IEX_SpriteName(sprite) -> string: display name (TLK name, or the custom name of a renamed character).
 int LuaSpriteName(lua_State* L)
 {
@@ -417,6 +430,8 @@ void OpenLuaEngine(lua_State* L)
     lua.setglobal(L, "IEX_GetObject");
     lua.pushcclosure(L, LuaGetStat, 0);
     lua.setglobal(L, "IEX_GetStat");
+    lua.pushcclosure(L, LuaSpellState, 0);
+    lua.setglobal(L, "IEX_SpellState");
     lua.pushcclosure(L, LuaSpriteName, 0);
     lua.setglobal(L, "IEX_SpriteName");
     lua.pushcclosure(L, LuaVariableGet, 0);

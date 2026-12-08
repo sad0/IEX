@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace iex::multiclass {
@@ -206,7 +207,7 @@ public:
     // Gives `row` the ID `id` in this game: the row that had `id` loses it, and `row` loses its previous ID.
     bool Map(unsigned id, int row)
     {
-        if (!IsFreeId(id) || row < 0 || row >= size_)
+        if (!IsFreeId(id) || taken_[id] || row < 0 || row >= size_)
             return false;
         const int holder = byId_[id];
         if (holder == row)
@@ -225,9 +226,10 @@ public:
         for (auto& b : byId_)
             b = -1;
         for (int i = 0; i < size_; ++i) {
-            idOf_[i] = rows_[i].defaultId;
-            if (rows_[i].defaultId)
-                byId_[rows_[i].defaultId] = static_cast<std::int16_t>(i);
+            const std::uint8_t d = rows_[i].defaultId;
+            idOf_[i] = d && !taken_[d] ? d : 0;
+            if (idOf_[i])
+                byId_[d] = static_cast<std::int16_t>(i);
         }
     }
     void Clear()
@@ -235,7 +237,24 @@ public:
         size_ = 0;
         for (auto& b : byId_)
             b = -1;
+        for (auto& t : taken_)
+            t = false;
     }
+    // Another mod's class holds `id` (CLASS.IDS names it with a symbol that is no row of this table): no row keeps
+    // it as its default and no game may give it to a row. The row that had it as its default then has no ID until
+    // a game assigns one (as rows without a default ID). False when `id` is not one IEX could use anyway.
+    bool Claim(unsigned id)
+    {
+        if (!IsFreeId(id))
+            return false;
+        taken_[id] = true;
+        const int holder = byId_[id];
+        if (holder >= 0)
+            idOf_[holder] = 0;
+        byId_[id] = -1;
+        return true;
+    }
+    bool Taken(unsigned id) const { return id < 256 && taken_[id]; }
     int Size() const { return size_; }
 
     Table() { Clear(); }
@@ -244,8 +263,63 @@ private:
     Row rows_[kMaxRows];
     std::uint8_t idOf_[kMaxRows] = {};
     std::int16_t byId_[256];
+    bool taken_[256] = {};
     int size_ = 0;
 };
+
+// The game's own CLASS.IDS names of the recycled creature IDs (kRecycledIds): not another mod's class.
+inline bool IsRecycledVanillaName(unsigned id, const char* symbol)
+{
+    static const struct { unsigned id; const char* name; } kNames[] = {
+        {113, "DRIZZT"}, {114, "ELMINSTER"}, {136, "SKELETON_BANEGUARD"}, {142, "VOLO"}, {150, "OLIVE_SLIME"},
+        {176, "DUERGAR"}, {211, "CANDLEKEEP_WATCHER"}, {212, "AMNISH_SOLDIER"}, {213, "TOWN_GUARD"},
+    };
+    for (const auto& n : kNames)
+        if (n.id == id && SameName(n.name, symbol))
+            return true;
+    return false;
+}
+
+// Walks the lines of an IDS file ("23 SYMBOL", decimal or 0x hex; header and malformed lines skipped) and claims
+// (Table::Claim) every ID IEX could use whose symbol is no row of the table: the class of another mod. Lines naming
+// an IEX row are IEX's own (IEX.tp2 writes them), whatever their ID. `onClaim(id, symbol)` per claimed ID.
+template <typename OnClaim>
+int ClaimForeignIds(const char* text, std::size_t len, Table& table, OnClaim&& onClaim)
+{
+    int claimed = 0;
+    std::size_t i = 0;
+    while (i < len) {
+        std::size_t end = i;
+        while (end < len && text[end] != '\n' && text[end] != '\r')
+            ++end;
+        char line[96] = {};
+        const std::size_t n = end - i < sizeof(line) - 1 ? end - i : sizeof(line) - 1;
+        std::memcpy(line, text + i, n);
+        i = end + 1;
+        char* p = line;
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        char* after = nullptr;
+        const long id = std::strtol(p, &after, 0);
+        if (after == p || (*after != ' ' && *after != '\t'))
+            continue;
+        p = after;
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        char* sym = p;
+        while (*p && *p != ' ' && *p != '\t')
+            ++p;
+        *p = 0;
+        if (!*sym || id < 0 || id > 255 || table.RowOf(sym) >= 0 || table.Taken(static_cast<unsigned>(id)) ||
+            IsRecycledVanillaName(static_cast<unsigned>(id), sym))
+            continue;
+        if (table.Claim(static_cast<unsigned>(id))) {
+            ++claimed;
+            onClaim(static_cast<unsigned>(id), sym);
+        }
+    }
+    return claimed;
+}
 
 // The level / XP stats of CDerivedStats the arithmetic reads (m_nLevel1..3 +0x46, XP m_nLevel +0x60, casting
 // level bonuses +0xd4 / +0xd6; same offsets on both 2.7.3 builds).

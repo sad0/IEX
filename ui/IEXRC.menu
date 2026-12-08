@@ -44,7 +44,7 @@ menu
 		rowheight 30
 		hidehighlight
 		area 26 256 150 348
-		table "chargen.races"
+		table "iexrcRaces"
 		var iexrcRaceRow
 		scrollbar 'GUISCRC'
 	}

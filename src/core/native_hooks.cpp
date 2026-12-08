@@ -508,6 +508,8 @@ void RegisterPoints()
     hp::SetInstaller(hp::kLastingModes, &InstLastingModes, &SadoLastingModesAvailable);
     hp::SetInstaller(hp::kFindTrapsButton, &InstFindTrapsButton, &SadoFindTrapsButtonAvailable);
     hp::SetInstaller(hp::kStealthReveals, &InstStealthReveals, &SadoStealthRevealsAvailable);
+    RegisterItemUsablePoint();
+    RegisterMorpheusFixpackPoints();
 }
 
 void Register(lua_State* L, const char* name, lua_CFunction fn)

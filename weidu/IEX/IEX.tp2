@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.1~
+VERSION ~v0.6.2~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -34,6 +34,17 @@ END
 //   IEX_CASTER_LEVEL_<school>   + caster level for spells of that school (ABJURATION .. WILD_MAGIC)
 //   IEX_COMBO_ROUNDS            combo window: a wizard spell then a priest spell (or the reverse) within that many rounds
 //   IEX_COMBO_CASTER_LEVEL / IEX_COMBO_SAVE_PENALTY / IEX_COMBO_CASTING_SPEED   what the second spell gets
+// Damage dice and metamagic hooks (src/core/metamagic.cpp, docs/DAMAGE_DICE.md, docs/METAMAGIC_HOOKS.md):
+//   IEX_WEAPON_DICE_ADVANTAGE / _DISADVANTAGE  on the attacker: extra full rolls of its weapon dice (0..4)
+//   IEX_DICE_REROLL_BELOW                      on the attacker: weapon dice <= N are rolled again once
+//   IEX_SPELL_DICE_ADVANTAGE / _DISADVANTAGE   on the caster: extra full rolls of its opcode 12 / 17 spell dice (0..4)
+//   IEX_SPELL_DICE_REROLL_BELOW                on the caster: those dice <= N are rolled again once
+//   IEX_SPELL_PENETRATION                      on the caster: targets' magic resistance N points lower for its spells
+//   IEX_DAMAGE_TYPE_SUBST                      on the caster: its opcode 12 fire / cold / electricity / acid becomes
+//                                              1 fire, 2 cold, 3 electricity, 4 acid
+//   IEX_IGNORE_SILENCE / IEX_IGNORE_SPELL_FAILURE  on the creature: casts while silenced / spell failure N points lower
+//   IEX_SPELL_RANGE_PERCENT / IEX_SPELL_MIN_RANGE  on the caster: casting range N % (Distant) / at least N (Reach)
+//   IEX_HASTE_LEVEL                            computed by IEX (0 / 1 haste / 2 improved haste, docs/HASTE_LEVEL.md)
 // Each name gets the first free STATS.IDS id from 203 (the extended stat range) unless it is already there.
 ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS~ ~IEX_ATTACK_ADVANTAGE~
     ~IEX_ATTACK_DISADVANTAGE~ ~IEX_DEFENSE_DISADVANTAGE~ ~IEX_SAVE_ADVANTAGE~ ~IEX_SAVE_DISADVANTAGE~
@@ -41,7 +52,10 @@ ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS
     ~IEX_CASTER_LEVEL_DIVINATION~ ~IEX_CASTER_LEVEL_ENCHANTMENT~ ~IEX_CASTER_LEVEL_ILLUSION~
     ~IEX_CASTER_LEVEL_EVOCATION~ ~IEX_CASTER_LEVEL_NECROMANCY~ ~IEX_CASTER_LEVEL_TRANSMUTATION~
     ~IEX_CASTER_LEVEL_GENERALIST~ ~IEX_CASTER_LEVEL_WILD_MAGIC~ ~IEX_COMBO_ROUNDS~ ~IEX_COMBO_CASTER_LEVEL~
-    ~IEX_COMBO_SAVE_PENALTY~ ~IEX_COMBO_CASTING_SPEED~ BEGIN
+    ~IEX_COMBO_SAVE_PENALTY~ ~IEX_COMBO_CASTING_SPEED~ ~IEX_WEAPON_DICE_ADVANTAGE~ ~IEX_WEAPON_DICE_DISADVANTAGE~
+    ~IEX_DICE_REROLL_BELOW~ ~IEX_SPELL_DICE_ADVANTAGE~ ~IEX_SPELL_DICE_DISADVANTAGE~ ~IEX_SPELL_DICE_REROLL_BELOW~
+    ~IEX_SPELL_PENETRATION~ ~IEX_DAMAGE_TYPE_SUBST~ ~IEX_IGNORE_SILENCE~ ~IEX_IGNORE_SPELL_FAILURE~ ~IEX_HASTE_LEVEL~
+    ~IEX_SPELL_RANGE_PERCENT~ ~IEX_SPELL_MIN_RANGE~ BEGIN
   // X-STATS.2DA MIN MAX DEFAULT
   OUTER_TEXT_SPRINT iex_stat_range ~0 4 0~
   ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_CRITICAL_HIT_IMMUNITY~ OR
@@ -61,6 +75,24 @@ ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS
              ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_COMBO_CASTING_SPEED~) BEGIN
     OUTER_TEXT_SPRINT iex_stat_range ~0 100 0~
   END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_DICE_REROLL_BELOW~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_SPELL_DICE_REROLL_BELOW~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_SPELL_PENETRATION~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_IGNORE_SPELL_FAILURE~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 100 0~
+  END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_SPELL_RANGE_PERCENT~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 1000 0~
+  END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_SPELL_MIN_RANGE~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 100 0~
+  END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_IGNORE_SILENCE~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 1 0~
+  END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_HASTE_LEVEL~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 2 0~
+  END
   OUTER_SET iex_stat_present = 0
   OUTER_SET iex_stat_next = 203
   COPY_EXISTING ~stats.ids~ ~override~
@@ -78,6 +110,22 @@ ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS
     APPEND ~stats.ids~ ~%iex_stat_next% %iex_stat%~
   END
   APPEND ~x-stats.2da~ ~%iex_stat% %iex_stat_range%~ UNLESS ~^%iex_stat%[ %TAB%]~
+END
+
+// IEX_HASTE_LEVEL spells (src/core/haste_level.cpp, docs/HASTE_LEVEL.md): spells that haste without opcode 16 /
+// 317; an effect of the spell on a creature gives it that level (1 haste, 2 improved haste). Mods append
+// "<spell resref> <level>" rows.
+ACTION_IF NOT FILE_EXISTS_IN_GAME ~iexhaste.2da~ BEGIN
+  <<<<<<<< .../iex-inlined/iexhaste.2da
+2DA V1.0
+0
+        LEVEL
+SPCL521 1
+SPWI305 1
+SPRA301 1
+SPWI613 2
+>>>>>>>>
+  COPY ~.../iex-inlined/iexhaste.2da~ ~override/IEXHASTE.2DA~
 END
 
 // IEX class spell lists (native switch spellLists, lua/IEX_SpellLists.lua): spells past the SPWI/SPPR slots.
@@ -161,6 +209,21 @@ LogFile=
       COPY ~.../iex-inlined/InfinityLoader.ini~ ~InfinityLoader.ini~
     END
   END
+  // InfinityLoader.db: EEex mods add [label] Pattern=<hex> sections to it with APPEND_OUTER, which fails when the file
+  // is missing (Skills and Abilities). IEX scans none of these patterns: it answers the labels it knows from its own
+  // record (lua/IEX_HookRequests.lua IEX_LoaderLabels). Empty but for this note; never replaces an existing file.
+  // Not made by core: other installers read the file's presence as "EEex's loader is here" and would take their EEex
+  // path (Wares of the Planes lib/always.tph is_eeex: raw itemanim.2da sequence values; chriz-bg-modpack #630
+  // REQUIRE_PREDICATE ... FILE_EXISTS ~InfinityLoader.db~, then CBMID::* labels IEX does not answer). Component 6.
+  DEFINE_ACTION_FUNCTION ~IEX_INSTALL_LOADER_DB~ BEGIN
+    ACTION_IF NOT FILE_EXISTS ~InfinityLoader.db~ BEGIN
+      <<<<<<<< .../iex-inlined/InfinityLoader.db
+; IEX (Infinity Extender): EEex mods append their pattern labels here. IEX does not scan them; it gives the labels it
+; knows (lua/IEX_HookRequests.lua, IEX_LoaderLabels) and EEex_TryLabel returns nil for the others.
+>>>>>>>>
+      COPY ~.../iex-inlined/InfinityLoader.db~ ~InfinityLoader.db~
+    END
+  END
   // Mods that look for EEex in their installers find this alias (alias/EEex.tp2, its own WeiDU.log line, written once
   // this WeiDU run has saved the log). Never replaces a real EEex folder. The tp2 is copied with a plain shell command:
   // WeiDU must still find it when it replays the log after uninstalling IEX (the alias then refuses itself).
@@ -199,8 +262,39 @@ LogFile=
   // CLASTEXT a row named after the class (IEX reads it by name: CLASSID -1 never matches an engine lookup by ID).
   DEFINE_ACTION_FUNCTION ~IEX_MC_ADD_CLASS~ INT_VAR id = 0 lower = 0 mixed = 0 desc = 0 bio = 0 brief = 0
                                             STR_VAR name = ~~ BEGIN
+    // An ID another mod already lists in CLASS.IDS stays that mod's: no second line for it. The IEX class then has
+    // no default ID and gets one when a game first uses it (src/core/multiclass.cpp ClaimOtherModsIds). The nine
+    // recycled creature IDs keep their game line (113 DRIZZT...) and get the IEX line too, as before: not another
+    // mod's (src/core/multiclass_logic.h IsRecycledVanillaName).
     ACTION_IF (id > 0) BEGIN
-      APPEND ~class.ids~ ~%id% %name%~ UNLESS ~^[ %TAB%]*[0-9xXa-fA-F]+[ %TAB%]+%name%[ %TAB%]*$~
+      OUTER_SPRINT vanilla ~~
+      ACTION_MATCH id WITH
+        113 BEGIN OUTER_SPRINT vanilla ~DRIZZT~ END
+        114 BEGIN OUTER_SPRINT vanilla ~ELMINSTER~ END
+        136 BEGIN OUTER_SPRINT vanilla ~SKELETON_BANEGUARD~ END
+        142 BEGIN OUTER_SPRINT vanilla ~VOLO~ END
+        150 BEGIN OUTER_SPRINT vanilla ~OLIVE_SLIME~ END
+        176 BEGIN OUTER_SPRINT vanilla ~DUERGAR~ END
+        211 BEGIN OUTER_SPRINT vanilla ~CANDLEKEEP_WATCHER~ END
+        212 BEGIN OUTER_SPRINT vanilla ~AMNISH_SOLDIER~ END
+        213 BEGIN OUTER_SPRINT vanilla ~TOWN_GUARD~ END
+        DEFAULT
+      END
+      OUTER_SET foreign = 0
+      OUTER_SPRINT foreignName ~~
+      COPY_EXISTING - ~class.ids~ ~override~
+        REPLACE_EVALUATE ~^[ %TAB%]*\([0-9]+\)[ %TAB%]+\([A-Za-z0-9_!#-]+\)~ BEGIN
+          PATCH_IF (%MATCH1% = id) AND NOT (~%MATCH2%~ STRING_EQUAL_CASE ~%name%~) AND
+                   NOT (~%MATCH2%~ STRING_EQUAL_CASE ~%vanilla%~) BEGIN
+            SET foreign = 1
+            SPRINT foreignName ~%MATCH2%~
+          END
+        END ~%MATCH0%~
+      ACTION_IF foreign BEGIN
+        PRINT ~IEX: class ID %id% is %foreignName% in CLASS.IDS (another mod): %name% gets an ID when a game uses it.~
+      END ELSE BEGIN
+        APPEND ~class.ids~ ~%id% %name%~ UNLESS ~^[ %TAB%]*[0-9xXa-fA-F]+[ %TAB%]+%name%[ %TAB%]*$~
+      END
     END
     // CLASSID KITID LOWER DESC MIXED BIOGRAPHY FALLEN BRIEFDESC (include/ee/ruletables.h:478-484, column 7 brief)
     APPEND ~clastext.2da~ ~%name% -1 0 %lower% %desc% %mixed% %bio% 0 %brief%~ UNLESS ~^%name%[ %TAB%]~
@@ -289,3 +383,12 @@ COPY_EXISTING ~alignmnt.2da~ ~override~
     END
   END
   BUT_ONLY
+
+// Skills and Abilities (Favored Soul and its feats) appends its loader patterns to InfinityLoader.db and stops when the
+// file is missing; IEX answers its labels itself. Only for that: other mods read the file as "EEex's loader is here"
+// (Wares of the Planes, chriz-bg-modpack #630), so install this only when such a mod asks for the file.
+BEGIN ~Empty InfinityLoader.db for mods that append EEex patterns (Skills and Abilities)~
+DESIGNATED 6
+LABEL ~IEX-LoaderDb~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_INSTALL_LOADER_DB~ END
