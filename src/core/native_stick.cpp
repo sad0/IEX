@@ -9,7 +9,10 @@
 #include "multiclass.h"
 
 #include "callsite_hook.h"
+#include "casting.h"
 #include "crit_rules.h"
+#include "dice.h"
+#include "dice_rules.h"
 #include "engine_types.h"
 #include "hook_points.h"
 #include "iex_core.h"
@@ -39,7 +42,8 @@ constexpr Point kHide = hp::kHideInSight, kAttackIndex = hp::kAttackIndex, kAtta
                 kCritMod = hp::kCritThreshold, kCritBlocked = hp::kCritBlocked, kCritMultiplier = hp::kCritMultiplier,
                 kAttackResult = hp::kAttackResult, kButton = hp::kActionButtonL, kRButton = hp::kActionButtonR,
                 kSaveDCSpell = hp::kCasterSchoolSpell, kSaveDCItem = hp::kCasterSchoolItem, kSaveMod = hp::kTargetSchool,
-                kClassDone = hp::kClassDone, kProfMaxUI = hp::kProfMaxUI, kProfMax = hp::kProfMax;
+                kClassDone = hp::kClassDone, kProfMaxUI = hp::kProfMaxUI, kProfMax = hp::kProfMax,
+                kDoubleCritical = hp::kDoubleCritical;
 constexpr Point kStickPoints[] = {kHide, kAttackIndex, kAttackCancel, kHitRoll, kHitMod, kDamMod, kCritMod,
                                   kCritBlocked, kCritMultiplier, kAttackResult, kButton, kRButton, kSaveDCSpell,
                                   kSaveDCItem, kSaveMod, kClassDone, kProfMaxUI, kProfMax};
@@ -90,6 +94,7 @@ struct HitCtx {
     int roll = -1;     // d20 - 1 after the HitRoll callback
     bool mainPath = false;    // the normal to-hit path ran (GetCriticalValue reached)
     bool critBranch = false;  // the roll is a critical (before the helmet check)
+    bool doubleCrit = false;  // two or more natural 20s among the advantage dice (dice.h)
 };
 thread_local HitCtx* g_hit = nullptr;
 
@@ -141,16 +146,59 @@ void ApplyCritStats(const HitCtx& c, Word hit)
         Write<std::int32_t>(c.critRef, after);
 }
 
+// --- Extra dice (dice.h): attack advantage / disadvantage and bonus die ---
+
+bool g_diceAttackReady = false;  // Hit roll hook installed
+// IEX_ATTACK_BONUS_DIE goes into the to-hit total through the THAC0 bonus Hit reads for the swinging hand
+// (CDerivedStats m_THAC0BonusRight / Left, "+Right:" / "+Left:" in the to-hit text), for the length of Hit only.
+// Hit reads the active stats (m_derivedStats or m_tempStats), so both copies get it.
+std::uint32_t g_offDerived = 0, g_offTemp = 0, g_offBonusRight = 0, g_offBonusLeft = 0;
+
+struct BonusPatch {
+    Word slots[2] = {};
+    std::int32_t saved[2] = {};
+    int n = 0;
+    void Apply(Word sprite, bool leftHand, std::int32_t bonus)
+    {
+        const std::uint32_t field = leftHand ? g_offBonusLeft : g_offBonusRight;
+        for (std::uint32_t block : {g_offDerived, g_offTemp}) {
+            const Word a = sprite + block + field;
+            saved[n] = Read<std::int32_t>(a);
+            slots[n++] = a;
+            Write<std::int32_t>(a, saved[n - 1] + bonus);
+        }
+    }
+    void Restore()
+    {
+        for (int i = 0; i < n; ++i)
+            Write<std::int32_t>(slots[i], saved[i]);
+    }
+};
+
 // CGameSprite::Hit(this, target, item, ability, int& critical, left) -> hit (low byte).
 Word HookHit(Word self, Word target, Word item, Word ability, Word critRef, Word left)
 {
     HitCtx c{self, target, critRef};
     HitCtx* prev = g_hit;
     g_hit = &c;
+    BonusPatch bonus;
+    if (g_diceAttackReady && g_offDerived && g_offTemp && g_offBonusRight && g_offBonusLeft && DiceStatsDefined()) {
+        const std::int32_t die = dice::BonusDie(DiceStatValue(self, DiceStat::AttackBonusDie), DiceRandom);
+        if (die != 0)
+            bonus.Apply(self, (left & 0xFFFFFFFF) != 0, die);
+    }
     const Word r = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word)>(g_hitFn)(self, target, item, ability,
                                                                                             critRef, left);
+    bonus.Restore();
     g_hit = prev;
     ApplyCritStats(c, r);
+    if (c.doubleCrit && (r & 0xFF) != 0 && On(kDoubleCritical))
+        hp::FireVoid(kDoubleCritical, [&](lua_State* L) {
+            PushSprite(L, self);
+            PushSprite(L, target);
+            lua.pushinteger(L, critRef ? static_cast<lua_Integer>(Read<std::int32_t>(critRef)) : 0);
+            return 3;
+        });
     if (On(kCritBlocked) && c.critBranch && critRef && Read<std::int32_t>(critRef) == 0)
         Write<std::int32_t>(critRef, 2);
     if (On(kAttackResult) && c.mainPath)
@@ -230,6 +278,22 @@ Word HookHitRoll(Word range, Word bonus)
 {
     Word r = reinterpret_cast<Word (*)(Word, Word)>(g_randFn)(range, bonus);
     if (HitCtx* h = g_hit) {
+        if (DiceStatsDefined()) {
+            // Advantage: the attacker's own stats; disadvantage: its own, or the target's "defense" stat.
+            const std::int32_t dis = DiceStatValue(h->attacker, DiceStat::AttackDisadvantage);
+            const std::int32_t def = DiceStatValue(h->target, DiceStat::DefenseDisadvantage);
+            const dice::Plan plan = dice::Combine(DiceStatValue(h->attacker, DiceStat::AttackAdvantage),
+                                                  dis > def ? dis : def);
+            if (plan.dice > 1) {
+                const int top = g_attackDice - 1;  // faces 0..19
+                const dice::Kept k = dice::Keep(plan, static_cast<std::int16_t>(r), top, [&] {
+                    return static_cast<int>(static_cast<std::int16_t>(
+                        reinterpret_cast<Word (*)(Word, Word)>(g_randFn)(range, bonus)));
+                });
+                r = (r & ~static_cast<Word>(0xFFFF)) | static_cast<std::uint16_t>(k.value);
+                h->doubleCrit = plan.keepHighest && k.topCount >= 2;
+            }
+        }
         if (On(kHitRoll)) {
             std::int64_t v = 0;
             if (FirePair(kHitRoll, h->attacker, h->target, static_cast<std::int16_t>(r), v)) {
@@ -502,6 +566,8 @@ void OpenLuaStickHooks(lua_State* L)
     lua.pushboolean(L, g_critStatsReady ? 1 : 0);
     lua.setfield(L, -2, "critStats");
     lua.settop(L, -2);
+    OpenLuaDice(L, g_diceAttackReady);
+    OpenLuaCasting(L);
 }
 
 void InstallStickHooks()
@@ -556,6 +622,21 @@ void InstallStickHooks()
 
     if (const Word s = SiteOf("IEX_Site_HitRoll"))
         Mark(kHitRoll, hitCtx && Chain(s, g_randFn, reinterpret_cast<const void*>(&HookHitRoll)));
+    // Extra dice: the advantage dice ride on the Hit roll site, the bonus die on the Hit context.
+    g_diceAttackReady = g_installed[kHitRoll];
+    if (const TypeDesc* t = engineTypes.Get("CGameSprite")) {
+        std::uint32_t o = 0;
+        g_offDerived = t->Find("m_derivedStats", o) ? o : 0;
+        g_offTemp = t->Find("m_tempStats", o) ? o : 0;
+    }
+    if (const TypeDesc* t = engineTypes.Get("CDerivedStats")) {
+        std::uint32_t o = 0;
+        g_offBonusRight = t->Find("m_THAC0BonusRight", o) ? o : 0;
+        g_offBonusLeft = t->Find("m_THAC0BonusLeft", o) ? o : 0;
+    }
+    InstallCastingHooks();  // caster level by school, arcane / divine combo (casting.h)
+    hp::MarkInstalled(kDoubleCritical, g_diceAttackReady, g_diceAttackReady ? 1 : 0,
+                      g_diceAttackReady ? nullptr : "Hit roll site missing");
     if (const Word s = SiteOf("IEX_Site_StickCritValue")) {
         const bool ok = hitCtx && Chain(s, g_critValueFn, reinterpret_cast<const void*>(&HookCritValue));
         Mark(kCritMod, ok);

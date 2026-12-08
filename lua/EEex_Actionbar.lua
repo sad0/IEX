@@ -131,7 +131,8 @@ function EEex_Actionbar_GetOp214ButtonDataItr(itr)
 			if resref == nil then return nil end
 			if type(resref) ~= 'string' and resref.get then resref = resref:get() end
 			return {
-				m_abilityId = { m_itemType = 1, m_res = resref, m_itemNum = -1, m_abilityNum = 0, m_targetType = ability and ability.actionType or 0 },
+				m_abilityId = { m_itemType = 1, m_res = resref, m_itemNum = -1, m_abilityNum = 0, m_targetType = ability and ability.actionType or 0,
+					m_targetCount = ability and ability.actionCount or 0 },
 				m_icon = ability and ability.quickSlotIcon and ability.quickSlotIcon:get() or '',
 				m_name = header and header.genericName or -1,
 				m_count = 0,

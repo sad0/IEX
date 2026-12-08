@@ -44,6 +44,8 @@ set(IEX_CORE_SOURCES
     src/core/lua_scripting.cpp
     src/core/lua_sprite_hooks.cpp
     src/core/damage_listener.cpp
+    src/core/projectile_mutators.cpp
+    src/core/op214_lua.cpp
     src/core/modules.cpp
     src/core/vision.cpp
     src/core/object_ids.cpp
@@ -55,8 +57,10 @@ set(IEX_CORE_SOURCES
     src/core/marshal.cpp
     src/core/reg_hook.cpp
     src/core/native_stick.cpp
-    src/core/hook_points.cpp)
-
+    src/core/dice.cpp
+    src/core/casting.cpp
+    src/core/hook_points.cpp
+)
 
 if(WIN32)
     enable_language(ASM_MASM)
@@ -90,6 +94,12 @@ if(IEX_BUILD_TESTS)
     add_executable(crit_rules_test tools/crittest/crit_rules_test.cpp)
     target_include_directories(crit_rules_test PRIVATE src/core)
     add_test(NAME crit_rules COMMAND crit_rules_test)
+    add_executable(dice_rules_test tools/dicetest/dice_rules_test.cpp)
+    target_include_directories(dice_rules_test PRIVATE src/core)
+    add_test(NAME dice_rules COMMAND dice_rules_test)
+    add_executable(casting_rules_test tools/castingtest/casting_rules_test.cpp)
+    target_include_directories(casting_rules_test PRIVATE src/core)
+    add_test(NAME casting_rules COMMAND casting_rules_test)
     add_executable(multiclass_test tools/multiclass/unit_test.cpp)
     target_include_directories(multiclass_test PRIVATE src/core)
     add_test(NAME multiclass COMMAND multiclass_test ${CMAKE_CURRENT_SOURCE_DIR}/weidu/IEX/multiclass/iexmulti.2da)
@@ -103,9 +113,13 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_dual COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_dual.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME projectile_mutators COMMAND ${IEX_LUA_EXE} tools/projectile/test_projectile.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_rules COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_rules.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME multiclass_ui COMMAND ${IEX_LUA_EXE} tools/multiclass/test_ui.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME op214_lua COMMAND ${IEX_LUA_EXE} tools/op214/test_op214.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

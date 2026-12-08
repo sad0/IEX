@@ -90,7 +90,19 @@ function EEex_Utility_ApplyItr(itr, fn)
 		return fn(table.unpack(values, 1, values.n))
 	end
 end
-EEex_Utility_MutateItr = EEex_Utility_ApplyItr
+
+-- Runs fn(...) on each set of values (it edits them in place, e.g. a button data table) and passes the original
+-- values on; what fn returns is ignored. Mods call it with a function that returns nothing (Artisan's Kitpack
+-- M_C0_MOD sets buttonData.m_abilityId.m_itemType), so it cannot be ApplyItr.
+function EEex_Utility_MutateItr(itr, fn)
+	return function()
+		local values = table.pack(itr())
+		if values[1] == nil then return nil end
+		fn(table.unpack(values, 1, values.n))
+		return table.unpack(values, 1, values.n)
+	end
+end
+EEex_Utility_MutateIterator = EEex_Utility_MutateItr
 
 -- Keeps the values from position n on, like select(n, ...).
 function EEex_Utility_SelectItr(n, itr)

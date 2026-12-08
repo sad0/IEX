@@ -1,0 +1,13 @@
+menu
+{
+	name "PJT_TICK"
+	ignoreesc
+
+	-- Its enabled check runs every frame and drives the projectile mutator probe (M_PJT.lua).
+	label
+	{
+		name "PJTLABEL"
+		area 0 0 0 0
+		enabled "PJT_Tick()"
+	}
+}

@@ -36,6 +36,10 @@ enum Point : int {
     kHitRoll, kToHitTotal, kCritThreshold, kCritBlocked, kAttackResult, kDamageRoll, kCritMultiplier,
     kAttackIndex, kAttackCancel, kHideInSight, kCasterSchoolSpell, kCasterSchoolItem, kTargetSchool,
     kActionButtonL, kActionButtonR, kClassDone, kProfMaxUI, kProfMax,
+    // extra dice (native_stick.cpp, dice.cpp)
+    kSaveRoll, kDoubleCritical,
+    // caster level by school, arcane / divine combo (casting.cpp)
+    kCasterLevel, kSpellCombo,
     // SadoEE behaviours (native_hooks.cpp, native_hooks_sado.cpp)
     kKeepAmmo, kGroundMoveClick, kDeathDrop, kRespecGear, kCampMarker, kCampSameArea, kGroundContainer,
     kSmallFootprint, kContainerMarker, kLastingModes, kFindTrapsButton, kStealthReveals,

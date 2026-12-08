@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.0~
+VERSION ~v0.6.1~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -25,8 +25,42 @@ END
 // IDS_OF_SYMBOL (~stats~ ~IEX_CRITICAL_HIT_IMMUNITY~); param2 0 add / 1 set / 2 percent; param1 the value):
 //   IEX_CRITICAL_HIT_IMMUNITY  on the target: not 0 = its criticals are stopped, as by a helmet
 //   IEX_CRITICAL_HIT_BYPASS    on the attacker: not 0 = its critical rolls ignore helmets and the immunity
+// Extra dice (src/core/dice.cpp, docs/DICE_ROLLS.md), 0..4 extra d20s, advantage and disadvantage cancel out:
+//   IEX_ATTACK_ADVANTAGE / IEX_ATTACK_DISADVANTAGE  on the attacker
+//   IEX_DEFENSE_DISADVANTAGE                        on the target: its attackers roll with disadvantage
+//   IEX_SAVE_ADVANTAGE / IEX_SAVE_DISADVANTAGE      the round's saving throws
+//   IEX_ATTACK_BONUS_DIE / IEX_SAVE_BONUS_DIE       +1dN to the to-hit total / save roll (N = value, -N = -1dN)
+// Caster level by school and arcane / divine combo (src/core/casting.cpp, docs/CASTER_LEVEL_SCHOOLS.md), on the caster:
+//   IEX_CASTER_LEVEL_<school>   + caster level for spells of that school (ABJURATION .. WILD_MAGIC)
+//   IEX_COMBO_ROUNDS            combo window: a wizard spell then a priest spell (or the reverse) within that many rounds
+//   IEX_COMBO_CASTER_LEVEL / IEX_COMBO_SAVE_PENALTY / IEX_COMBO_CASTING_SPEED   what the second spell gets
 // Each name gets the first free STATS.IDS id from 203 (the extended stat range) unless it is already there.
-ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS~ BEGIN
+ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS~ ~IEX_ATTACK_ADVANTAGE~
+    ~IEX_ATTACK_DISADVANTAGE~ ~IEX_DEFENSE_DISADVANTAGE~ ~IEX_SAVE_ADVANTAGE~ ~IEX_SAVE_DISADVANTAGE~
+    ~IEX_ATTACK_BONUS_DIE~ ~IEX_SAVE_BONUS_DIE~ ~IEX_CASTER_LEVEL_ABJURATION~ ~IEX_CASTER_LEVEL_CONJURATION~
+    ~IEX_CASTER_LEVEL_DIVINATION~ ~IEX_CASTER_LEVEL_ENCHANTMENT~ ~IEX_CASTER_LEVEL_ILLUSION~
+    ~IEX_CASTER_LEVEL_EVOCATION~ ~IEX_CASTER_LEVEL_NECROMANCY~ ~IEX_CASTER_LEVEL_TRANSMUTATION~
+    ~IEX_CASTER_LEVEL_GENERALIST~ ~IEX_CASTER_LEVEL_WILD_MAGIC~ ~IEX_COMBO_ROUNDS~ ~IEX_COMBO_CASTER_LEVEL~
+    ~IEX_COMBO_SAVE_PENALTY~ ~IEX_COMBO_CASTING_SPEED~ BEGIN
+  // X-STATS.2DA MIN MAX DEFAULT
+  OUTER_TEXT_SPRINT iex_stat_range ~0 4 0~
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_CRITICAL_HIT_IMMUNITY~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_CRITICAL_HIT_BYPASS~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 1 0~
+  END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_ATTACK_BONUS_DIE~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_SAVE_BONUS_DIE~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~-100 100 0~
+  END
+  ACTION_IF (INDEX (EXACT_MATCH ~IEX_CASTER_LEVEL_~ ~%iex_stat%~) = 0 OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_COMBO_CASTER_LEVEL~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_COMBO_SAVE_PENALTY~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~-100 100 0~
+  END
+  ACTION_IF (~%iex_stat%~ STRING_EQUAL_CASE ~IEX_COMBO_ROUNDS~ OR
+             ~%iex_stat%~ STRING_EQUAL_CASE ~IEX_COMBO_CASTING_SPEED~) BEGIN
+    OUTER_TEXT_SPRINT iex_stat_range ~0 100 0~
+  END
   OUTER_SET iex_stat_present = 0
   OUTER_SET iex_stat_next = 203
   COPY_EXISTING ~stats.ids~ ~override~
@@ -43,7 +77,7 @@ ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS
   ACTION_IF NOT iex_stat_present BEGIN
     APPEND ~stats.ids~ ~%iex_stat_next% %iex_stat%~
   END
-  APPEND ~x-stats.2da~ ~%iex_stat% 0 1 0~ UNLESS ~^%iex_stat%[ %TAB%]~
+  APPEND ~x-stats.2da~ ~%iex_stat% %iex_stat_range%~ UNLESS ~^%iex_stat%[ %TAB%]~
 END
 
 // IEX class spell lists (native switch spellLists, lua/IEX_SpellLists.lua): spells past the SPWI/SPPR slots.

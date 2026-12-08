@@ -5,6 +5,8 @@
 #include "callsite_hook.h"
 #include "engine_types.h"
 #include "damage_listener.h"
+#include "projectile_mutators.h"
+#include "op214_lua.h"
 #include "effects.h"
 #include "event_hooks.h"
 #include "framerate.h"
@@ -158,6 +160,8 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaScripting(L);
     OpenLuaSpriteHooks(L);
     OpenLuaDamageListener(L);
+    OpenLuaProjectileMutators(L);
+    OpenLuaOp214(L);
     OpenLuaModules(L);
     OpenLuaStickHooks(L);
     OpenLuaVision(L);
@@ -321,7 +325,9 @@ void Startup(const HostInfo& host)
     InstallEventHooks();
     InstallObjectIds();  // after InstallEventHooks: drives its CGameObjectArray::Add hook
     InstallDamageListener();  // before InstallEffectHooks: decoded opcode 12 effects find its vtable slot
+    InstallOp214Lua();        // same for opcode 214 (Lua mode)
     InstallEffectHooks();
+    InstallProjectileMutators();
     InstallFrameRateHooks();
     InstallActionbarHooks();
     InstallOpcodeHooks();

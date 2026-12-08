@@ -7,12 +7,14 @@
 //     and resets its extended stats to their defaults (opcode 401 effects then apply on top);
 //   - inert effects' ApplyEffect slot: opcode 401 (extended stat), 402 (call the Lua global named by the resref);
 //   - CGameSprite vtable AddEffect: opcode 403 screening (each 403 effect on the sprite gets
-//     FN(op403, incoming, sprite); true blocks the incoming effect);
+//     FN(op403, incoming, sprite); true blocks the incoming effect), then the round's save rolls (dice.cpp);
 //   - EvaluateStatusTrigger vtable slots (sprite + other script objects): EEex_LuaTrigger, EEex_IsImmuneToOpcode;
 //   - CGameAIBase::ExecuteAction (sprite default call + other objects' vtable slots): EEex_LuaAction.
 #include "opcodes.h"
 
 #include "callsite_hook.h"
+#include "casting.h"
+#include "dice.h"
 #include "effects.h"
 #include "engine_types.h"
 #include "events.h"
@@ -618,6 +620,10 @@ void HookSpriteAddEffect(Word sprite, Word effect, Word list, Word noSave, Word 
             }
         }
     }
+    if (effect) {
+        DiceBeforeAddEffect(sprite);  // the round's saving throws: advantage / disadvantage / bonus die (dice.h)
+        CastingBeforeAddEffect(sprite, effect);  // arcane / divine combo: save penalty (casting.h)
+    }
     reinterpret_cast<void (*)(Word, Word, Word, Word, Word)>(g_spriteAddEffect)(sprite, effect, list, noSave, immediate);
 }
 
@@ -930,6 +936,7 @@ void InstallOpcodeHooks()
     // 403.
     g_spriteAddEffect = HookSlot("IEX_VtSlot_SpriteAddEffect", reinterpret_cast<const void*>(&HookSpriteAddEffect));
     Log("Opcode 403 (sprite AddEffect): %s", g_spriteAddEffect ? "on" : "off");
+    DiceSetSavesInstalled(g_spriteAddEffect != 0);
 
     // Triggers.
     int baseTriggers = 0;

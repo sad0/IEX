@@ -8,6 +8,7 @@
 #include "callsite_hook.h"
 #include "caster_level.h"
 #include "damage_listener.h"
+#include "op214_lua.h"
 #include "engine_types.h"
 #include "iex_core.h"
 #include "log.h"
@@ -100,6 +101,7 @@ Word HookDecodeEffect(Word item, Word source, Word sourceId, Word target, Word a
         const Word effect =
             Engine<Word (*)(Word, Word, Word, Word, Word)>(kDecodeEffect)(item, source, sourceId, target, arg5);
         NoteNewEffect(effect);
+        NoteOp214Effect(effect);
         NoteCasterLevelEffect(effect);
         return effect;
     }

@@ -1,0 +1,13 @@
+menu
+{
+	name "DCE_TICK"
+	ignoreesc
+
+	-- Its enabled check runs every frame and drives the dice / caster level probe (M_DCE.lua).
+	label
+	{
+		name "DCELABEL"
+		area 0 0 0 0
+		enabled "DCE_Tick()"
+	}
+}

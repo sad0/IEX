@@ -13,12 +13,18 @@
 --     critThreshold(attacker, target, value)        damageRoll(attacker, target, damage)
 --     critMultiplier(attacker, target, multiplier)  casterSchoolSpell / casterSchoolItem(caster, effect, school)
 --     targetSchool(target, effect, school)
+--     saveRoll(sprite, save 0 death / 1 wands / 2 polymorph / 3 breath / 4 spell, roll): the round's save roll, after
+--       IEX's save advantage / bonus die (docs/DICE_ROLLS.md)
+--     casterLevel(sprite, spellResRef, casterType 1 wizard / 2 priest, school 1..10, level): after IEX's school /
+--       combo bonuses (docs/CASTER_LEVEL_SCHOOLS.md)
 --   anyTrue points: every listener runs; one true = yes.
 --     attackCancel(attacker, target) -> cancel      hideInSight(spriteId) -> allow hiding while seen
 --     keepAmmo(sprite, item) -> keep the count      deathDrop(sprite) -> keep the inventory on the corpse
 --     groundContainer(container, sprite) -> list its items in the ground bar
 --     findTrapsButton(sprite) -> handled (the engine's own handling is skipped)
 --   plain listeners: attackResult(attacker, target, hit 0/1), attackIndex(attacker, target, index),
+--     doubleCritical(attacker, target, critical flag): a hit with two natural 20s among the advantage dice,
+--     spellCombo(sprite, spellResRef, casterType): a cast got the arcane / divine combo,
 --     actionButtonL(index) / actionButtonR(index), classDone(sprite), groundMoveClick(area, x, y), campSameArea()
 --   switches (IEX_NativeHook_Enable / Install): critBlocked, respecGear(flagAddress), campMarker(flagAddress),
 --     smallFootprint(mode 0/1), containerMarker(colorAddress, marker), lastingModes, stealthReveals,

@@ -47,6 +47,18 @@ const Info kPoints[kCount] = {
      "UpdateProficienciesPanel: maximum shown, its table's max field (proficiency, max) -> max"},
     {"profMax", "chargen", Kind::Listener, Result::Value,
      "OnProficiencyPlusMinusButtonClick: maximum a + may reach, GetClassProficiency (proficiency, max) -> max"},
+    {"saveRoll", "save", Kind::Listener, Result::Value,
+     "the round's saving throw rolls, first effect received that round (before CheckAdd): after IEX's advantage / "
+     "bonus die (sprite, save 0 death..4 spell, roll 1..127) -> roll"},
+    {"doubleCritical", "attack", Kind::Listener, Result::None,
+     "CGameSprite::Hit returned a hit with two or more natural 20s among the advantage dice (attacker, target, "
+     "critical flag)"},
+    {"casterLevel", "cast", Kind::Listener, Result::Value,
+     "CGameSprite::GetCasterLevel calls: a spell's caster level after IEX's school / combo bonuses (sprite, spell "
+     "resref, caster type 1 wizard / 2 priest, school 1..10, level) -> level"},
+    {"spellCombo", "cast", Kind::Listener, Result::None,
+     "CGameSprite::Spell / SpellPoint, first tick of a cast: the spell gets the arcane / divine combo (sprite, spell "
+     "resref, caster type)"},
     {"keepAmmo", "swing", Kind::Listener, Result::AnyTrue,
      "CGameSprite::Swing: one charge / piece of ammo used (sprite, item) -> true keeps the count"},
     {"groundMoveClick", "world", Kind::Listener, Result::None,

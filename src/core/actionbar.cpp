@@ -31,10 +31,11 @@ T Engine(const char* mangled)
 
 bool g_stateSet = false;  // a SetState is running: its UpdateButtons call fires the state listeners
 int g_depth = 0;          // nesting of UpdateButtons (listeners may trigger updates themselves)
+bool g_held = false;      // HoldActionbarStateEvents: SetState runs without firing the state listeners
 
 Word HookUpdateButtons(Word self)
 {
-    const bool fireState = g_stateSet && g_depth == 0;
+    const bool fireState = g_stateSet && g_depth == 0 && !g_held;
     g_stateSet = false;
     ++g_depth;
     if (fireState)
@@ -99,6 +100,17 @@ int LuaUpdate(lua_State* L)
 }
 
 } // namespace
+
+void HoldActionbarStateEvents(bool held) { g_held = held; }
+
+void ActionbarFireState(std::uintptr_t array)
+{
+    if (!array || !engineTypes.Symbol(kUpdateButtons))
+        return;
+    g_stateSet = true;
+    HookUpdateButtons(array);
+    g_stateSet = false;
+}
 
 void InstallActionbarHooks()
 {
