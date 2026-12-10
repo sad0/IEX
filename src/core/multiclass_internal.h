@@ -82,6 +82,8 @@ void FreeDualSetLua(lua_State* L);
 
 // LOCALS integer of a creature, 0 when it has none (multiclass_kits.cpp).
 int SpriteLocalInt(Word sprite, const char* name);
+// LOCALS string of a creature into `out` ("" when it has none; at most 31 characters, multiclass_kits.cpp).
+void SpriteLocalString(Word sprite, const char* name, char* out, std::size_t size);
 
 // IEX dual-class (free_dual.cpp, docs/FREE_DUAL_EXT.md): old classes (LOCALS IEXDUAL, IEXDUAL2) and new classes of
 // the creature's IEX class, read from the creature's own derived stats.
@@ -139,6 +141,56 @@ struct SiteKind {
 };
 void SiteKinds(std::vector<SiteKind>& out);
 
+// --- career rules (career.cpp, docs/MODDERS.md "Career rules") ---
+// A mod gives one career of one creature (the part whose engine class is `slot`) its own XPLEVEL / THAC0 rows, weapon
+// attack rate and HLA table name (LOCALS IEXCAR + IEXCAR<X|T|A|S><slot>, written by lua/IEX_Career.lua). The engine
+// reads those rows through GetClassString(part, KIT_TRUECLASS) at a few call sites (consts IEX.mc.call.career*.<i>);
+// these answer with the career's row while a CareerScope names the creature.
+enum CareerUse : unsigned {
+    kCareerLevels = 1,  // XPLEVEL rows: GetNextLevelSubClass, GetNextLevelXP
+    kCareerTHAC0 = 2,   // THAC0 rows: FindTHAC0
+    kCareerAPR = 4,     // CLSWPBON GETS_PROF_APR rows: GetClassAPRBonus
+    kCareerHLA = 8,     // LUABBR row: GetLevelUpAbilityTableString
+};
+class CareerScope {
+public:
+    // `type` (a CAIObjectType whose m_Instance names the creature) or `sprite`; the creature is looked up on first use.
+    CareerScope(const void* type, const void* sprite, unsigned uses);
+    ~CareerScope();
+    CareerScope(const CareerScope&) = delete;
+    CareerScope& operator=(const CareerScope&) = delete;
+
+    const void* type = nullptr;
+    Word sprite = 0;
+    unsigned uses = 0;
+    bool resolved = false;
+    std::uint32_t mask = 0;
+    CareerScope* outer = nullptr;
+};
+void CareerSiteKinds(std::vector<SiteKind>& out);
+// The class row name `cls` / `kit` has for `use` in the innermost CareerScope: the engine's name, or the career's row.
+void CareerClassName(const void* rules, std::uint8_t cls, std::uint32_t kit, unsigned use, char* out, std::size_t size);
+// LUNUMAB.2DA row of part `sub` of a class of `classes` parts when the innermost CareerScope's creature gives that
+// part a career name and the table has the row (the name; MULTI<classes><name> for a multiclass); false otherwise.
+bool CareerLevelUpRow(const void* rules, std::uint8_t sub, int classes, char* out, std::size_t size);
+// IEX_Sprite_GetExperience (multiclass_sprite.cpp).
+int LuaSpriteExperience(lua_State* L);
+// Career sites installed (IEX_Career_API).
+bool CareerAvailable();
+// IEX_Career_Relevel (multiclass_sprite.cpp) and the hooked CRuleTables::GetNextLevel / GetTHAC0 it calls.
+int LuaCareerRelevel(lua_State* L);
+void RulesNextLevel(const void* rules, const void* type, void* cds);
+int RulesTHAC0(const void* rules, const void* type, void* cds);
+
+// multiclass.cpp: CString::operator=(const char*), GetSubClasses with IEX rows, and the GetClassString hook.
+void AssignEngineString(void* cstring, const char* text);
+int SubClassesOf(const void* rules, std::uint8_t cls, std::uint8_t* out);
+#if defined(_WIN32)
+void* ClassStringAtSite(const void* rules, void* result, std::uint8_t cls, std::uint32_t kit);
+#else
+void* ClassStringAtSite(void* result, const void* rules, std::uint8_t cls, std::uint32_t kit);
+#endif
+
 // --- options (Baldur.lua [IEX], IEX options screen; IEX_Multiclass_SetOption at run time) ---
 
 enum class WeaponRule : int {
@@ -184,6 +236,12 @@ Options& Opt();
 // Cell (x column, y row) of a C2DArray member of CRuleTables (t1::At: m_default when out of range).
 const char* RuleCellAt(const void* rules, std::uint32_t member, int x, int y);
 
+// C2DArray::GetAt(column, row) by names on a CRuleTables member ("" when the tables are unknown, multiclass_rules.cpp).
+const char* RulesCell(const void* rules, std::uint32_t member, const char* column, const char* row);
+
+// The table has a row of that name (case ignored).
+bool RulesHasRow(const void* rules, std::uint32_t member, const char* row);
+
 // The game's CRuleTables (CInfGame derives from it), nullptr before a game object exists.
 const void* GameRules();
 
@@ -200,6 +258,12 @@ int EditedSpriteId();
 std::uint8_t ClassOfSprite(Word sprite);
 
 // --- kits (multiclass_kits.cpp) ---
+
+// The parts whose kits IEX keeps one per part (CRE kit + LOCALS IEXMCKIT2 / IEXMCKIT3): an IEX class's row, or one of
+// the engine's 10 multiclasses (FIGHTER_MAGE...) as a row of its parts; nullptr for any other class. The engine's
+// multiclasses read only the CRE kit; a creature without IEXMCKIT2 / IEXMCKIT3 (the game's NPCs) gets the engine's
+// answers back, since PartKit then names the CRE kit for its own class only, as the engine does.
+const Row* KitPartsOf(std::uint8_t cls);
 
 // The kit (KIT_TRUECLASS | KITLIST row, or the engine's old mage bits) of the part `sub` of an IEX creature:
 // its CRE kit or LOCALS IEXMCKIT2 / IEXMCKIT3, whichever KITLIST CLASS is `sub`; KIT_TRUECLASS (0x4000) for none.

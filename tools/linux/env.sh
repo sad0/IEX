@@ -24,6 +24,15 @@ export DISPLAY="${DISPLAY:-:0}"
 unset WAYLAND_DISPLAY
 # Silence: SDL_AUDIODRIVER=dummy does not mute the EE (it plays through OpenAL). OpenAL Soft's null backend does.
 export SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
+# Second guard (Wine's own audio, any backend that still opens PulseAudio): every stream goes to a null sink.
+# The sink is created once per login; PULSE_SINK routes this shell's games there. Wine runners also disable
+# winepulse / winealsa (WINEDLLOVERRIDES).
+if command -v pactl >/dev/null 2>&1; then
+    pactl list short sinks 2>/dev/null | grep -q $'\tiex_mute\t' ||
+        pactl load-module module-null-sink sink_name=iex_mute sink_properties=device.description=IEX-test-mute >/dev/null 2>&1
+    export PULSE_SINK=iex_mute
+fi
+case "${WINEDLLOVERRIDES:-}" in *winepulse*) ;; *) export WINEDLLOVERRIDES="winepulse.drv,winealsa.drv,wineoss.drv=d${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" ;; esac
 mkdir -p "$IEX_GAMES" "$IEX_BUILD_ROOT"
 
 # iex_window <window id>: puts a test window on the test screen (replaces the WSL-era "move off screen").

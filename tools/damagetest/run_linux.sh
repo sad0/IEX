@@ -71,6 +71,7 @@ rm -f IEX/damagetest_status.txt IEX/damagetest_out.txt IEX.log
 
 status() { tail -1 IEX/damagetest_status.txt 2>/dev/null; }
 export IEX_SKIP_INTRO=1
+export IEX_CUMULATIVE_CASTER_LEVEL=1 # off by default; the probe checks the stacking
 iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
 ./iex-launch.sh > game.out 2>&1 &
 PID=$!

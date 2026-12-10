@@ -123,6 +123,19 @@ local TRIGGERS = {
 	{ 'XP(Myself,20000)', true },
 	{ 'Class(Myself,2)', false },         -- FIGHTER (a vanilla multiclass is not FIGHTER either)
 	{ 'Class(Myself,3)', false },         -- CLERIC
+	-- class groups (CLASS.IDS 201-204): a FIGHTER_SORCERER is a mage and a fighter, as a FIGHTER_MAGE
+	{ 'Class(Myself,MAGE_ALL)', true },
+	{ 'Class(Myself,FIGHTER_ALL)', true },
+	{ 'Class(Myself,CLERIC_ALL)', false },
+	{ 'Class(Myself,THIEF_ALL)', false },
+	{ 'LevelInClass(Myself,6,FIGHTER)', true },
+}
+-- Player1 (23 FIGHTER_SORCERER) only: its own spell class, then the vanilla Player2's (7 FIGHTER_MAGE)
+local OWN = {
+	{ 'LevelInClass(Myself,3,SORCERER)', true, 0 },
+	{ 'LevelInClass(Myself,3,MAGE)', true, 1 },
+	{ 'Class(Myself,SORCERER)', false, 0 },
+	{ 'Class(Myself,MAGE)', false, 1 },
 }
 
 local function stats(sp)
@@ -144,12 +157,18 @@ local function evaluate()
 	local own1 = try(EEex_Trigger_EvalConditionalStringAsAIBase, 'Class(Myself,23)', p1)
 	local own2 = try(EEex_Trigger_EvalConditionalStringAsAIBase, 'Class(Myself,23)', p2)
 	check('Class(Myself,23) on P1 only', own1 == true and own2 == false, tostring(own1) .. ' / ' .. tostring(own2))
+	for _, t in ipairs(OWN) do
+		local sp = t[3] == 0 and p1 or p2
+		local v = try(EEex_Trigger_EvalConditionalStringAsAIBase, t[1], sp)
+		out(('%-30s P%d=%s expected=%s'):format(t[1], t[3] + 1, tostring(v), tostring(t[2])))
+		check(t[1] .. ' on P' .. (t[3] + 1), v == t[2], tostring(v))
+	end
 end
 
 -- Phase 2 checks: creation screen files, options, installer rows, level loss experience ------------------------
 
 local function ui()
-	local menu = type(rgChargenSteps) == 'function' and 'IEXRCU' or 'IEXRC'
+	local menu = type(rgChargenSteps) == 'function' and 'IEXRCU' or (type(LeUI_uiStrings) == 'table' and 'IEXRCL' or 'IEXRC')
 	check(menu .. ' menu loaded', EEex_Menu_Find and EEex_Menu_Find(menu) ~= nil)
 	check('IEXRC_Apply defined', type(IEXRC_Apply) == 'function')
 	check('IEX_Multiclass_SetOption defined', type(IEX_Multiclass_SetOption) == 'function')

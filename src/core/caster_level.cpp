@@ -151,10 +151,10 @@ bool Wanted(const char*& reason)
         reason = " (IEX_CUMULATIVE_CASTER_LEVEL)";
         return std::strcmp(env, "0") != 0;
     }
-    reason = " (Baldur.lua IEX / Cumulative Caster Level = 0)";
+    reason = " (Baldur.lua IEX / Cumulative Caster Level, default 0)";
     using GetIntFn = int (*)(const char*, const char*, int);
     const auto getInt = reinterpret_cast<GetIntFn>(Sym(kGetProfileInt));
-    return getInt ? getInt("IEX", "Cumulative Caster Level", 1) != 0 : true;
+    return getInt ? getInt("IEX", "Cumulative Caster Level", 0) != 0 : false;
 }
 
 // Reads the setting; the patch itself waits for the first opcode 191 effect (NoteCasterLevelEffect).

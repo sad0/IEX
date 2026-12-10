@@ -340,8 +340,48 @@ static void TestRules()
         CHECK(LevelUpAbilities(&never, 1) == 0);
         const std::uint32_t lv[3] = {18, 14, 1};
         CHECK(LevelUpFlags(MakeRow({kMage, kCleric}), lv) == 0x31);
-        CHECK(LevelUpFlags(MakeRow({kSorcerer, kShaman}), lv) == 0x01);
+        CHECK(LevelUpFlags(MakeRow({kSorcerer, kShaman}), lv) == 0x31);
         CHECK(LevelUpFlags(MakeRow({kFighter, kDruid}), lv) == 0x11);
+        const std::uint32_t low[3] = {17, 13, 30};
+        CHECK(LevelUpFlags(MakeRow({kSorcerer, kShaman, kBard}), low) == 0x01);
+    }
+    // Missing LUNUMAB MULTI rows: BG2EE XPLEVEL.2DA rows; the engine's ten rows are reproduced.
+    {
+        const std::int64_t fighter[] = {0, 2000, 4000, 8000, 16000, 32000, 64000, 125000, 250000, 500000, 750000,
+                                        1000000, 1250000, 1500000, 1750000, 2000000, 2250000, 2500000, 2750000,
+                                        3000000, 3250000, 3500000, 3750000, 4000000, 4250000, 4500000, 4750000,
+                                        5000000, 5250000, 5500000, 5750000, 6000000, 6250000, 6500000, 6750000,
+                                        7000000, 7250000, 7500000, 7750000, 8000000};
+        const std::int64_t thief[] = {0, 1250, 2500, 5000, 10000, 20000, 40000, 70000, 110000, 160000, 220000,
+                                      440000, 660000, 880000, 1100000, 1320000, 1540000, 1760000, 1980000, 2200000,
+                                      2420000, 2640000, 2860000, 3080000, 3300000, 3520000, 3740000, 3960000,
+                                      4180000, 4400000, 4620000, 4840000, 5060000, 5280000, 5500000, 5720000,
+                                      5940000, 6160000, 6380000, 8000000};
+        CHECK(DerivedFirstLevel(fighter, 40, 20, 2) == 14);  // MULTI2FIGHTER
+        CHECK(DerivedFirstLevel(fighter, 40, 20, 3) == 12);  // MULTI3FIGHTER
+        CHECK(DerivedFirstLevel(thief, 40, 24, 2) == 17);    // MULTI2THIEF
+        CHECK(DerivedFirstLevel(thief, 40, 24, 3) == 15);    // MULTI3THIEF (1,026,667 XP)
+        CHECK(DerivedFirstLevel(thief, 40, 24, 1) == 24);
+        CHECK(DerivedFirstLevel(thief, 40, 0, 2) == 0);
+        CHECK(DerivedFirstLevel(thief, 40, 41, 2) == 0);
+        CHECK(DerivedFirstLevel(thief, 0, 24, 2) == 0);
+    }
+    // Merged level-up ability lists: spell rows gated like LUFM0 / LUFC0.
+    {
+        CHECK(MultiAbilityMinLevel(kMage, "GA_SPWI920", 1) == 32);
+        CHECK(MultiAbilityMinLevel(kSorcerer, "ga_spwi925", 1) == 32);
+        CHECK(MultiAbilityMinLevel(kMage, "AP_SPCL928", 1) == 1);
+        CHECK(MultiAbilityMinLevel(kCleric, "GA_SPPR721", 1) == 16);
+        CHECK(MultiAbilityMinLevel(kShaman, "GA_SPPR751", 1) == 16);
+        CHECK(MultiAbilityMinLevel(kShaman, "GA_SPCL940", 1) == 1);
+        CHECK(MultiAbilityMinLevel(kDruid, "GA_SPPR731", 40) == 40);
+        CHECK(MultiAbilityMinLevel(kFighter, "GA_SPWI920", 1) == 1);
+        CHECK(MultiAbilityMinLevel(kBard, "GA_SPWI920", 1) == 1);
+        CHECK(MultiAbilityMinLevel(kMage, "GA_SP", 1) == 1);
+        CHECK(MultiAbilityMinLevel(kMage, nullptr, 3) == 3);
+        CHECK(SameAbility("GA_SPCL900", "ga_spcl900"));
+        CHECK(!SameAbility("GA_SPCL900", "GA_SPCL9001"));
+        CHECK(!SameAbility("GA_SPCL900", nullptr));
     }
     // Hit points: new character at level 1 (averaged, divisor 1), new character above 1, level-up.
     {
@@ -445,6 +485,33 @@ static void TestTables()
     CHECK(!MadeOfParts(kVanillaMultiParts[3], MakeRow({kFighter, kThief, kDruid})));  // FIGHTER_MAGE_THIEF
 }
 
+static void TestXPCap()
+{
+    const char* const p3[] = {"8000000", "8000000", "8000000"};
+    const char* const none[] = {nullptr, nullptr, nullptr};
+    const char* const low[] = {"8000000", "3000000"};
+    const char* const bad[] = {"8000000", "x"};
+    // BG2EE / EET (default 2950000, every class row 8000000, EXPERIENCE_CAP 8000000): an IEX class read the
+    // default (2950000 = 983333 per class for three parts); now its parts' rows, as the engine's FIGHTER_MAGE_THIEF.
+    CHECK(XPCapOf(nullptr, p3, 3, "2950000", 8000000u) == 8000000u);
+    CHECK(XPCapOf(nullptr, p3, 2, "2950000", 8000000u) == 8000000u);
+    CHECK(XPCapOf(nullptr, p3, 3, "2950000", 8000000u) / 3 == 2666666u);
+    // BGEE + SoD (default 89000, rows 500000) with the BG1 campaign cap (161000) and the SoD one (500000).
+    const char* const sod[] = {"500000", "500000"};
+    CHECK(XPCapOf(nullptr, sod, 2, "89000", 161000u) == 161000u);
+    CHECK(XPCapOf(nullptr, sod, 2, "89000", 500000u) == 500000u);
+    // Parts without a row read the default, as the engine's single classes do.
+    CHECK(XPCapOf(nullptr, none, 3, "2950000", 8000000u) == 2950000u);
+    // A mod's row for the IEX class wins; a mod lowering one class lowers the class (lowest part).
+    CHECK(XPCapOf("4000000", p3, 3, "2950000", 8000000u) == 4000000u);
+    CHECK(XPCapOf(nullptr, low, 2, "2950000", 8000000u) == 3000000u);
+    // Never above the engine's cap; "-1" (no cap of its own) and cells that are not numbers give the engine's cap.
+    CHECK(XPCapOf("9000000", p3, 3, "2950000", 8000000u) == 8000000u);
+    CHECK(XPCapOf("-1", p3, 3, "2950000", 8000000u) == 8000000u);
+    CHECK(XPCapOf(nullptr, bad, 2, "2950000", 8000000u) == 8000000u);
+    CHECK(XPCapOf("*", p3, 3, "2950000", 8000000u) == 8000000u);
+}
+
 static void TestRemoveAbilities()
 {
     std::uint8_t live = 0, next = 0;
@@ -510,6 +577,7 @@ int main(int argc, char** argv)
     TestRules();
     TestWeapons();
     TestTables();
+    TestXPCap();
     TestRemoveAbilities();
     TestClaims();
     CHECK(ProfSlotsFormula(1, 3, 0, 1) == 1);

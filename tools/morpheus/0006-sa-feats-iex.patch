@@ -1,0 +1,38 @@
+diff --git a/skills-and-abilities/components/feats/runtime/SAF_EpicBridge.lua b/skills-and-abilities/components/feats/runtime/SAF_EpicBridge.lua
+index fd187c9..b467dca 100644
+--- a/skills-and-abilities/components/feats/runtime/SAF_EpicBridge.lua
++++ b/skills-and-abilities/components/feats/runtime/SAF_EpicBridge.lua
+@@ -8,6 +8,12 @@ end
+ function B.complete(screen,sprite)
+  assert(B.available(),'Native Epic creation support is unavailable; reinstall the 3.5 Edition Feat System')
+  assert(screen and sprite,'Native Epic completion requires a screen and actor')
++ -- IEX (EEex-compatible engine extender) runs this engine step natively: no JIT stub there.
++ if IEX_CreateChar_CompleteHLA then
++  assert(IEX_CreateChar_CompleteHLA(screen,sprite),'Native Epic completion is unavailable on this IEX build')
++  assert(not screen.m_lstLevelUpAbilitiesList,'Native Epic completion did not release its list')
++  return
++ end
+  if not SAF_NativeCompleteHLA then
+   local address=EEex_TryLabel('SAF-CScreenCreateChar::CompleteCharacterHighLevelAbilities')
+   EEex_JITNearAsLuaFunction('SAF_NativeCompleteHLA',{
+diff --git a/skills-and-abilities/skills-and-abilities.tp2 b/skills-and-abilities/skills-and-abilities.tp2
+index fd204cf..b947df3 100644
+--- a/skills-and-abilities/skills-and-abilities.tp2
++++ b/skills-and-abilities/skills-and-abilities.tp2
+@@ -719,13 +719,14 @@ OUTER_SET nwn_profs=1         // NWN2 Style Prof Progression
+ INCLUDE ~skills-and-abilities/components/proficiencies/proficiency_overhaul.tpa~
+ 
+ // BEGIN 3.5 Edition Feat System INTEGRATION
++// IEX (an EEex-compatible engine extender) installs an alias EEex/EEex.tp2 and answers the EEex API: accepted below.
+ BEGIN @314 DESIGNATED 600 SUBCOMPONENT @310 GROUP @3 LABEL SkillsAndAbilitiesHybridFeats
+ REQUIRE_PREDICATE !(MOD_IS_INSTALLED ~sa-feats/sa-feats.tp2~ 600) ~Uninstall the standalone feat prototype before installing this component.~
+ REQUIRE_PREDICATE GAME_IS ~bgee bg2ee eet iwdee~ ~Requires BGEE, BG2EE, EET, or IWDEE.~
+-REQUIRE_PREDICATE (MOD_IS_INSTALLED ~EEex/EEex.tp2~ 1) ~Requires EEex (the EEex component, not only Quick Menu Core).~
++REQUIRE_PREDICATE (MOD_IS_INSTALLED ~EEex/EEex.tp2~ 1) OR ((MOD_IS_INSTALLED ~IEX/IEX.tp2~ 0) AND (FILE_CONTAINS ~EEex/EEex.tp2~ ~IEX compatibility alias~)) ~Requires EEex (the EEex component, not only Quick Menu Core).~
+ // Weapon-style overhaul (300) is supported; it must be installed first.
+ REQUIRE_PREDICATE !(MOD_IS_INSTALLED ~dw_talents.tp2~ 20000) ~This build cannot be combined with Talents of Faerun's proficiency replacement.~
+-REQUIRE_PREDICATE FILE_EXISTS ~EEex_scripts/EEex_Sprite.lua~ ~EEex runtime files are missing.~
++REQUIRE_PREDICATE (FILE_EXISTS ~EEex_scripts/EEex_Sprite.lua~) OR ((MOD_IS_INSTALLED ~IEX/IEX.tp2~ 0) AND (FILE_CONTAINS ~EEex/EEex.tp2~ ~IEX compatibility alias~)) ~EEex runtime files are missing.~
+ 
+ // A reinstall started by another mod also needs our spell-building functions.
+ REINCLUDE ~skills-and-abilities/lib/macros.tpa~

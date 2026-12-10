@@ -94,9 +94,9 @@ An IEX class is never dual-classed: the engine treats an unknown ID as one activ
 | saving throws, THAC0 | the best of the parts, each computed by the engine as that single class at its level |
 | hit points on level up, CON bonus | the engine's multiclass rule per part; CON bonus as a warrior if any part is a warrior, cap 10 only when every part is mage, thief, bard or sorcerer |
 | next level XP | the engine's per-class answer for each part |
-| XP cap | the XPCAP row named after the class, capped by the engine's answer |
+| XP cap | the XPCAP row named after the class (a mod's), else the lowest of the parts' rows (8,000,000 in BG2EE / EET, as the game's multiclasses; the table default, 2,950,000, stopped a triple class at 983,333 per class), capped by the engine's answer (the campaign's `START_XP_CAP`) |
 | attacks per round bonus | CLSWPBON / WSPATCK per part (a shaman part uses its own row) |
-| abilities on level up | LUNUMAB rows `MULTI<n><part>`, missing rows count 0 |
+| abilities on level up | LUNUMAB rows `MULTI<n><part>`; a part without one: its single-class row, FIRST_LEVEL = the first level whose XPLEVEL XP reaches 1/n of the XP at the single FIRST_LEVEL (the rule of the engine's ten MULTI rows). HLA list (GetLevelUpAbilities): every part's own LU table (its kit's LUABBR row), in part order, duplicates dropped, SPWI rows of mage / sorcerer parts at MIN_LEV 32 and SPPR rows of cleric / druid / shaman parts at MIN_LEV 16 (as LUFM0 / LUFC0); flags 0x20 / 0x10 at mage / sorcerer above 17, cleric / druid / shaman above 13 |
 | proficiency slots, animation family | one leading part: warrior (monk included), else priest, else rogue, else wizard |
 | item usability | unusable if any part cannot use it (the engine's answer per class, ORed); option: usable if one part can use it |
 | class abilities (CLAB) on level change | the engine's add / remove for each part, by the level gained in that part |
@@ -130,7 +130,10 @@ can fall, a ranger part gets the hated race bonus.
 
 With the module on, IEX's race & class screen covers the race screen (`CHARGEN_RACE`, opened by the engine on the race
 step): `ui/IEXRCU.menu` with Infinity UI++ (its art and the layout of its RACE & CLASS screen, detected by UI++'s global
-`rgChargenSteps`), `ui/IEXRC.menu` with the game's own UI (the race screen's art and 1024x768 frame); the code is
+`rgChargenSteps`), `ui/IEXRCL.menu` with lefreut's Enhanced UI (LeUI 4.9.1, BG2EE / BG1EE / SoD skins: the art of
+its creation popups, GUICUSTB 864x710 with GUICHLNG list rows, its "Reverse button positions" option; detected by
+LeUI's global `LeUI_uiStrings`; the two bottom buttons take the y of LeUI's race screen buttons, 653 or 640 in the SoD
+skin), `ui/IEXRC.menu` with the game's own UI (the race screen's art and 1024x768 frame); the code is
 `lua/IEX_MulticlassUI.lua`. `[IEX] Multiclass = 0` brings back the game's screens. Columns:
 - Race: any; a change re-checks the classes, kits and alignments and drops the last picks no class of the race can
   hold.
@@ -141,11 +144,24 @@ step): `ui/IEXRCU.menu` with Infinity UI++ (its art and the layout of its RACE &
 
 The class made:
 - 1 class: the game's class and one of its kits.
-- The parts of one of the 10 game multiclasses (fighter + mage...): that class (FIGHTER_MAGE = 7...), with the kits
-  the engine offers it (none in 2.7.3: KITTABLE names K_FM_* tables that do not exist).
-- Any other combination: the IEX class (`IEX_Multiclass_Assign`), one kit per part. The mage part's kit goes in the
-  creature (specialist schools read it), else the first part's; the other parts' kits go in LOCALS `IEXMCKIT2` /
-  `IEXMCKIT3` (KITLIST rows).
+- The parts of one of the 10 game multiclasses (fighter + mage...): that class (FIGHTER_MAGE = 7...), so scripts and
+  NPCs that test it still see it, with one kit per part as below (the engine gives these classes no kit: KITTABLE
+  names K_FM_* tables that do not exist in 2.7.3).
+- Any other combination: the IEX class (`IEX_Multiclass_Assign`), one kit per part.
+
+Kits per part (IEX classes and the game's multiclasses, `KitPartsOf`, src/core/multiclass_kits.cpp): the mage or
+sorcerer part's kit goes in the creature (specialist schools read it). The engine also gives one more wizard spell per
+level for any creature kit other than none (`CRuleTables::GetMaxMemorizedSpellsMage`), so with a wizard part that has
+no kit the creature keeps no kit; without a wizard part, the first part's kit goes there. The other kits go in LOCALS
+`IEXMCKIT2` / `IEXMCKIT3` (KITLIST rows). Class abilities (CLAB), item and kit usability (`GetKitMask`) and the record
+screen lines read each part's kit. A game multiclass without those LOCALS (the game's NPCs) gets the engine's answers
+unchanged. Weapon proficiencies of a game multiclass stay the engine's (its WEAPPROF multiclass column).
+
+Kits of a whole game multiclass (none in the game; mods add them to the multiclass's KITTABLE row, such as Artisan's
+Arcane Trickster, KITLIST CLASS 13 MAGE_THIEF): offered as their own group whenever the picks hold that multiclass's
+parts, for those parts together; Druid/Mage/Thief can take Arcane Trickster for mage + thief and a druid kit apart.
+A whole kit and the kits of the parts it covers exclude each other. It goes in the creature, the other part's kit in
+LOCALS; every part without a kit of its own then gets the engine's answer for that kit (`PartKit`).
 
 Alignments: those ALIGNMNT.2DA allows for every part (the kit's row when the table has one, else the class's), as the
 engine's alignment screen. When none fits them all, the character is still made: the most virtuous alignment any part
@@ -259,3 +275,11 @@ that `Level`, `LevelGT`, `ClassLevel`, `XP` and `Class` triggers answer the same
 files and options, the CLASTEXT row (when the component is installed in the copy) and the experience after level drain
 and a permanent level loss. Output in
 `$IEX_DATA/multiclass/<tag>.txt`.
+
+`bash tools/multiclass/run_xpcap_linux.sh <outdir> [build]` (XP cap, own Xvfb display `:95`, `XC_ONLY="I2 V2"` for
+some cases): Player1 of "Chapter 1 Start" becomes FIGHTER_SORCERER_THIEF, FIGHTER_SORCERER, CLERIC_MAGE_MONK,
+SHAMAN_MONK, PALADIN_CLERIC_SORCERER and the vanilla FIGHTER_MAGE_THIEF / FIGHTER_MAGE in turn, at level 1, gets 9,000,000 XP (opcode 104) and levels up (high
+level abilities taken from the level-up panel's button). Each must stop at the vanilla cap (XP stat 8,000,000 in
+BG2EE / EET), reach the XPLEVEL level of XP / parts in every part, and be offered high level abilities when a part
+is past its LUNUMAB row: the vanilla number of picks (20 / 18 / 19 / 18 / 17 / 20 / 18), every part's abilities
+listed once, spell abilities enabled only with the part's top spell level. Screenshots of the HLA panels and record screens in `<outdir>`.

@@ -287,6 +287,54 @@ int HandleGetReference(lua_State* L)
     return 1;
 }
 
+// EEex: list:RemoveHead() on an embedded CPtrList (Favored Soul empties a memorized-spell page with it, then frees
+// each entry with EEex_FreeUD). The same steps as the engine's CPtrList::RemoveHead (linux64 0x5c5130): unlink the
+// head node, put it on the free list, return its data; when the list is empty the engine also releases its node
+// blocks, IEX keeps them for the next nodes (RemoveAll / the destructor still frees them). nil on an empty list.
+int HandleRemoveHead(lua_State* L)
+{
+    const Box* box = CheckBox(L, 1);
+    if (!box->kind || box->kind->kind != Kind::List)
+        LuaError(L, "IEX: RemoveHead() called on something that is not a list");
+    const std::uintptr_t list = box->address;
+    const auto node = Read<std::uintptr_t>(list + 0x8);
+    if (!node || Read<std::int32_t>(list + 0x18) <= 0) {
+        lua.pushnil(L);
+        return 1;
+    }
+    const auto next = Read<std::uintptr_t>(node + 0x0);
+    const auto data = Read<std::uintptr_t>(node + 0x10);
+    Write<std::uintptr_t>(list + 0x8, next);
+    if (next)
+        Write<std::uintptr_t>(next + 0x8, 0);
+    else
+        Write<std::uintptr_t>(list + 0x10, 0);
+    Write<std::uintptr_t>(node + 0x0, Read<std::uintptr_t>(list + 0x20));
+    Write<std::uintptr_t>(list + 0x20, node);
+    Write<std::int32_t>(list + 0x18, Read<std::int32_t>(list + 0x18) - 1);
+    if (box->kind->type)
+        PushObject(L, data, box->kind->type);
+    else
+        lua.pushinteger(L, static_cast<lua_Integer>(data));
+    return 1;
+}
+
+// EEex: list:AddTail(object or address) on an embedded CPtrList: the engine's CPtrList::AddTail(void*) (it takes a
+// node from the list's own blocks, allocating one as the engine does), so the list stays the engine's to free.
+int HandleAddTail(lua_State* L)
+{
+    const Box* box = CheckBox(L, 1);
+    if (!box->kind || box->kind->kind != Kind::List)
+        LuaError(L, "IEX: AddTail() called on something that is not a list");
+    static const std::uint32_t rva = engineTypes.Symbol("_ZN8CPtrList7AddTailEPv");
+    if (!rva)
+        LuaError(L, "IEX: CPtrList::AddTail is not in this game's engine description");
+    using AddTailFn = void* (*)(void* list, void* data);
+    const auto fn = reinterpret_cast<AddTailFn>(EngineImageBase() + rva);
+    fn(reinterpret_cast<void*>(box->address), reinterpret_cast<void*>(ToObjectAddress(L, 2)));
+    return 0;
+}
+
 // handle:set([index,] value)
 int HandleSet(lua_State* L)
 {
@@ -515,6 +563,10 @@ int MetaIndex(lua_State* L)
             lua.pushinteger(L, static_cast<lua_Integer>(box->kind->count));  // EEex: array.size (element count)
         else if (box->kind->kind == Kind::CString && !std::strcmp(key, "m_pchData"))
             PushBox(L, box->address, nullptr, box->kind);  // EEex: cstring.m_pchData:get() reads the same text
+        else if (box->kind->kind == Kind::List && !std::strcmp(key, "RemoveHead"))
+            lua.pushcclosure(L, HandleRemoveHead, 0);
+        else if (box->kind->kind == Kind::List && !std::strcmp(key, "AddTail"))
+            lua.pushcclosure(L, HandleAddTail, 0);
         else if (box->kind->kind == Kind::List) {
             // An embedded list also reads as its CPtrList (m_nCount, m_pNodeHead.data...): node data comes back as
             // an object of the element type for typed lists (as EEex), else an integer (the value itself for id

@@ -510,6 +510,7 @@ void RegisterPoints()
     hp::SetInstaller(hp::kStealthReveals, &InstStealthReveals, &SadoStealthRevealsAvailable);
     RegisterItemUsablePoint();
     RegisterMorpheusFixpackPoints();
+    RegisterSaFeatsPoints();
 }
 
 void Register(lua_State* L, const char* name, lua_CFunction fn)
@@ -536,6 +537,7 @@ void OpenLuaNativeHooks(lua_State* L)
     Register(L, "IEX_Eng_TakeItemFromStore", LuaTakeItemFromStore);
     Register(L, "IEX_Eng_ProcessEffectList", LuaProcessEffectList);
     OpenLuaSadoFunctions(L);
+    OpenLuaSaFeats(L);
 }
 
 namespace nh {

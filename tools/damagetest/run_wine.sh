@@ -21,6 +21,7 @@ COPY="$IEX_GAMES/damagetest-win"
 OUT="$IEX_DATA/damagetest"
 SAVE="$IEX_DOCSRC/save/000000007-Chapter 1 Start"
 export WINEPREFIX="${IEX_WINEPREFIX:-$IEX_DATA/wine/iex}" WINEDEBUG=-all
+export IEX_CUMULATIVE_CASTER_LEVEL=1 # off by default; the probe checks the stacking
 # no audio driver at all: the game stays silent whatever its volumes
 export WINEDLLOVERRIDES="winepulse.drv,winealsa.drv,wineoss.drv=d;mscoree,mshtml="
 NAME="Baldur's Gate II - Enhanced Edition (IEX damagetest)"

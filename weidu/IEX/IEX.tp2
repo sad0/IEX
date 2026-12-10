@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.2~
+VERSION ~v0.6.3~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -296,7 +296,7 @@ LogFile=
         APPEND ~class.ids~ ~%id% %name%~ UNLESS ~^[ %TAB%]*[0-9xXa-fA-F]+[ %TAB%]+%name%[ %TAB%]*$~
       END
     END
-    // CLASSID KITID LOWER DESC MIXED BIOGRAPHY FALLEN BRIEFDESC (include/ee/ruletables.h:478-484, column 7 brief)
+    // CLASSID KITID LOWER DESC MIXED BIOGRAPHY FALLEN BRIEFDESC (column 7 brief)
     APPEND ~clastext.2da~ ~%name% -1 0 %lower% %desc% %mixed% %bio% 0 %brief%~ UNLESS ~^%name%[ %TAB%]~
   END
 END

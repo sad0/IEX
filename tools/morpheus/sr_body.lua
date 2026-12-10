@@ -22,7 +22,7 @@ end
 local function try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return 'ERR ' .. tostring(v) end
 local function onStack(n) local ok, r = pcall(Infinity_IsMenuOnStack, n) return ok and r end
 local function step() return try(function() return createCharScreen:GetCurrentStep() end) end
-local MENUS = { 'START', 'CHARGEN', 'CHARGEN_GENDER', 'CHARGEN_PORTRAIT', 'CHARGEN_RACE', 'IEXRC', 'IEXRCU',
+local MENUS = { 'START', 'CHARGEN', 'CHARGEN_GENDER', 'CHARGEN_PORTRAIT', 'CHARGEN_RACE', 'IEXRC', 'IEXRCU', 'IEXRCL',
 	'MOSR_SUBRACE', 'CHARGEN_CLASS', 'CHARGEN_KIT', 'CHARGEN_ALIGNMENT', 'CHARGEN_ABILITIES' }
 local function stack()
 	local t = {}
@@ -82,13 +82,13 @@ local function act()
 		if not ok then out('pickSubrace error: ' .. tostring(err)) end
 		return
 	end
-	if (onStack('IEXRCU') or onStack('IEXRC')) and not S.applied then
+	if (onStack('IEXRCU') or onStack('IEXRC') or onStack('IEXRCL')) and not S.applied then
 		if not S.shotIex then
 			S.shotIex = true
 			out('engine races: ' .. races(chargen and chargen.races))
 			out('Subraces races (mosrRaces): ' .. races(mosrRaces))
 			out('IEX screen races (iexrcRaces): ' .. races(iexrcRaces))
-			check('IEX race & class screen covers the race step', true, onStack('IEXRCU') and 'IEXRCU' or 'IEXRC')
+			check('IEX race & class screen covers the race step', true, onStack('IEXRCU') and 'IEXRCU' or (onStack('IEXRCL') and 'IEXRCL' or 'IEXRC'))
 			S.status('SHOT 2-race-step')
 			return
 		end

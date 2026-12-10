@@ -35,8 +35,9 @@ local tables = {
 	K_S_E = t2da('0', { 'KIT' }, { { '1', '0' } }),
 	KITLIST = t2da('*', { 'ROWNAME', 'LOWER', 'MIXED', 'HELP' },
 		{ { '0', 'NONE', '0', '0', '0' }, { '1', 'BERSERKER', '100', '100', '101' }, { '2', 'ABJURER', '200', '200', '201' },
-		{ '3', 'ASSASIN', '300', '300', '301' } }),
-	CLSRCREQ = t2da('0', { 'HUMAN', 'ELF' }, { { 'BERSERKER', '1', '1' }, { 'ABJURER', '1', '1' }, { 'ASSASIN', '1', '1' },
+		{ '3', 'ASSASIN', '300', '300', '301' }, { '4', 'TRICKSTER', '400', '400', '401' } }),
+	K_FM_E = t2da('0', { 'KIT' }, { { '1', '0' }, { '2', '4' } }),
+	CLSRCREQ = t2da('0', { 'HUMAN', 'ELF' }, { { 'TRICKSTER', '0', '1' }, { 'BERSERKER', '1', '1' }, { 'ABJURER', '1', '1' }, { 'ASSASIN', '1', '1' },
 		{ 'FIGHTER', '1', '1' }, { 'MAGE', '1', '1' }, { 'THIEF', '1', '1' }, { 'PALADIN', '1', '0' },
 		{ 'DRUID', '1', '1' }, { 'SORCERER', '1', '1' }, { 'FIGHTER_MAGE', '0', '1' } }),
 	CLASTEXT = t2da('-1', { 'MIXED', 'DESCSTR' }, { { 'FIGHTER', '1076', '9556' }, { 'MAGE', '1081', '9563' },
@@ -79,7 +80,7 @@ function IEX_Multiclass_Classes()
 		{ name = 'FIGHTER_SORCERER', sub = { 2, 19 } }, { name = 'SORCERER_THIEF', sub = { 19, 4 } } }
 end
 function IEX_Multiclass_RaceAllowed(name, race) return race == 2 or name == 'PALADIN_DRUID' end
-local assigned = { FIGHTER_SORCERER_THIEF = 75, PALADIN_DRUID = 60 }
+local assigned = { FIGHTER_SORCERER_THIEF = 75, PALADIN_DRUID = 60, FIGHTER_MAGE_DRUID = 80 }
 function IEX_Multiclass_Assign(name) return assigned[name] end
 local creationRace = 2
 function IEX_Multiclass_Creation() return { sprite = 7, race = creationRace, class = 0 } end
@@ -168,11 +169,30 @@ check(rgChargenStepRace == 1 and rgChargenStepClass == 1 and rgChargenStepKit ==
 reset()
 pick(2) pick(1)
 check(M.cur and M.cur.kind == 'vanilla' and M.cur.id == 7, 'fighter/mage: the game class 7')
-check(#iexrcKits == 2 and IEXRC_KitText(1) == 'S1090' and kitRow('v', 0), 'fighter/mage: no kit only')
+-- the game's multiclasses get one kit per part too (the engine has none for them)
+check(#iexrcKits == 9 and IEXRC_KitText(1) == 'S1090' and kitRow('mc:FIGHTER_MAGE', 0) and kitRow('mc:FIGHTER_MAGE', 4) and IEXRC_KitText(4) == 'S1076'
+	and kitRow(2, 0) and kitRow(2, 1) and kitRow(1, 0) and kitRow(1, 2),
+	'fighter/mage: a mod kit of the multiclass (K_FM_E), then fighter and mage kits')
+kit(2, 1)
+kit('mc:FIGHTER_MAGE', 4)
+check(M.kits['mc:FIGHTER_MAGE'] == 4 and M.kits[2] == 0 and M.kits[1] == 0, 'multiclass kit clears the parts\' kits')
+kit(1, 2)
+check(M.kits['mc:FIGHTER_MAGE'] == 0 and M.kits[1] == 2, 'a part kit clears the multiclass kit')
 check(#iexrcAlign == 9 and M.align == nil, 'fighter/mage alignments')
+kit(2, 1) kit(1, 2)
+check(aligns() == '21 31 22 32 23 33', 'berserker/abjurer alignments: ' .. aligns())
+align(0x22)
+IEXRC_Apply()
+check(table.concat(calls, ',') == 'race 2,done,class 7,kit 2,done,align 0x22,done,menu', 'fighter/mage steps: ' .. table.concat(calls, ','))
+check(locals.IEXMCKIT2 == 1 and locals.IEXMCKIT3 == 0, 'fighter/mage: abjurer in the creature, berserker in LOCALS')
+check(#chargen.kit == 2 and chargen.kit[currentChargenKit].id == 2, 'fighter/mage: one kit row per part')
+reset()
+pick(2) pick(1)
+kit('mc:FIGHTER_MAGE', 4)
 align(0x11)
 IEXRC_Apply()
-check(table.concat(calls, ',') == 'race 2,done,class 7,done,align 0x11,done,menu', 'fighter/mage steps: ' .. table.concat(calls, ','))
+check(table.concat(calls, ',') == 'race 2,done,class 7,kit 4,done,align 0x11,done,menu', 'fighter/mage trickster steps: ' .. table.concat(calls, ','))
+check(locals.IEXMCKIT2 == 0 and locals.IEXMCKIT3 == 0 and chargen.kit[currentChargenKit].id == 4, 'trickster: in the creature only')
 check(chargen.class[currentChargenClass].id == 7, 'fighter/mage class row')
 
 -- 3. fighter + sorcerer + thief: IEX class, one kit per part
@@ -188,8 +208,9 @@ kit(2, 1) kit(4, 3)
 check(aligns() == '22 32 23 33', 'berserker + assassin + sorcerer alignments: ' .. aligns())
 align(0x33)
 IEXRC_Apply()
-check(table.concat(calls, ',') == 'race 2,done,class 75,kit 1,done,align 0x33,done,menu', 'F/S/T steps: ' .. table.concat(calls, ','))
-check(locals.IEXMCKIT2 == 3 and locals.IEXMCKIT3 == 0, 'assassin kit in LOCALS')
+-- the sorcerer part has no kit: the creature keeps none (any CRE kit gives a sorcerer one more spell per level)
+check(table.concat(calls, ',') == 'race 2,done,class 75,done,align 0x33,done,menu', 'F/S/T steps: ' .. table.concat(calls, ','))
+check(locals.IEXMCKIT2 == 1 and locals.IEXMCKIT3 == 3, 'berserker and assassin kits in LOCALS')
 check(chargen.class[currentChargenClass].id == 75 and chargen.class[currentChargenClass].name == 5000, 'IEX class row')
 check(#chargen.kit == 3 and chargen.kit[1].name == 100 and chargen.kit[3].name == 300 and currentChargenKit == 1,
 	'one kit entry per part, berserker current')
@@ -241,10 +262,118 @@ reset()
 IEXRC_Back()
 check(not stack.IEXRCU and not stack.POPUP_INFO and not stack.CHARGEN_RACE and calls[1] == 'cancel', 'Back')
 
+-- mod class choices (IEX_RaceClass_AddChoice): a fighter variant, refused in the game's FIGHTER_MAGE
+local confirmed, cancelled = {}, {}
+check(IEX_RaceClass_API == 1, 'API version')
+check(IEX_RaceClass_AddChoice({ key = 'WM', base = 2, name = 'Weapon Master', desc = 'WM desc',
+	allows = function(info) return info.name ~= 'FIGHTER_MAGE' end,
+	onConfirm = function(info) confirmed[#confirmed + 1] = info end,
+	onCancel = function(info) cancelled[#cancelled + 1] = info end }), 'choice added')
+check(not IEX_RaceClass_AddChoice({ key = 'X', base = 99 }), 'unknown base refused')
+reset()
+local function wmRow() for i, b in ipairs(iexrcBase) do if b.choice then return i end end end
+check(#iexrcBase == 12 and wmRow() == rowOf(2) + 1, 'choice row under fighter')
+check(IEXRC_BaseText(wmRow()) == 'Weapon Master' and IEXRC_BaseAllowed(wmRow()), 'choice row shown, allowed')
+iexrcBaseRow = wmRow() IEXRC_BaseClick()
+check(#M.picked == 1 and M.picked[1] == 2 and IEXRC_BaseSel(wmRow()) and not IEXRC_BaseSel(rowOf(2)),
+	'choice picked as the fighter part')
+check(IEXRC_BaseText(wmRow()) == '[1] Weapon Master' and IEX_RaceClass_GetChoices()[2] == 'WM', 'choice marked')
+check(#iexrcKits == 2 and IEXRC_KitText(1) == 'Weapon Master' and kitRow(2, 0), 'choice: no kit only')
+check(IEXRC_Help():find('^Class: Weapon Master'), 'choice title: ' .. IEXRC_Help())
+check(not IEXRC_BaseAllowed(rowOf(1)), 'choice: mage grey (FIGHTER_MAGE refused by the mod)')
+pick(2)
+check(#M.picked == 1 and IEXRC_BaseSel(rowOf(2)) and not IEXRC_BaseSel(wmRow()), 'plain fighter replaces the choice')
+check(IEXRC_BaseAllowed(rowOf(1)), 'plain fighter: mage allowed')
+iexrcBaseRow = wmRow() IEXRC_BaseClick()
+align(0x22)
+IEXRC_Apply()
+check(#confirmed == 1 and confirmed[1].key == 'WM' and confirmed[1].class == 2 and confirmed[1].sprite == 7
+	and confirmed[1].kind == 'single' and confirmed[1].parts[1] == 2 and confirmed[1].classRow.id == 2,
+	'onConfirm: single fighter choice')
+check(calls[#calls] == 'menu', 'choice: abilities screen opened')
+reset()
+check(#cancelled == 1 and cancelled[1].key == 'WM' and #M.picked == 0, 'Race & Class again: onCancel')
+-- the choice as a part of an IEX class
+iexrcBaseRow = wmRow() IEXRC_BaseClick()
+pick(19) pick(4)
+check(M.cur and M.cur.name == 'FIGHTER_SORCERER_THIEF' and IEXRC_Help():find('(Weapon Master)', 1, true),
+	'IEX class with the choice: ' .. IEXRC_Help())
+align(0x22)
+IEXRC_Apply()
+check(#confirmed == 2 and confirmed[2].class == 75 and confirmed[2].kind == 'iex' and #confirmed[2].parts == 3,
+	'onConfirm: IEX class 75')
+IEXRC_Back()
+check(#cancelled == 2 and cancelled[2].class == 75, 'Back: onCancel')
+-- another character: an old confirmation is dropped without a call
+iexrcBaseRow = wmRow() IEXRC_BaseClick()
+align(0x22)
+IEXRC_Apply()
+local oldCreation = IEX_Multiclass_Creation
+IEX_Multiclass_Creation = function() return { sprite = 8, race = 2, class = 0 } end
+reset()
+check(#cancelled == 2 and #M.confirmed == 0, 'new character: no onCancel for the old one')
+IEX_Multiclass_Creation = oldCreation
+check(IEX_RaceClass_RemoveChoice('WM'), 'choice removed')
+reset()
+check(#iexrcBase == 11, 'removed choice: 11 rows')
+
 -- action bars from the parts
 local function bar(parts) local b = IEXMC_BarButtons(parts) local t = {} for i = 0, 11 do t[#t + 1] = b[i] end return table.concat(t, ' ') end
 check(bar({ 2, 4, 11 }) == '5 27 28 4 12 11 3 14 21 22 23 10', 'fighter/thief/druid bar: ' .. bar({ 2, 4, 11 }))
 check(bar({ 2, 20 }) == '5 27 28 4 11 29 30 14 21 22 23 10', 'fighter/monk bar: ' .. bar({ 2, 20 }))
 check(bar({ 5, 6 }) == '5 27 28 2 12 13 3 14 21 22 23 10', 'paladin/bard bar: ' .. bar({ 5, 6 }))
+-- a mod's kit of a game multiclass inside a 3-class IEX class: fighter/mage kit (K_FM_E row 4) for fighter + mage,
+-- the druid part apart
+do
+	local classes = IEX_Multiclass_Classes
+	IEX_Multiclass_Classes = function()
+		local t = classes()
+		t[#t + 1] = { name = 'FIGHTER_MAGE_DRUID', sub = { 2, 1, 11 } }
+		return t
+	end
+	reset()
+	pick(2) pick(1) pick(11)
+	check(M.cur and M.cur.name == 'FIGHTER_MAGE_DRUID', 'F/M/D: IEX class')
+	check(kitRow('mc:FIGHTER_MAGE', 4) and kitRow(2, 1) and kitRow(11, 0), 'F/M/D: fighter/mage kit offered with the parts\' kits')
+	kit(2, 1)
+	kit('mc:FIGHTER_MAGE', 4)
+	check(M.kits[2] == 0 and M.kits[1] == 0 and M.kits['mc:FIGHTER_MAGE'] == 4, 'F/M/D: whole kit clears fighter and mage kits')
+	align(0x22)
+	IEXRC_Apply()
+	check(table.concat(calls, ',') == 'race 2,done,class 80,kit 4,done,align 0x22,done,menu', 'F/M/D steps: ' .. table.concat(calls, ','))
+	check(locals.IEXMCKIT2 == 0 and #chargen.kit == 2 and chargen.kit[1].id == 4, 'F/M/D: trickster in the creature, druid row')
+	reset()
+	pick(2) pick(11)
+	check(not kitRow('mc:FIGHTER_MAGE', 4), 'fighter/druid: no fighter/mage kit')
+	IEX_Multiclass_Classes = classes
+end
+
+-- lefreut's Enhanced UI: IEXRCL, its buttons at the y of LeUI's race screen buttons (SoD skin: 640), red added
+do
+	rgChargenSteps = nil
+	LeUI_uiStrings = {}
+	fontcolors = { B = 'FFCECECE' }
+	local left, right = { area = { x = 210, y = 653, w = 234, h = 44 } }, { area = { x = 464, y = 653, w = 234, h = 44 } }
+	raceMenu.items = { area = { x = 0, y = 0, w = 864, h = 710 },
+		next = { area = { x = 0, y = 0, w = 0, h = 0 }, next = { area = { x = 210, y = 640, w = 234, h = 44 } } } }
+	function IEX_MenuEachItem(menu, fn)
+		local it = menu.items
+		while it do if fn(it) then return it end it = it.next end
+	end
+	function EEex_Menu_GetItem(n) return ({ iexrclLeft = left, iexrclRight = right })[n] end
+	loadedMenus = {}
+	mainListener()
+	check(loadedMenus.IEXRCL and not loadedMenus.IEXRC and not loadedMenus.IEXRCU, 'LeUI: IEXRCL loaded')
+	check(left.area.y == 640 and right.area.y == 640, 'LeUI: buttons moved to the race screen buttons y')
+	check(fontcolors.X == 'FF7D7D7D' and fontcolors.R == 'FFD03C3C', 'LeUI: grey and red added')
+	stack = { CHARGEN = true, CHARGEN_RACE = true }
+	step = 3
+	raceOnOpen()
+	check(stack.IEXRCL and not stack.IEXRC, 'LeUI: IEXRCL covers the race screen')
+	IEXRC_Back()
+	check(not stack.IEXRCL and not stack.CHARGEN_RACE, 'LeUI: Back closes IEXRCL')
+	LeUI_uiStrings = nil
+end
+
 if fails > 0 then print(fails .. ' failure(s)') os.exit(1) end
 print('multiclass UI: all tests passed')

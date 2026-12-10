@@ -31,6 +31,7 @@ set(IEX_CORE_SOURCES
     src/core/multiclass_sprite.cpp
     src/core/multiclass_kits.cpp
     src/core/multiclass_sites.cpp
+    src/core/career.cpp
     src/core/free_kits.cpp
     src/core/free_dual.cpp
     src/core/multiclass_tables.cpp
@@ -53,6 +54,7 @@ set(IEX_CORE_SOURCES
     src/core/native_hooks_sado.cpp
     src/core/item_usable.cpp
     src/core/morpheus_fixpack.cpp
+    src/core/sa_feats.cpp
     src/core/pathfinding.cpp
     src/core/settings.cpp
     src/core/lua_ini.cpp

@@ -26,10 +26,15 @@
 --     findTrapsButton(sprite) -> handled (the engine's own handling is skipped)
 --     itemClassUsable(sprite, item) -> usable: the item's class / kit test said no (inventory check, equipping);
 --       true makes it usable with no feedback message (Skills and Abilities' Favored Soul)
+--     pointBlankDefender(defender) -> a ranged (type 2 / 4) attack on this defender uses the melee rules in Hit and
+--       Damage (Skills and Abilities' Point Blank Shot)
+--     rangedMeleePenalty(attacker) -> no -8 to-hit for a ranged attack within the minimum range
 --   plain listeners: attackResult(attacker, target, hit 0/1), attackIndex(attacker, target, index),
 --     doubleCritical(attacker, target, critical flag): a hit with two natural 20s among the advantage dice,
 --     spellCombo(sprite, spellResRef, casterType): a cast got the arcane / divine combo,
---     actionButtonL(index) / actionButtonR(index), classDone(sprite), groundMoveClick(area, x, y), campSameArea()
+--     actionButtonL(index) / actionButtonR(index), classDone(sprite), groundMoveClick(area, x, y), campSameArea(),
+--     backstabMultiplied(attacker, target, multiplier): a backstab multiplier above 1 was applied,
+--     tickEffectAdd(effect, target): an effect with timing mode 10 is about to be added (CGameEffect::CheckAdd)
 --   switches (IEX_NativeHook_Enable / Install): critBlocked, respecGear(flagAddress), campMarker(flagAddress),
 --     smallFootprint(mode 0/1), containerMarker(colorAddress, marker), lastingModes, stealthReveals,
 --     spellSlots99 (class spell lists read SPWI/SPPR slots 01-99; the SpellSlots mod enables it),

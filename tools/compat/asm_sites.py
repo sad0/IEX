@@ -90,6 +90,11 @@ POINTS = {
     'moBlindDeath':      ('world', 'blind-death softlock: no SetVisualRange / OnDeath for a dead creature (morpheus #11)',
                           'native'),
     'moTimeStop':        ('effects', 'Time Stop pauses creature timers in the caster area (morpheus #12, Windows)', 'native'),
+    'pointBlankDefender': ('attack', 'a ranged weapon type counts as melee against this defender (S&A Point Blank Shot)', 'native'),
+    'rangedMeleePenalty': ('attack', 'skip the -8 to-hit of a ranged attack within the minimum range', 'native'),
+    'backstabMultiplied': ('attack', 'a backstab multiplier above 1 was applied (S&A Hamstring)', 'native'),
+    'tickEffectAdd':      ('effects', 'an effect with timing mode 10 (ticks) is added (S&A Lingering Song)', 'native'),
+    'effectDice':         ('effects', 'dice rolled for an effect amount (opcode 12 damage and others)', 'native'),
     'moNpcLevel':        ('world', 'CInfGame::LoadArea level-table swap keeps the live companion (morpheus #11, Windows)',
                           'native'),
     'itemClassUsable':   ('item', 'CInfGame::CheckItemUsableByClass refused the item to the class (CheckItemUsable / '
@@ -172,6 +177,16 @@ BINDINGS = {
     'MOCPIN':    {'point': 'moNpcLevel', 'label': ('MO-NpcLevelReplacement', 0), 'switch': True},
     'MOCPIN2':   {'point': 'moNpcLevel', 'label': ('MO-NpcLevelReplacement', 0xD4), 'switch': True},
     'MOCPIN3':   {'point': 'moNpcLevel', 'label': ('MO-NpcLevelReplacement', 0x114), 'switch': True},
+    # Skills and Abilities #600 feats (docs/SA_FEATS.md): labels of its InfinityLoader.db patterns
+    'SAFPBH':    {'point': 'pointBlankDefender', 'label': ('SAF-PointBlank-Hit', 0), 'args': ['obj1'], 'ret': 'boolean',
+                  'fn': 'SAF_HasPointBlank'},
+    'SAFPBD':    {'point': 'pointBlankDefender', 'label': ('SAF-PointBlank-Damage', 0), 'args': ['obj1'], 'ret': 'boolean',
+                  'fn': 'SAF_HasPointBlank'},
+    'SAFEMP':    {'point': 'effectDice', 'label': ('SAF-EmpowerRoll', 0), 'bridge': 'Skills and Abilities Empower'},
+    'SAFSONG':   {'point': 'tickEffectAdd', 'label': ('SAF-SongEffectCheck', 0), 'args': ['obj1'], 'ret': 'none',
+                  'fn': 'SAF_ExtendSongTicks'},
+    'SAFSTAB':   {'point': 'backstabMultiplied', 'label': ('SAF-BackstabMultiplier', 0), 'args': ['obj1', 'obj2'],
+                  'ret': 'none', 'fn': 'SAF_ApplyHamstring'},
 }
 
 def load_jsonl(path):

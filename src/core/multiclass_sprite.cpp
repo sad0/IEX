@@ -1,10 +1,12 @@
 #include "log.h"
 #include "lua_api.h"
+#include "lua_objects.h"
 #include "multiclass_internal.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 // Creatures, items and scripts for the IEX multiclasses (multiclass.h). Engine behaviour reproduced from
@@ -62,7 +64,7 @@ const void* Fn(F f)
 
 // --- engine helpers the hooks call (resolved in SpriteTargets, i.e. at install) ------------------------------
 
-Word g_checkItemNotUsableByClass, g_getExperience, g_addNewSpecialAbilities, g_removeNewSpecialAbilities,
+Word g_checkItemNotUsableByClass, g_getExperience, g_getExperienceEntry, g_addNewSpecialAbilities, g_removeNewSpecialAbilities,
     g_getSecretDoorDetection, g_ofType, g_getTurnUndeadLevel;
 
 using AddClassAbilitiesFn = void (*)(void* sprite, std::uint8_t cls, std::int16_t levels, int feedback);
@@ -270,11 +272,36 @@ bool ExperienceOf(void* result, void* sprite, const Row& r)
     return true;
 }
 
+// CGameSprite::GetExperienceEntry(int) (one part's record screen line, also called by the engine's own GetExperience
+// for its multiclasses): the line names the CRE kit when its class is the part's. For a part of one of the engine's
+// multiclasses whose kit sits in LOCALS IEXMCKIT2 / IEXMCKIT3 (KitPartsOf), the CRE kit is that part's kit for the
+// call (PartKitScope; the creature's own CRE kit gives the engine's answer unchanged).
+#if defined(_WIN32)
+void* HookGetExperienceEntry(void* sprite, void* result, int cls)
+{
+    std::optional<PartKitScope> kit;
+    if (!Find(ClassAt(reinterpret_cast<Word>(sprite), kSpriteLiveTypeAI)) &&
+        KitPartsOf(ClassAt(reinterpret_cast<Word>(sprite), kSpriteLiveTypeAI)))
+        kit.emplace(sprite, static_cast<std::uint8_t>(cls));
+    return Engine<void* (*)(void*, void*, int)>(g_getExperienceEntry)(sprite, result, cls);
+}
+#else
+void* HookGetExperienceEntry(void* result, void* sprite, int cls)
+{
+    std::optional<PartKitScope> kit;
+    if (!Find(ClassAt(reinterpret_cast<Word>(sprite), kSpriteLiveTypeAI)) &&
+        KitPartsOf(ClassAt(reinterpret_cast<Word>(sprite), kSpriteLiveTypeAI)))
+        kit.emplace(sprite, static_cast<std::uint8_t>(cls));
+    return Engine<void* (*)(void*, void*, int)>(g_getExperienceEntry)(result, sprite, cls);
+}
+#endif
+
 // CString CGameSprite::GetExperience() returns through a hidden pointer: before `this` on the Itanium ABI, after
 // it on the Microsoft one (as HookGetClassString in multiclass.cpp).
 #if defined(_WIN32)
 void* HookGetExperience(void* sprite, void* result)
 {
+    CareerScope career(nullptr, sprite, kCareerLevels);
     if (const Row* r = Find(ClassAt(reinterpret_cast<Word>(sprite), kSpriteLiveTypeAI)))
         if (ExperienceOf(result, sprite, *r))
             return result;
@@ -283,6 +310,7 @@ void* HookGetExperience(void* sprite, void* result)
 #else
 void* HookGetExperience(void* result, void* sprite)
 {
+    CareerScope career(nullptr, sprite, kCareerLevels);
     if (const Row* r = Find(ClassAt(reinterpret_cast<Word>(sprite), kSpriteLiveTypeAI)))
         if (ExperienceOf(result, sprite, *r))
             return result;
@@ -385,12 +413,69 @@ int HookGetTurnUndeadLevel(void* sprite)
 
 } // namespace
 
+// IEX_Sprite_GetExperience(sprite) -> text, table: the record screen's experience text and the table it fills
+// (classlevel.first / second / third = {details, xp, nextLvlXp[, active]}, level = {current, xp, nextLvlXp}), as
+// CGameSprite::GetExperience gives them with IEX's hooks (IEX classes, career rules). nil when unavailable.
+int LuaSpriteExperience(lua_State* L)
+{
+    const auto sprite = reinterpret_cast<void*>(ToObjectAddress(L, 1));
+    if (!sprite || !g_getExperience || !g_exp.dtor) {
+        lua.pushnil(L);
+        return 1;
+    }
+    lua.createtable(L, 0, 2);  // GetExperience writes its tables into the table on top of the stack
+    Word text = 0;             // the CString it returns
+#if defined(_WIN32)
+    HookGetExperience(sprite, &text);
+#else
+    HookGetExperience(&text, sprite);
+#endif
+    lua.pushstring(L, text ? reinterpret_cast<const char*>(text) : "");
+    g_exp.dtor(&text);
+    lua.pushvalue(L, -2);
+    return 2;
+}
+
+// IEX_Career_Relevel(sprite): the levels the creature's start class gives for its experience, from level 0, and its
+// base THAC0, as CScreenCreateChar::CompleteCharacterClass sets them after the class choice (CScreenCreateCharU3a.cpp
+// :473-495; THAC0 a few lines on). For the creation sprite, once a mod has set career rules after that point (Race &
+// Class onConfirm). Returns the three levels.
+int LuaCareerRelevel(lua_State* L)
+{
+    const Word sprite = ToObjectAddress(L, 1);
+    const void* rules = GameRules();
+    if (!sprite || !rules) {
+        lua.pushnil(L);
+        return 1;
+    }
+    constexpr std::uint32_t kLevel1 = 0x46, kLevel2 = 0x48, kLevel3 = 0x4a;  // CDerivedStats m_nLevel1..3 (u16)
+    constexpr std::uint32_t kBase = 0x560;                                      // CGameSprite::m_baseStats
+    constexpr std::uint32_t kBaseLevel1 = 0x22c, kBaseTHAC0 = 0x4a;           // CCreatureFileHeader
+    const Word cds = sprite + kSpriteDerivedStats;
+    const void* type = reinterpret_cast<const void*>(sprite + kSpriteStartTypeAI);
+    CareerScope career(nullptr, reinterpret_cast<void*>(sprite), kCareerLevels | kCareerTHAC0);
+    for (std::uint32_t off : {kLevel1, kLevel2, kLevel3})
+        *reinterpret_cast<std::uint16_t*>(cds + off) = 0;
+    RulesNextLevel(rules, type, reinterpret_cast<void*>(cds));
+    for (int i = 0; i < 3; ++i) {
+        const std::uint16_t level = *reinterpret_cast<std::uint16_t*>(cds + kLevel1 + 2 * i);
+        *reinterpret_cast<std::uint8_t*>(sprite + kBase + kBaseLevel1 + i) = static_cast<std::uint8_t>(level);
+    }
+    const int thac0 = RulesTHAC0(rules, type, reinterpret_cast<void*>(cds));
+    if (thac0 > 0 && thac0 < 256)
+        *reinterpret_cast<std::uint8_t*>(sprite + kBase + kBaseTHAC0) = static_cast<std::uint8_t>(thac0);
+    for (std::uint32_t off : {kLevel1, kLevel2, kLevel3})
+        lua.pushinteger(L, *reinterpret_cast<std::uint16_t*>(cds + off));
+    return 3;
+}
+
 void SpriteTargets(std::vector<HookTarget>& out)
 {
     ResolveHelpers();
     out.push_back({"_ZN8CInfGame25CheckItemNotUsableByClassEhjj", Fn(&HookCheckItemNotUsableByClass),
                    &g_checkItemNotUsableByClass});
     out.push_back({"_ZN11CGameSprite13GetExperienceEv", Fn(&HookGetExperience), &g_getExperience});
+    out.push_back({"_ZN11CGameSprite18GetExperienceEntryEi", Fn(&HookGetExperienceEntry), &g_getExperienceEntry});
     out.push_back({"_ZN11CGameSprite22AddNewSpecialAbilitiesER13CDerivedStatsi", Fn(&HookAddNewSpecialAbilities),
                    &g_addNewSpecialAbilities});
     out.push_back({"_ZN11CGameSprite25RemoveNewSpecialAbilitiesER13CDerivedStats",

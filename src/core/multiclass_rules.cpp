@@ -1,9 +1,12 @@
+#include "engine_types.h"
 #include "multiclass_internal.h"
 
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 // CRuleTables for the IEX multiclasses: saves, THAC0, hit points and the CON bonus, level-ups, XP cap, extra
@@ -27,7 +30,7 @@ namespace {
 
 // --- layouts ----------------------------------------------------------------------------------------------
 
-// sizeof(CAIObjectType): type CAIObjectType 0x18 in both engine descriptions (include/ee/search.h).
+// sizeof(CAIObjectType): type CAIObjectType 0x18 in both engine descriptions.
 constexpr std::size_t kTypeSize = 0x18;
 
 // CDerivedStats::m_nLevel1..3 (u16 +0x46/+0x48/+0x4a, both .iexd), read raw by GetHitPoints
@@ -54,9 +57,9 @@ constexpr std::uint32_t kCLSWPBON = 0x3778; // m_tCLSWPBON, CLSWPBON.2DA
 constexpr std::uint32_t kXPLevel = 0x9a0;   // m_tXPLevel, XPLEVEL.2DA (EE_CHECK_OFFSET line 1168)
 constexpr std::uint32_t kClasText = 0x35f0; // m_tCLASTEXT, CLASTEXT.2DA
 
-constexpr std::uint32_t kKitTrueClass = 0x4000;  // CRuleTables::KIT_TRUECLASS (include/ee/ruletables.h)
+constexpr std::uint32_t kKitTrueClass = 0x4000;  // CRuleTables::KIT_TRUECLASS
 
-// CRuleTables::m_tWeapProf (include/ee/ruletables.h:753, EE_CHECK_OFFSET line 1236), WEAPPROF.2DA; column 0 = ID.
+// CRuleTables::m_tWeapProf, WEAPPROF.2DA; column 0 = ID.
 constexpr std::uint32_t kWeapProf = 0x1998;  // same on Windows (constructor, see above)
 
 // CBaldurChitin::m_pEngineCreateChar (both .iexd) and CScreenCreateChar::m_nGameSprite (+0x770,
@@ -179,6 +182,33 @@ const char* Cell(const void* rules, std::uint32_t member, const char* column, co
 
 } // namespace
 
+const char* RulesCell(const void* rules, std::uint32_t member, const char* column, const char* row)
+{
+    return TablesKnown() ? Cell(rules, member, column, row) : "";
+}
+
+bool RulesHasRow(const void* rules, std::uint32_t member, const char* row)
+{
+    constexpr std::uint32_t namesY = 0x18;  // C2DArray::m_pNamesY
+    if (!rules || !row || !*row)
+        return false;
+    const Word t = reinterpret_cast<Word>(rules) + member;
+    const int sizeY = Read<std::int16_t>(t + k2DSizeY);
+    const Word names = Read<Word>(t + namesY);
+    for (int y = 0; names && y < sizeY; ++y) {
+        const char* name = Read<const char*>(names + static_cast<Word>(y) * sizeof(Word));
+        if (!name)
+            continue;
+        int i = 0;
+        while (name[i] && row[i] && std::toupper(static_cast<unsigned char>(name[i])) ==
+                                        std::toupper(static_cast<unsigned char>(row[i])))
+            ++i;
+        if (!name[i] && !row[i])
+            return true;
+    }
+    return false;
+}
+
 // e07::ReadLevelXP: XPLEVEL.2DA, column = level, row = GetClassString(class, KIT_NONE),
 // read with "%d" (0 when the cell does not parse). -1 when the table is not known on this build.
 int LevelXP(std::uint8_t cls, int level)
@@ -274,6 +304,7 @@ using THAC0Fn = int (*)(const void*, const void*, void*);
 
 int HookGetTHAC0(const void* rules, const void* type, void* cds)
 {
+    CareerScope career(type, nullptr, kCareerTHAC0);
     const auto engine = Engine<THAC0Fn>(g_getTHAC0);
     const std::uint8_t cls = ClassOf(type);
     const Row* r = Find(cls);
@@ -386,6 +417,7 @@ using NextLevelFn = void (*)(const void*, const void*, void*);
 
 void HookGetNextLevel(const void* rules, const void* type, void* cds)
 {
+    CareerScope career(type, nullptr, kCareerLevels);
     const std::uint8_t cls = ClassOf(type);
     const Row* r = Find(cls);
     using SubFn = void (*)(const void*, std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t, void*);
@@ -414,9 +446,28 @@ void HookGetNextLevel(const void* rules, const void* type, void* cds)
 
 // GetXPCap only reads XPCAP.2DA for classes 1..21 and gives CGameSprite::EXPERIENCE_CAP
 // to every other ID. An IEX class reads the VALUE of its own row (GetClassString(class, KIT_TRUECLASS) = the IEX
-// class name), at most EXPERIENCE_CAP (the engine's answer for the class). XPCAP's default (missing row) counts as
-// written; a cell that is not a number gives the global cap.
+// class name) when a mod wrote one, else the lowest of its parts' rows (true class names, never a kit: kit names
+// have no XPCAP row), at most EXPERIENCE_CAP (the engine's answer for the class). XPCAP has no row for an IEX class
+// in any game, and its default (2950000 in BG2EE / EET, 89000 in BGEE) is below the class rows (8000000 / 500000):
+// an IEX triple class stopped at 983333 XP per class in a ToB game (Discord report, 2026-12). multiclass_logic.h
+// XPCapOf.
 using XPCapFn = std::uint32_t (*)(const void*, const void*);
+
+// The engine's cell, nullptr when GetAt answers the table default (row or column missing).
+const char* OwnCell(const void* rules, std::uint32_t member, const char* column, const char* row)
+{
+    using GetAtFn = const void* (*)(const void*, const void*, const void*);
+    const auto getAt = Helper<GetAtFn>(kGetAt);
+    if (!getAt)
+        return nullptr;
+    EngineString c(column), r(row);
+    const Word table = reinterpret_cast<Word>(rules) + member;
+    const void* cell = getAt(reinterpret_cast<const void*>(table), c.Object(), r.Object());
+    if (!cell || cell == reinterpret_cast<const void*>(table + k2DDefault))
+        return nullptr;
+    const char* text = Read<const char*>(reinterpret_cast<Word>(cell));
+    return text ? text : "";
+}
 
 std::uint32_t HookGetXPCap(const void* rules, const void* type)
 {
@@ -424,10 +475,23 @@ std::uint32_t HookGetXPCap(const void* rules, const void* type)
     const Row* r = FindType(type);
     if (!r || !TablesKnown())
         return engine;
-    int value = -1;
-    std::sscanf(Cell(rules, kXPCap, "VALUE", r->name), "%d", &value);
-    const auto cap = static_cast<std::uint32_t>(value);
-    return cap <= engine ? cap : engine;
+    const Word table = reinterpret_cast<Word>(rules) + kXPCap;
+    const char* def = Read<const char*>(table + k2DDefault);
+    std::string cells[3];
+    const char* parts[3] = {};
+    for (int i = 0; i < r->count && i < 3; ++i) {
+        char name[64];
+        EngineClassName(rules, r->sub[i], kKitTrueClass, name, sizeof(name));
+        if (const char* c = OwnCell(rules, kXPCap, "VALUE", name)) {
+            cells[i] = c;
+            parts[i] = cells[i].c_str();
+        }
+    }
+    std::string own;
+    const char* ownCell = OwnCell(rules, kXPCap, "VALUE", r->name);
+    if (ownCell)
+        own = ownCell;
+    return XPCapOf(ownCell ? own.c_str() : nullptr, parts, r->count, def ? def : "", engine);
 }
 
 // GetClassAPRBonus, multiclass branch: the highest level among the parts whose
@@ -437,6 +501,7 @@ using APRFn = int (*)(const void*, const void*, void*, short);
 
 int HookGetClassAPRBonus(const void* rules, const void* type, void* cds, short proficiency)
 {
+    CareerScope career(type, nullptr, kCareerAPR);
     const Row* r = FindType(type);
     if (!r || !TablesKnown())
         return Engine<APRFn>(g_getClassAPRBonus)(rules, type, cds, proficiency);
@@ -444,7 +509,7 @@ int HookGetClassAPRBonus(const void* rules, const void* type, void* cds, short p
     int level = 0;
     for (int i = 0; i < r->count; ++i) {
         char name[64];
-        EngineClassName(rules, r->sub[i], 0, name, sizeof(name));
+        CareerClassName(rules, r->sub[i], 0, kCareerAPR, name, sizeof(name));
         const char* gets = Cell(rules, kCLSWPBON, "GETS_PROF_APR", name);
         if (!(gets[0] == '0' && gets[1] == 0) && s.level[i] > level)
             level = s.level[i];
@@ -455,40 +520,222 @@ int HookGetClassAPRBonus(const void* rules, const void* type, void* cds, short p
 }
 
 // GetNumLevelUpAbilities, multiclass branch: every part reads the LUNUMAB.2DA row
-// "MULTI<class count><part name>" (the engine's rows MULTI2FIGHTER ... MULTI3CLERIC; a mod adds rows such as
-// MULTI2SORCERER for other parts). A cell that is not a number leaves that value at "never" (FIRST_LEVEL and
-// CHANGE_LEVEL above any level, rates 0) where the engine would read an unset variable.
+// "MULTI<class count><part name>" (the engine's rows MULTI2FIGHTER ... MULTI3CLERIC, or a mod's). A part with no such
+// row (paladin, bard, sorcerer, monk, shaman, ...) reads its single-class row with FIRST_LEVEL moved down by the rule
+// the engine's rows follow (DerivedFirstLevel, XPLEVEL.2DA). A cell that is not a number leaves that value at "never"
+// (FIRST_LEVEL and CHANGE_LEVEL above any level, rates 0) where the engine would read an unset variable.
 using LevelUpFn = int (*)(const void*, const void*, void*, void*, std::uint8_t*);
+
+// The FIRST_LEVEL of part `name` in an IEX class of `count` parts that LUNUMAB.2DA has no MULTI row for: -1 when the
+// single-class row or the XP table cannot be read.
+int DerivedLevelUpFirst(const void* rules, const char* name, int count)
+{
+    int single = -1;
+    if (std::sscanf(Cell(rules, kLUNumAb, "FIRST_LEVEL", name), "%d", &single) != 1)
+        return -1;
+    constexpr int kLevels = 50;
+    std::int64_t xp[kLevels] = {};
+    int levels = 0;
+    for (; levels < kLevels; ++levels) {
+        char col[16];
+        std::snprintf(col, sizeof(col), "%d", levels + 1);
+        const char* cell = OwnCell(rules, kXPLevel, col, name);
+        long long value = 0;
+        if (!cell || std::sscanf(cell, "%lld", &value) != 1)
+            break;
+        xp[levels] = value;
+    }
+    const std::uint32_t first = DerivedFirstLevel(xp, levels, single, count);
+    return first ? static_cast<int>(first) : -1;
+}
+
+// The LUNUMAB.2DA cells of `row` into `p` (a cell that is not a number: "never").
+void ReadLevelUpRow(const void* rules, const char* row, LevelUpPart& p)
+{
+    int first = -1, change = -1;
+    if (std::sscanf(Cell(rules, kLUNumAb, "FIRST_LEVEL", row), "%d", &first) != 1)
+        first = -1;
+    std::sscanf(Cell(rules, kLUNumAb, "RATE", row), "%f", &p.rate);
+    if (std::sscanf(Cell(rules, kLUNumAb, "CHANGE_LEVEL", row), "%d", &change) != 1)
+        change = -1;
+    std::sscanf(Cell(rules, kLUNumAb, "NEW_RATE", row), "%f", &p.newRate);
+    p.firstLevel = static_cast<std::uint32_t>(first);
+    p.changeLevel = static_cast<std::uint32_t>(change);
+}
+
+// An engine class with career rules (career.cpp): the engine's branches with the LUNUMAB
+// row of a part that has a career name (and a row of that name); -1 when no part has one. The engine's flags stay.
+int CareerLevelUps(const void* rules, const void* type, void* cdsOld, void* cdsNew)
+{
+    const std::uint8_t cls = ClassOf(type);
+    std::uint8_t active = cls, inactive = cls;
+    ActiveInactive(type, &active, &inactive);
+    std::uint8_t parts[3] = {};
+    int count = 1;
+    if (active != cls) {
+        parts[0] = active;
+    } else {
+        count = SubClassesOf(rules, cls, parts);
+        if (count <= 0 || count > 3) {
+            parts[0] = cls;
+            count = 1;
+        }
+    }
+    using GetLevelFn = std::uint8_t (*)(void*, std::uint8_t, std::uint8_t);
+    const auto getLevel = Helper<GetLevelFn>("_ZN13CDerivedStats8GetLevelEhh");
+    if (!getLevel)
+        return -1;
+    LevelUpPart p[3];
+    bool any = false;
+    for (int i = 0; i < count; ++i) {
+        char row[80];
+        if (CareerLevelUpRow(rules, parts[i], count, row, sizeof(row))) {
+            any = true;
+        } else {
+            char name[64];
+            EngineClassName(rules, parts[i], kKitTrueClass, name, sizeof(name));
+            if (count == 1)
+                std::snprintf(row, sizeof(row), "%s", name);
+            else
+                std::snprintf(row, sizeof(row), "MULTI%d%s", count, name);
+        }
+        ReadLevelUpRow(rules, row, p[i]);
+        p[i].oldLevel = getLevel(cdsOld, cls, parts[i]);
+        p[i].newLevel = getLevel(cdsNew, cls, parts[i]);
+    }
+    return any ? LevelUpAbilities(p, count) : -1;
+}
 
 int HookGetNumLevelUpAbilities(const void* rules, const void* type, void* cdsOld, void* cdsNew, std::uint8_t* flags)
 {
+    CareerScope career(type, nullptr, kCareerHLA);
     const Row* r = FindType(type);
-    if (!r || !TablesKnown())
-        return Engine<LevelUpFn>(g_getNumLevelUpAbilities)(rules, type, cdsOld, cdsNew, flags);
+    if (!r || !TablesKnown()) {
+        const int n = Engine<LevelUpFn>(g_getNumLevelUpAbilities)(rules, type, cdsOld, cdsNew, flags);
+        if (r || !TablesKnown())
+            return n;
+        const int c = CareerLevelUps(rules, type, cdsOld, cdsNew);
+        return c >= 0 ? c : n;
+    }
     const Levels oldLevels = LevelsOf(reinterpret_cast<Word>(cdsOld));
     const Levels newLevels = LevelsOf(reinterpret_cast<Word>(cdsNew));
     LevelUpPart parts[3];
     std::uint32_t newLevel[3] = {};
     for (int i = 0; i < r->count; ++i) {
-        char name[64], row[80];
-        EngineClassName(rules, r->sub[i], kKitTrueClass, name, sizeof(name));
-        std::snprintf(row, sizeof(row), "MULTI%d%s", r->count, name);
+        char name[64], multi[80], row[80];
         LevelUpPart& p = parts[i];
-        int first = -1, change = -1;
-        if (std::sscanf(Cell(rules, kLUNumAb, "FIRST_LEVEL", row), "%d", &first) != 1)
-            first = -1;
-        std::sscanf(Cell(rules, kLUNumAb, "RATE", row), "%f", &p.rate);
-        if (std::sscanf(Cell(rules, kLUNumAb, "CHANGE_LEVEL", row), "%d", &change) != 1)
-            change = -1;
-        std::sscanf(Cell(rules, kLUNumAb, "NEW_RATE", row), "%f", &p.newRate);
-        p.firstLevel = static_cast<std::uint32_t>(first);
-        p.changeLevel = static_cast<std::uint32_t>(change);
+        if (CareerLevelUpRow(rules, r->sub[i], r->count, row, sizeof(row))) {
+            ReadLevelUpRow(rules, row, p);
+        } else {
+            EngineClassName(rules, r->sub[i], kKitTrueClass, name, sizeof(name));
+            std::snprintf(multi, sizeof(multi), "MULTI%d%s", r->count, name);
+            int first = -1, change = -1;
+            const char* use = multi;
+            if (OwnCell(rules, kLUNumAb, "FIRST_LEVEL", multi)) {
+                if (std::sscanf(Cell(rules, kLUNumAb, "FIRST_LEVEL", use), "%d", &first) != 1)
+                    first = -1;
+            } else {
+                use = name;
+                first = DerivedLevelUpFirst(rules, name, r->count);
+            }
+            std::sscanf(Cell(rules, kLUNumAb, "RATE", use), "%f", &p.rate);
+            if (std::sscanf(Cell(rules, kLUNumAb, "CHANGE_LEVEL", use), "%d", &change) != 1)
+                change = -1;
+            std::sscanf(Cell(rules, kLUNumAb, "NEW_RATE", use), "%f", &p.newRate);
+            p.firstLevel = static_cast<std::uint32_t>(first);
+            p.changeLevel = static_cast<std::uint32_t>(change);
+        }
         // GetLevel returns a BYTE.
         p.oldLevel = static_cast<std::uint8_t>(oldLevels.level[i]);
         p.newLevel = newLevel[i] = static_cast<std::uint8_t>(newLevels.level[i]);
     }
     *flags = LevelUpFlags(*r, newLevel);
     return LevelUpAbilities(parts, r->count);
+}
+
+// GetLevelUpAbilities(CGameSprite*, int): the LU<abbrev>.2DA rows of the LUABBR.2DA row
+// GetClassString(class, CRE kit) of m_liveTypeAI. An engine multiclass has a table of its own, made of its parts'
+// rows (MultiAbilityMinLevel); an IEX class gets the same list built at run time: the engine's list of every part
+// (m_liveTypeAI's class = the part, CRE kit = the part's kit, PartKitScope), in part order, the rows of later parts
+// that an earlier part already has dropped, spell rows gated as in the engine's tables. Every part's own table is
+// read as it is, so a mod that adds rows to LUFI0, LUSO0, a kit's table... changes the IEX classes too.
+// CGameAbilityList: CPtrArray, m_pData +0x08, m_nSize +0x10; CGameAbility: m_sAbility +0x10
+// (char*), m_nMinLevel +0x18 (the same on Windows: t3::LoadLevelUpAbilities inlined at 0x2418f0 stores MIN_LEV at
+// +0x18 and calls CPtrArray::SetAtGrow with [list + 0x10]). The engine never frees a list's entries (its
+// ~CGameAbilityList is empty); a dropped duplicate is left the same way.
+using AbilitiesFn = void* (*)(const void*, void*, int);
+constexpr std::uint32_t kListData = 0x08, kListSize = 0x10, kAbilityName = 0x10, kAbilityMinLevel = 0x18;
+constexpr const char* kSetAtGrow = "_ZN9CPtrArray9SetAtGrowEiPv";
+Word g_getLevelUpAbilities = 0;
+
+Word ListAt(Word list, int i)
+{
+    return Read<Word>(Read<Word>(list + kListData) + static_cast<Word>(i) * sizeof(Word));
+}
+
+// `delete list` (the entries stay): the virtual deleting destructor, slot 1 of the Itanium vtable (D1, D0;
+// _ZTV16CGameAbilityList 0xcbcb60 + 0x10 = 0x1f36f0, 0x1f3710), slot 0 of the MSVC one (scalar deleting destructor,
+// flags 1 = free; vtable 0x5911b0 -> 0x195930).
+void DeleteList(Word list)
+{
+    const Word vtable = Read<Word>(list);
+#if defined(_WIN32)
+    reinterpret_cast<void (*)(Word, unsigned)>(Read<Word>(vtable))(list, 1);
+#else
+    reinterpret_cast<void (*)(Word)>(Read<Word>(vtable + sizeof(Word)))(list);
+#endif
+}
+
+void* HookGetLevelUpAbilities(const void* rules, void* sprite, int level)
+{
+    CareerScope career(nullptr, sprite, kCareerHLA);  // the HLA table row of a career (career.cpp)
+    const auto engine = Engine<AbilitiesFn>(g_getLevelUpAbilities);
+    static const std::uint32_t live = [] {
+        std::uint32_t off = 0;
+        const TypeDesc* d = engineTypes.Get("CGameSprite");
+        return d && d->Find("m_liveTypeAI", off) ? off : 0;
+    }();
+    using SetAtGrowFn = void (*)(Word, int, Word);
+    const auto setAtGrow = Helper<SetAtGrowFn>(kSetAtGrow);
+    const Word s = reinterpret_cast<Word>(sprite);
+    const Word classAt = s && live ? s + live + kTypeClass : 0;
+    const Row* r = classAt ? Find(Read<std::uint8_t>(classAt)) : nullptr;
+    if (!r || !setAtGrow)
+        return engine(rules, sprite, level);
+    const std::uint8_t cls = Read<std::uint8_t>(classAt);
+    Word merged = 0;
+    for (int i = 0; i < r->count; ++i) {
+        const std::uint8_t sub = r->sub[i];
+        Word list = 0;
+        {
+            PartKitScope kit(sprite, sub);
+            Write<std::uint8_t>(classAt, sub);
+            list = reinterpret_cast<Word>(engine(rules, sprite, level));
+            Write<std::uint8_t>(classAt, cls);
+        }
+        if (!list)
+            continue;
+        const int size = Read<std::int32_t>(list + kListSize);
+        for (int j = 0; j < size; ++j) {
+            const Word ability = ListAt(list, j);
+            const char* name = Read<const char*>(ability + kAbilityName);
+            Write<std::int32_t>(ability + kAbilityMinLevel,
+                                MultiAbilityMinLevel(sub, name, Read<std::int32_t>(ability + kAbilityMinLevel)));
+            if (!merged)
+                continue;
+            bool known = false;
+            const int have = Read<std::int32_t>(merged + kListSize);
+            for (int k = 0; k < have && !known; ++k)
+                known = SameAbility(Read<const char*>(ListAt(merged, k) + kAbilityName), name);
+            if (!known)
+                setAtGrow(merged, have, ability);
+        }
+        if (!merged)
+            merged = list;
+        else
+            DeleteList(list);
+    }
+    return reinterpret_cast<void*>(merged);
 }
 
 // GetProficiencySlots, multiclass branch: the levels of one part (LeadingSub: the
@@ -544,6 +791,10 @@ Word g_getClassProficiency, g_getProficiencyClassIndex;
 using ProfIndexFn = int (*)(const void*, std::uint8_t, std::uint32_t);
 
 } // namespace
+
+// Exported for IEX_Career_Relevel (multiclass_sprite.cpp): the hooked GetNextLevel / GetTHAC0.
+void RulesNextLevel(const void* rules, const void* type, void* cds) { HookGetNextLevel(rules, type, cds); }
+int RulesTHAC0(const void* rules, const void* type, void* cds) { return HookGetTHAC0(rules, type, cds); }
 
 // The creature being created or levelled up (the only callers of GetClassProficiency are those screens,
 // the 2.7.3 binaries),
@@ -725,9 +976,9 @@ int HookGetClassFallenNotice(const void* rules, int cls, int kit, std::uint32_t 
 // GetClassText{Lower,Description,Mixed,Biography} and GetClassBriefDescription find the
 // CLASTEXT row by CLASSID / KITID / FALLEN columns: an IEX class may have no fixed ID, so its row is the one named
 // after the class (the installer adds FIGHTER_SORCERER ...; kits are per part, the row has none). The cell of the
-// engine's column (include/ee/ruletables.h:478-484, brief description 7); no row: the engine's answer (-1).
+// engine's column (brief description 7); no row: the engine's answer (-1).
 using ClassTextFn = int (*)(const void*, int, int, std::uint32_t);
-constexpr std::uint32_t k2DNamesY = 0x18;  // C2DArray::m_pNamesY (include/ee/container.h:651)
+constexpr std::uint32_t k2DNamesY = 0x18;  // C2DArray::m_pNamesY
 
 int ClassTextCell(const void* rules, const Row& r, int column)
 {
@@ -782,6 +1033,8 @@ void RulesTargets(std::vector<HookTarget>& out)
                    Fn(&HookGetClassAPRBonus), &g_getClassAPRBonus});
     out.push_back({"_ZNK11CRuleTables22GetNumLevelUpAbilitiesERK13CAIObjectTypeR13CDerivedStatsS4_Rh",
                    Fn(&HookGetNumLevelUpAbilities), &g_getNumLevelUpAbilities});
+    out.push_back({"_ZNK11CRuleTables19GetLevelUpAbilitiesEP11CGameSpritei", Fn(&HookGetLevelUpAbilities),
+                   &g_getLevelUpAbilities});
     out.push_back({"_ZNK11CRuleTables19GetProficiencySlotsERK13CAIObjectTypeR13CDerivedStatsS4_h",
                    Fn(&HookGetProficiencySlots), &g_getProficiencySlots});
     out.push_back({"_ZNK11CRuleTables16GetAnimationTypeERK13CAIObjectType", Fn(&HookGetAnimationType),

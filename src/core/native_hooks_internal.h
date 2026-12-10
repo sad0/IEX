@@ -78,5 +78,7 @@ bool SadoStealthRevealsAvailable();
 void RegisterItemUsablePoint();
 // morpheus562's Engine-Level Fixpack points (morpheus_fixpack.cpp): registers their installers.
 void RegisterMorpheusFixpackPoints();
+void RegisterSaFeatsPoints();         // sa_feats.cpp
+void OpenLuaSaFeats(lua_State* L);     // sa_feats.cpp: IEX_CreateChar_CompleteHLA
 
 } // namespace iex

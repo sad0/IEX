@@ -361,6 +361,30 @@ function EEex_Sprite_GetCasterLevelForSpell(sprite, resref, includeWildMage)
 	EEex_WriteLString(spellWrapper + 8, string.upper(resref), 8)
 	return sprite:IEX_GetCasterLevel(spellWrapper, includeWildMage and 1 or 0)
 end
+-- EEex method alias (Skills and Abilities M_MOFS.lua: s:getCasterLevelForSpell(res, true)).
+CGameSprite.getCasterLevelForSpell = EEex_Sprite_GetCasterLevelForSpell
+
+-- High-level abilities picked in this session (read-only). The engine keeps them in
+-- CGameSprite.m_lstSelectedLevelUpAbilities (a CPtrArray of CAbilityData*, as under EEex:
+-- s.m_lstSelectedLevelUpAbilities.m_nSize / .m_pData, entry.m_effect.m_pchData:get()).
+-- CScreenCreateChar::CompleteCharacterHighLevelAbilities appends one entry per HLA chosen when the player clicks Done
+-- (character creation of a high-level character, or a level-up); the list is not saved, so after loading a game it is
+-- empty until the next HLA choice (the abilities themselves are the sprite's opcode 171 / 172 / 313 effects).
+-- Returns { {ability = 'GA_SPPR721', kind = 'GA', resref = 'SPPR721'}, ... } in selection order.
+function IEX_Sprite_GetSelectedHLAs(sprite)
+	local out = {}
+	local list = sprite and sprite.m_lstSelectedLevelUpAbilities
+	if not list then return out end
+	local data = EEex_UDToPtr(list.m_pData)
+	for i = 0, list.m_nSize - 1 do
+		local entry = EEex_PtrToUD(data + i * EEex_PointerSize, 'Pointer<CAbilityData>').reference
+		local text = entry and entry.m_effect.m_pchData:get() or ''
+		if text ~= '' then
+			out[#out + 1] = { ability = text, kind = text:sub(1, 2):upper(), resref = text:sub(4):upper() }
+		end
+	end
+	return out
+end
 
 -- --- Engine timer: logic updates per second ("Maximum Frame Rate", game speed) ---
 

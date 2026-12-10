@@ -10,6 +10,8 @@
 # game:GetPartyGold()...) need no record: IEX objects reach them through the tolua bridge (lua_objects.cpp).
 CInfGame UnselectAll _ZN8CInfGame11UnselectAllEv void
 CInfGame SelectCharacter _ZN8CInfGame15SelectCharacterEih i32 i32 bool
+# CInfGame::SelectToolbar: the action bar of the selection (Skills and Abilities M_MOFS.lua game:SelectToolbar()).
+CInfGame SelectToolbar _ZN8CInfGame13SelectToolbarEv void
 CInfinity SetViewPosition _ZN9CInfinity15SetViewPositionEiih i32 i32 i32 bool
 CGameArea OnActionButtonClickGround _ZN9CGameArea25OnActionButtonClickGroundERK6CPoint void pointref
 CGameObject virtual_OnActionButton vt:IEX_VtOff_OnActionButton void pointref

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 // One kit per part of an IEX class (docs/MULTICLASS.md, "Kits"). The engine has one kit per creature (CRE +0x244,
 // CCreatureFileHeader m_mageSpecUpperWord / m_mageSpecialization); an IEX creature keeps one kit there and up to two
@@ -30,7 +31,7 @@ constexpr int kKitListClass = 7;
 constexpr int kKitListKitIds = 8;
 constexpr const char* kKitLocals[] = {"IEXMCKIT2", "IEXMCKIT3"};
 
-// CRuleTables::m_tKitList (include/ee/ruletables.h:810, EE_CHECK_OFFSET line 1293); the same on Windows (the
+// CRuleTables::m_tKitList; the same on Windows (the
 // CRuleTables constructor, Baldur.exe 0x2367ae; see multiclass_rules.cpp).
 constexpr std::uint32_t kKitList = 0x2610;
 
@@ -91,6 +92,37 @@ int LocalInt(Word sprite, const char* name)
     return 0;
 }
 
+// LOCALS string of a creature (CVariable::m_stringValue, 32 characters, saved with it) into `out`, "" for none.
+void LocalString(Word sprite, const char* name, char* out, std::size_t size)
+{
+    out[0] = 0;
+    const KitLayout& l = Layout();
+    static const std::uint32_t stringValue = [] {
+        std::uint32_t off = 0;
+        const TypeDesc* var = engineTypes.Get("CVariable");
+        return var && var->Find("m_stringValue", off) ? off : 0;
+    }();
+    if (!l.ok || !stringValue || !sprite || size == 0)
+        return;
+    const Word hash = Read<Word>(sprite + l.locals);
+    if (!hash)
+        return;
+    const Word entries = Read<Word>(hash + l.entries);
+    const std::int32_t count = Read<std::int32_t>(hash + l.count);
+    for (std::int32_t i = 0; entries && i < count; ++i) {
+        const Word entry = entries + static_cast<Word>(i) * l.varSize;
+        const char* n = reinterpret_cast<const char*>(entry + l.name);
+        if (n[0] && SameName(n, name)) {
+            const char* text = reinterpret_cast<const char*>(entry + stringValue);
+            std::size_t k = 0;
+            for (; k + 1 < size && k < 32 && text[k]; ++k)
+                out[k] = text[k];
+            out[k] = 0;
+            return;
+        }
+    }
+}
+
 int KitRows(const void* rules)
 {
     return Read<std::int16_t>(reinterpret_cast<Word>(rules) + kKitList + 0x32);
@@ -146,6 +178,11 @@ int SpriteLocalInt(Word sprite, const char* name)
     return Layout().ok ? LocalInt(sprite, name) : 0;
 }
 
+void SpriteLocalString(Word sprite, const char* name, char* out, std::size_t size)
+{
+    LocalString(sprite, name, out, size);
+}
+
 // CLASS of the KITLIST row whose ROWNAME is `name` (case-insensitive), -1 when no kit has that name.
 int KitClassOfRowName(const void* rules, const char* name)
 {
@@ -196,12 +233,12 @@ void HookRemoveClassAbilities(void* sprite, std::uint8_t cls, std::int16_t level
 }
 
 // GetClassAbilityTable(class, kit) uses the kit only when its KITLIST CLASS is `class`: for a part of an IEX
-// creature, the kit of that part.
+// creature or of one of the engine's multiclasses (KitPartsOf), the kit of that part.
 const void* HookGetClassAbilityTable(const void* rules, std::uint8_t cls, std::uint32_t kit)
 {
     const auto engine = reinterpret_cast<const void* (*)(const void*, std::uint8_t, std::uint32_t)>(
         g_getClassAbilityTable);
-    if (t_abilitySprite && Find(ClassOfSprite(t_abilitySprite)))
+    if (t_abilitySprite && KitPartsOf(ClassOfSprite(t_abilitySprite)))
         kit = PartKit(t_abilitySprite, rules, cls);
     return engine(rules, cls, kit);
 }
@@ -212,15 +249,16 @@ std::uint32_t HookGetKitMask(void* sprite)
 {
     const std::uint32_t engine = reinterpret_cast<std::uint32_t (*)(void*)>(g_getKitMask)(sprite);
     const auto self = reinterpret_cast<Word>(sprite);
-    if (!Find(ClassOfSprite(self)) || !Layout().ok || !kKitList)
+    const Row* r = KitPartsOf(ClassOfSprite(self));
+    if (!r || !Layout().ok || !kKitList)
         return engine;
     const void* rules = GameRules();
     if (!rules)
         return engine;
     // Restrictive (default): OR of the kits' masks. Additive (option): only what every part forbids, a part
     // without kit forbidding nothing.
-    const Row* r = Find(ClassOfSprite(self));
-    const bool additive = Opt().items == ItemRule::Additive;
+    // The option is for IEX classes only: the engine's multiclasses keep the engine's item rule.
+    const bool additive = Opt().items == ItemRule::Additive && Find(ClassOfSprite(self)) != nullptr;
     std::uint32_t mask = additive ? 0xffffffffu : 0;
     bool any = false;
     for (int i = 0; i < r->count; ++i) {
@@ -253,6 +291,28 @@ AbilityScope::~AbilityScope()
     t_abilitySprite = saved_;
 }
 
+const Row* KitPartsOf(std::uint8_t cls)
+{
+    if (const Row* r = Find(cls))
+        return r;
+    static const auto rows = [] {
+        std::vector<Row> out(kVanillaMultis);
+        for (int i = 0; i < kVanillaMultis; ++i) {
+            Row& r = out[static_cast<std::size_t>(i)];
+            r.defaultId = kVanillaMultiIds[i];
+            for (std::uint8_t c : kVanillaMultiParts[i].sub)
+                if (c)
+                    r.sub[r.count++] = c;
+            std::snprintf(r.name, sizeof(r.name), "%s", kVanillaMultiParts[i].name);
+        }
+        return out;
+    }();
+    for (int i = 0; i < kVanillaMultis; ++i)
+        if (kVanillaMultiIds[i] == cls)
+            return &rows[static_cast<std::size_t>(i)];
+    return nullptr;
+}
+
 const void* GameRules()
 {
     const KitLayout& l = Layout();
@@ -268,13 +328,19 @@ std::uint32_t PartKit(Word sprite, const void* rules, std::uint8_t sub)
     const std::uint32_t base = BaseKitOf(sprite);
     if (!kKitList || !rules)
         return base;
-    if (KitClass(rules, base) == sub)
+    const int baseClass = KitClass(rules, base);
+    if (baseClass == sub)
         return base;
     for (const char* name : kKitLocals) {
         const std::uint32_t kit = RowKit(rules, LocalInt(sprite, name));
         if (kit && KitClass(rules, kit) == sub)
             return kit;
     }
+    // A CRE kit of no single part (a mod's kit of a whole multiclass, KITLIST CLASS 13 for Artisan's Arcane Trickster,
+    // or no KITLIST row): every part gets the engine's own value.
+    const Row* r = KitPartsOf(ClassOfSprite(sprite));
+    if (base != kKitTrueClass && (!r || IndexOf(*r, static_cast<std::uint8_t>(baseClass)) < 0))
+        return base;
     return kKitTrueClass;
 }
 

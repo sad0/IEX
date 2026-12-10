@@ -51,6 +51,8 @@ enum Point : int {
     kMoSummonPools, kMoScribeSchool, kMoCoastFog, kMoSeqRange, kMoSimulacrumBook, kMoBoltPath, kMoShieldDelivery,
     kMoShieldCheck, kMoBackstabDex, kMoNpcItemSlot, kMoTriggerScope,
     kMoSaveFeedback, kMoNpcLevel, kMoWeaponHand, kMoBlindDeath, kMoTimeStop,
+    // Skills and Abilities' 3.5 feats (sa_feats.cpp)
+    kPointBlankDefender, kRangedMeleePenalty, kBackstabMultiplied, kTickEffectAdd,
     // spell lists (spell_slots.cpp, spell_lists.cpp)
     kSpellSlots99, kSpellLists,
     // rendering (hd_tiles.cpp)

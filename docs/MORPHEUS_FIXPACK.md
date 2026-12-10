@@ -1,5 +1,7 @@
 # morpheus-tweaks #11 (Engine-Level Fixpack) and #12 (Time Stop Timers) under IEX
 
+Skills and Abilities #600 (3.5 Edition feats): see docs/SA_FEATS.md.
+
 Inventory of the engine patches of morpheus562's morpheus-tweaks components 11 and 12, and what IEX does or would need
 for each. Sources: the mod's own files only (`engine-fixpack/*.lua`, `*.db`, `components/engine_fixpack.tpa`,
 `components/time_stop.tpa`), the engine symbols of ee-decomp-private, docs/CLEAN_ROOM.md. Game: BG2EE 2.7.3.

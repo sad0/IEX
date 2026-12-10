@@ -1,5 +1,5 @@
 -- IEX race & class screen at character creation (docs/MULTICLASS.md, "Creation"; menus ui/IEXRC.menu for the
--- game's UI, ui/IEXRCU.menu for Infinity UI++).
+-- game's UI, ui/IEXRCU.menu for Infinity UI++, ui/IEXRCL.menu for lefreut's Enhanced UI).
 --
 -- With the multiclass module on (IEX_Features.multiclass > 0), the race step's screen (CHARGEN_RACE, opened by the
 -- engine at step 3) is covered by IEX's own screen: race | 1 to 3 base classes | class kits | alignment |
@@ -14,6 +14,9 @@
 --     IEXMCKIT2 / IEXMCKIT3 (KITLIST rows, src/core/multiclass_kits.cpp).
 -- Alignments: those ALIGNMNT.2DA allows for every class part (or its kit's row). When no alignment fits them all,
 -- the character is still made, with the most virtuous alignment any part allows (LG NG CG LN N CN LE NE CE).
+-- Mod class choices (IEX_RaceClass_AddChoice, docs/MODDERS.md "Race & Class choices"): a mod adds a row under a base
+-- class (Skills and Abilities' Favored Soul under Cleric). It is that base class for the engine, alone or as a part
+-- of a multiclass; the mod gets its key on Done (onConfirm) and is told when the player backs out (onCancel).
 
 local M = IEX_MulticlassUI or {}
 IEX_MulticlassUI = M
@@ -27,7 +30,7 @@ local BASE = {
 	{ id = 1, row = 'MAGE' }, { id = 19, row = 'SORCERER' }, { id = 20, row = 'MONK' },
 	{ id = 4, row = 'THIEF' }, { id = 5, row = 'BARD' },
 }
-local MAGE = 1
+local MAGE, SORCERER = 1, 19
 
 -- The game's multiclasses (CLASS.IDS), used when the classes picked are exactly their parts.
 local VANILLA = {
@@ -67,6 +70,7 @@ local TEXT = {
 	pickAlign = 'Pick an alignment.',
 	forced = 'No alignment fits all these classes: %s is given (the most virtuous one any of them allows).',
 	ready = 'Class: %s',
+	noChoice = '%s cannot be part of this class.',
 }
 function IEXRC_Text(key) return TEXT[key] or key end
 
@@ -83,8 +87,22 @@ local function strref(n)
 end
 
 -- Some CLASTEXT MIXED strings are lower case (FIGHTER, MAGE in 2.7.3): capitalized like the others.
+-- CLASTEXT names hold the engine's <MAGESCHOOL> and <FIGHTERTYPE> tokens ("<MAGESCHOOL> / Thief"), which the engine
+-- fills from a creature's kit (CRuleTables::GetClassString) and which
+-- are empty or stale on the race step. They get the engine's own defaults (strrefs 0xf00428 "Mage", 0xf00461
+-- "Fighter") before a class name is fetched.
+local function setClassTokens()
+	if type(Infinity_SetToken) ~= 'function' then return end
+	for token, ref in pairs({ MAGESCHOOL = 0xf00428, FIGHTERTYPE = 0xf00461 }) do
+		local v = Infinity_FetchString and Infinity_FetchString(ref) or ''
+		if v == '' or v:find('<', 1, true) then v = token == 'MAGESCHOOL' and 'Mage' or 'Fighter' end
+		Infinity_SetToken(token, v)
+	end
+end
+
 local function className(row)
 	local t = load2DA('CLASTEXT')
+	setClassTokens()
 	local s = t and strref(t:getAtLabels('MIXED', row)) or ''
 	if s == '' then s = row end
 	return (s:gsub('^%l', string.upper))
@@ -113,10 +131,99 @@ end
 -- --- state ---
 
 M.picked = M.picked or {}   -- base class IDs in pick order
-M.kits = M.kits or {}       -- [kit key] = KITLIST row (0 = none): the part's class ID, or 'v' for a game multiclass
+M.kits = M.kits or {}       -- [kit key] = KITLIST row (0 = none): the part's class ID
 M.race = M.race             -- race ID, nil before one is picked
 M.align = M.align           -- alignment ID
 M.help = M.help or ''
+M.variant = M.variant or {} -- [base class ID] = key of the mod choice picked for that part
+M.choices = M.choices or {} -- mod choices, registration order
+M.confirmed = M.confirmed or {} -- { {choice, info} } given to onConfirm, waiting for acceptance or cancel
+
+-- --- mod class choices ---
+
+local function text(v)
+	if type(v) == 'number' then return strref(v) end
+	return v ~= nil and tostring(v) or ''
+end
+
+local function choiceByKey(key)
+	for _, c in ipairs(M.choices) do if c.key == key then return c end end
+	return nil
+end
+
+-- IEX_RaceClass_AddChoice{ key = 'MOFS', base = 3, name = 'Favored Soul' (or a strref), desc = ...,
+--   kits = false (default: the part takes no kit; true: the base class's kits),
+--   allows = function(info) -> bool (optional: may this class hold the choice? info = {kind, class, name, parts}),
+--   onConfirm = function(info), onCancel = function(info) }
+-- Registering a key again replaces it (menu reloads). Returns true, or false + a reason.
+function IEX_RaceClass_AddChoice(def)
+	if type(def) ~= 'table' or type(def.key) ~= 'string' or def.key == '' then return false, 'key' end
+	local base = tonumber(def.base)
+	if not base or not baseOf(base) then return false, 'base' end
+	local c = { key = def.key, base = base, name = def.name, desc = def.desc, kits = def.kits == true,
+		allows = def.allows, title = def.title, onConfirm = def.onConfirm, onCancel = def.onCancel }
+	for i, old in ipairs(M.choices) do
+		if old.key == c.key then M.choices[i] = c return true end
+	end
+	M.choices[#M.choices + 1] = c
+	log(('class choice %s added under %s'):format(c.key, baseOf(base).row))
+	return true
+end
+
+function IEX_RaceClass_RemoveChoice(key)
+	for i, c in ipairs(M.choices) do
+		if c.key == key then table.remove(M.choices, i) return true end
+	end
+	return false
+end
+
+-- The keys picked on the screen (before Done) or given to onConfirm (after), by base class ID.
+function IEX_RaceClass_GetChoices()
+	local out = {}
+	for base, key in pairs(M.variant) do out[base] = key end
+	return out
+end
+
+-- Version of the Race & Class extension API (1: AddChoice / RemoveChoice / GetChoices, onConfirm / onCancel).
+IEX_RaceClass_API = 1
+
+local function optionInfo(o)
+	local parts = {}
+	for i, s in ipairs(o.sub) do parts[i] = s end
+	return { kind = o.kind, class = o.id, name = o.row, parts = parts }
+end
+
+local function choiceAllows(c, o)
+	if not c.allows then return true end
+	local ok, r = pcall(c.allows, optionInfo(o))
+	if not ok then log(c.key .. ' allows: ' .. tostring(r)) return false end
+	return r == true
+end
+
+-- Every picked mod choice accepts the option.
+local function variantsAllow(o, variant)
+	for base, key in pairs(variant or M.variant) do
+		local c = choiceByKey(key)
+		if c and not choiceAllows(c, o) then return false, c end
+	end
+	return true
+end
+
+local function callChoice(c, fn, info)
+	local f = c[fn]
+	if type(f) ~= 'function' then return end
+	local ok, err = pcall(f, info)
+	if not ok then log(c.key .. ' ' .. fn .. ': ' .. tostring(err)) end
+end
+
+-- Tells the mods their confirmed choice is gone: Back (sprite nil), or Race & Class opened again for the same
+-- character. Choices of another character (accepted, or left by a new game) are dropped without a call.
+local function cancelConfirmed(sprite)
+	for _, e in ipairs(M.confirmed) do
+		if sprite == nil or e.info.sprite == sprite then callChoice(e.choice, 'onCancel', e.info) end
+	end
+	M.confirmed = {}
+end
 
 local function isPicked(id)
 	for i, p in ipairs(M.picked) do if p == id then return i end end
@@ -199,7 +306,7 @@ local function subraceCommitHook()
 	local orig = mosrCommitRace
 	M.mosrCommit = orig
 	mosrCommitRace = function(...)
-		if onStack('IEXRC') or onStack('IEXRCU') then
+		if onStack('IEXRC') or onStack('IEXRCU') or onStack('IEXRCL') then
 			M.subrace = mosrChosen
 			if M.refresh then M.refresh() end
 			return
@@ -232,6 +339,35 @@ end
 
 -- ALIGNMNT.2DA rows of the picks: the kit's row when the table has one (CRuleTables::IsValidAlignment reads
 -- GetClassString(class, kit)), else the class's.
+-- One kit per class part: an IEX class, or one of the game's multiclasses (the engine gives these no kit: KITTABLE
+-- names K_FM_* tables that do not exist in 2.7.3; IEX keeps their parts' kits as for an IEX class, see KitPartsOf in
+-- src/core/multiclass_kits.cpp).
+local function perPart(o) return o ~= nil and (o.kind == 'iex' or o.kind == 'vanilla') end
+
+-- Kits of a whole game multiclass (none in the game; mods add some: Artisan's Arcane Trickster, KITLIST CLASS 13
+-- MAGE_THIEF): offered when the picks hold that multiclass's parts, for those parts together (Druid/Mage/Thief:
+-- Arcane Trickster for mage + thief, a druid kit apart). Kit key 'mc:<row>'. Such a kit goes in the creature; IEX
+-- gives it to every part that has no kit of its own (PartKit, src/core/multiclass_kits.cpp).
+local function comboOf(key)
+	if type(key) ~= 'string' or key:sub(1, 3) ~= 'mc:' then return nil end
+	for _, v in ipairs(VANILLA) do if v.row == key:sub(4) then return v end end
+	return nil
+end
+
+local function covers(v, part)
+	for _, s in ipairs(v.sub) do if s == part then return true end end
+	return false
+end
+
+-- The picked whole-multiclass kit: its multiclass and KITLIST row, or nil.
+local function activeCombo()
+	for key, row in pairs(M.kits) do
+		local v = comboOf(key)
+		if v and (row or 0) > 0 then return v, row end
+	end
+	return nil
+end
+
 local function alignRows(o)
 	local t, kitList = load2DA('ALIGNMNT'), load2DA('KITLIST')
 	local rows = {}
@@ -244,10 +380,14 @@ local function alignRows(o)
 		end
 		return classRow
 	end
-	if o.kind == 'iex' then
-		for _, p in ipairs(M.picked) do rows[#rows + 1] = rowFor(baseOf(p).row, M.kits[p]) end
+	if perPart(o) then
+		local v, row = activeCombo()
+		if v then rows[#rows + 1] = rowFor(v.row, row) end
+		for _, p in ipairs(M.picked) do
+			if not (v and covers(v, p)) then rows[#rows + 1] = rowFor(baseOf(p).row, M.kits[p]) end
+		end
 	else
-		rows[1] = rowFor(o.row, M.kits[o.kind == 'vanilla' and 'v' or o.id])
+		rows[1] = rowFor(o.row, M.kits[o.id])
 	end
 	return rows
 end
@@ -291,12 +431,32 @@ local function rebuildKits(o)
 		for _, k in ipairs(iexrcKits) do if not k.header and k.key == key and k.row == cur then valid = true end end
 		if not valid then M.kits[key] = none and 0 or (kits[1] and kits[1].row or 0) end
 	end
-	if o and o.kind == 'vanilla' then
-		group('v', o.row, o.row, classDesc(o.row))
-	else
+	if perPart(o) then
+		for _, v in ipairs(VANILLA) do
+			local inPicks = #v.sub <= #M.picked
+			for _, s2 in ipairs(v.sub) do if not isPicked(s2) then inPicks = false end end
+			local kits = inPicks and kitsOf(v.row) or {}
+			if #kits > 0 then
+				local key = 'mc:' .. v.row
+				iexrcKits[#iexrcKits + 1] = { header = true, key = key, name = className(v.row), desc = classDesc(v.row) }
+				iexrcKits[#iexrcKits + 1] = { key = key, row = 0, name = TEXT.none, desc = classDesc(v.row) }
+				for _, k in ipairs(kits) do iexrcKits[#iexrcKits + 1] = { key = key, row = k.row, name = k.name, desc = k.desc } end
+				if M.kits[key] == nil then M.kits[key] = 0 end
+			end
+		end
+	end
+	do
 		for _, p in ipairs(M.picked) do
 			local b = baseOf(p)
-			group(p, b.row, b.row, classDesc(b.row))
+			local c = M.variant[p] and choiceByKey(M.variant[p])
+			if c and not c.kits then
+				local desc = text(c.desc)
+				iexrcKits[#iexrcKits + 1] = { header = true, key = p, name = text(c.name), desc = desc }
+				iexrcKits[#iexrcKits + 1] = { key = p, row = 0, name = TEXT.none, desc = desc }
+				M.kits[p] = 0
+			else
+				group(p, b.row, b.row, classDesc(b.row))
+			end
 		end
 	end
 	for key in pairs(M.kits) do
@@ -317,7 +477,11 @@ local function refresh()
 			if #o.sub == #M.picked and holds(o, M.picked) then M.cur = o break end
 		end
 		if not M.cur then M.why = TEXT.noCombo
-		elseif not raceAllows(M.cur) then M.cur, M.why = nil, TEXT.noRace:format(raceName()) end
+		elseif not raceAllows(M.cur) then M.cur, M.why = nil, TEXT.noRace:format(raceName())
+		else
+			local ok, c = variantsAllow(M.cur)
+			if not ok then M.cur, M.why = nil, TEXT.noChoice:format(text(c.name)) end
+		end
 	end
 	-- classes that can still join: some class of the race holds the picks and this class
 	M.allowed = {}
@@ -327,7 +491,24 @@ local function refresh()
 			local set = { b.id }
 			for _, p in ipairs(M.picked) do set[#set + 1] = p end
 			for _, o in ipairs(M.opts) do
-				if holds(o, set) and raceAllows(o) then M.allowed[b.id] = true break end
+				if holds(o, set) and raceAllows(o) and variantsAllow(o) then M.allowed[b.id] = true break end
+			end
+		end
+	end
+	-- mod choices: allowed when some class of the race holds the picks and the base class and accepts the choice
+	M.allowedChoice = {}
+	for _, c in ipairs(M.choices) do
+		local n = isPicked(c.base)
+		if n or #M.picked < 3 then
+			local set = { c.base }
+			local variant = { [c.base] = c.key }
+			for _, p in ipairs(M.picked) do
+				if p ~= c.base then set[#set + 1] = p variant[p] = M.variant[p] end
+			end
+			for _, o in ipairs(M.opts) do
+				if holds(o, set) and raceAllows(o) and variantsAllow(o, variant) then
+					M.allowedChoice[c.key] = true break
+				end
 			end
 		end
 	end
@@ -346,6 +527,7 @@ local function prune()
 		if fits then return end
 		local id = table.remove(M.picked)
 		M.kits[id] = nil
+		M.variant[id] = nil
 	end
 end
 
@@ -355,7 +537,16 @@ function IEXRC_UIPP()
 	return type(rgChargenSteps) == 'function'
 end
 
-local function menuName() return IEXRC_UIPP() and 'IEXRCU' or 'IEXRC' end
+-- lefreut's Enhanced UI (LeUI, all three skins): its UI.MENU defines LeUI_uiStrings.
+function IEXRC_LeUI()
+	return type(LeUI_uiStrings) == 'table'
+end
+
+local function menuName()
+	if IEXRC_UIPP() then return 'IEXRCU' end
+	if IEXRC_LeUI() then return 'IEXRCL' end
+	return 'IEXRC'
+end
 
 function IEXRC_Active()
 	return IEX_Features ~= nil and (IEX_Features.multiclass or 0) > 0 and M.loaded == true
@@ -370,18 +561,27 @@ function IEXRC_OnOpen()
 	for i, r in ipairs(iexrcRaces) do
 		if c and r.id == c.race and not M.raceRow then M.race, M.raceRow, iexrcRaceRow = r.id, i, i end
 	end
-	M.picked, M.kits, M.align, M.help, M.opts = {}, {}, nil, '', nil
+	-- Race & Class again for the same character: the mods' confirmed choices are replaced
+	cancelConfirmed(c and c.sprite or nil)
+	M.picked, M.kits, M.align, M.help, M.opts, M.variant = {}, {}, nil, '', nil, {}
 	iexrcBase = {}
-	for i, b in ipairs(BASE) do iexrcBase[i] = b end
+	for _, b in ipairs(BASE) do
+		iexrcBase[#iexrcBase + 1] = b
+		for _, ch in ipairs(M.choices) do
+			if ch.base == b.id then iexrcBase[#iexrcBase + 1] = { id = b.id, row = b.row, choice = ch } end
+		end
+	end
 	iexrcBaseRow, iexrcKitRow, iexrcAlignRow = nil, nil, nil
 	refresh()
 end
 
 local function closeScreen()
-	for _, n in ipairs({ 'IEXRC', 'IEXRCU' }) do if onStack(n) then Infinity_PopMenu(n) end end
+	for _, n in ipairs({ 'IEXRC', 'IEXRCU', 'IEXRCL' }) do if onStack(n) then Infinity_PopMenu(n) end end
 end
 
 function IEXRC_Back()
+	cancelConfirmed(nil)
+	M.variant = {}
 	closeScreen()
 	if onStack('POPUP_INFO') then Infinity_PopMenu('POPUP_INFO') end
 	if onStack('CHARGEN_RACE') then Infinity_PopMenu('CHARGEN_RACE') end
@@ -431,31 +631,49 @@ function IEXRC_RaceClick()
 	end
 end
 
+-- A row is picked when its base class is, with this row's choice (nil = the plain class).
+local function rowPicked(b)
+	local n = isPicked(b.id)
+	if not n then return nil end
+	return (M.variant[b.id] == (b.choice and b.choice.key or nil)) and n or nil
+end
+
 function IEXRC_BaseText(row)
 	local b = iexrcBase and iexrcBase[row]
 	if not b then return '' end
-	local n = isPicked(b.id)
-	return (n and ('[' .. n .. '] ') or '') .. className(b.row)
+	local n = rowPicked(b)
+	local name = b.choice and text(b.choice.name) or className(b.row)
+	return (n and ('[' .. n .. '] ') or '') .. name
 end
 
 function IEXRC_BaseAllowed(row)
 	local b = iexrcBase and iexrcBase[row]
-	return b ~= nil and M.allowed ~= nil and M.allowed[b.id] == true
+	if b == nil or M.allowed == nil then return false end
+	if not b.choice then return M.allowed[b.id] == true end
+	return M.allowedChoice ~= nil and M.allowedChoice[b.choice.key] == true
 end
 
 function IEXRC_BaseSel(row)
 	local b = iexrcBase and iexrcBase[row]
-	return b ~= nil and isPicked(b.id) ~= nil
+	return b ~= nil and rowPicked(b) ~= nil
 end
 
 function IEXRC_BaseClick()
 	local b = iexrcBase and iexrcBase[iexrcBaseRow]
 	if not b then return end
-	M.help = classDesc(b.row)
+	M.help = b.choice and text(b.choice.desc) or classDesc(b.row)
 	if not IEXRC_BaseAllowed(iexrcBaseRow) then return end
+	local key = b.choice and b.choice.key or nil
 	local n = isPicked(b.id)
-	if n then table.remove(M.picked, n)
-	elseif #M.picked < 3 then M.picked[#M.picked + 1] = b.id end
+	if n and M.variant[b.id] == key then
+		table.remove(M.picked, n)
+		M.variant[b.id] = nil
+	elseif n then
+		M.variant[b.id] = key                  -- Cleric <-> Favored Soul: same part, other choice
+	elseif #M.picked < 3 then
+		M.picked[#M.picked + 1] = b.id
+		M.variant[b.id] = key
+	end
 	refresh()
 end
 
@@ -464,6 +682,12 @@ function IEXRC_KitText(row)
 	if not k then return '' end
 	if k.header then return k.name end
 	return (M.kits[k.key] == k.row and '> ' or '   ') .. k.name
+end
+
+-- The kit row's name without the pick mark (LeUI's screen shows the pick with the row's frame and color).
+function IEXRC_KitName(row)
+	local k = iexrcKits and iexrcKits[row]
+	return k and k.name or ''
 end
 
 function IEXRC_KitIsHeader(row)
@@ -482,6 +706,17 @@ function IEXRC_KitClick()
 	M.help = k.desc
 	if k.header then return end
 	M.kits[k.key] = k.row
+	-- a kit of the whole multiclass and the parts' kits exclude each other
+	if k.row > 0 then
+		local v = comboOf(k.key)
+		for key in pairs(M.kits) do
+			local other = comboOf(key)
+			if key ~= k.key then
+				if v and (other or covers(v, key)) then M.kits[key] = 0 end     -- whole-multiclass kit: one, its parts none
+				if not v and other and covers(other, k.key) then M.kits[key] = 0 end  -- a part's kit: no whole kit over it
+			end
+		end
+	end
 	refreshAlignments(M.cur)
 end
 
@@ -502,8 +737,26 @@ function IEXRC_AlignClick()
 	M.help = strref(a.desc)
 end
 
+-- The class name shown for the picks: a mod choice's title (or its name, for a single class), else the game's.
+local function curTitle(o)
+	local names = {}
+	for _, p in ipairs(M.picked) do
+		local c = M.variant[p] and choiceByKey(M.variant[p])
+		if c then
+			if type(c.title) == 'function' then
+				local ok, t = pcall(c.title, optionInfo(o))
+				if ok and t then return text(t) end
+			end
+			names[#names + 1] = text(c.name)
+		end
+	end
+	if #names == 0 then return className(o.row) end
+	if #o.sub == 1 then return names[1] end
+	return className(o.row) .. ' (' .. table.concat(names, ', ') .. ')'
+end
+
 function IEXRC_Help()
-	local head = M.cur and TEXT.ready:format(className(M.cur.row)) or ''
+	local head = M.cur and TEXT.ready:format(curTitle(M.cur)) or ''
 	local body = (M.help and M.help ~= '') and M.help or (M.why or '')
 	if head == '' then return body end
 	return body ~= '' and (head .. '\n\n' .. body) or head
@@ -559,14 +812,20 @@ local function setKitRows(o, creatureKit)
 		end
 		return { name = name or -1, desc = desc or -1, id = row, kit = row }
 	end
-	if o.kind == 'iex' then
-		local descRef = t and tonumber(t:getAtLabels('DESCSTR', o.name))
+	if perPart(o) then
+		local descRef = t and tonumber(t:getAtLabels('DESCSTR', o.row))
 		if descRef and descRef <= 0 then descRef = nil end
 		local list, current = {}, 1
+		local v, comboRow = activeCombo()
+		if v then
+			list[1] = entry(v.row, comboRow)
+		end
 		for _, p in ipairs(M.picked) do
-			local row = M.kits[p] or 0
-			list[#list + 1] = entry(baseOf(p).row, row, descRef)
-			if row > 0 and row == creatureKit then current = #list end
+			if not (v and covers(v, p)) then
+				local row = M.kits[p] or 0
+				list[#list + 1] = entry(baseOf(p).row, row, descRef)
+				if row > 0 and row == creatureKit then current = #list end
+			end
 		end
 		chargen.kit, currentChargenKit = list, current
 		return
@@ -590,6 +849,23 @@ local function setAlignmentRows()
 	end
 end
 
+-- Which kit goes in the creature (CRE) and which in LOCALS IEXMCKIT2 / IEXMCKIT3. The engine reads the CRE kit for
+-- the wizard book: a specialist's school, and one more wizard spell per level for any CRE kit other than none
+-- (CRuleTables::GetMaxMemorizedSpellsMage). So the mage or sorcerer
+-- part's kit goes in the creature; with a wizard part that has no kit, the creature keeps no kit (every kit in
+-- LOCALS, at most two then); without a wizard part, the first kit. kits = { {class, row} } in pick order.
+function IEXMC_SplitKits(picked, kits)
+	local wizardPart = false
+	for _, p in ipairs(picked) do if p == MAGE or p == SORCERER then wizardPart = true end end
+	local cre, others = nil, {}
+	for _, k in ipairs(kits) do
+		if not cre and (k.class == MAGE or k.class == SORCERER) then cre = k end
+	end
+	if not cre and not wizardPart then cre = kits[1] end
+	for _, k in ipairs(kits) do if k ~= cre then others[#others + 1] = k end end
+	return cre, others
+end
+
 function IEXRC_Apply()
 	local o = M.cur
 	if not o or not M.align then return end
@@ -610,24 +886,27 @@ function IEXRC_Apply()
 	end
 	cs:OnClassSelectButtonClick(id)
 	local creatureKit = 0
-	if o.kind == 'iex' then
+	if perPart(o) then
 		local creation = IEX_Multiclass_Creation and IEX_Multiclass_Creation()
 		local kits = {}
+		local combo, comboRow = activeCombo()
 		for _, p in ipairs(M.picked) do
-			if (M.kits[p] or 0) > 0 then kits[#kits + 1] = { class = p, row = M.kits[p] } end
+			if (M.kits[p] or 0) > 0 and not (combo and covers(combo, p)) then kits[#kits + 1] = { class = p, row = M.kits[p] } end
 		end
-		table.sort(kits, function(a, b) return a.class == MAGE and b.class ~= MAGE end)
-		if kits[1] then cs:OnKitSelectButtonClick(kits[1].row) creatureKit = kits[1].row end
+		local creKit, others = IEXMC_SplitKits(M.picked, kits)
+		-- a whole-multiclass kit goes in the creature, the other part's kit in LOCALS
+		if combo then creKit, others = { row = comboRow }, kits end
+		if creKit then cs:OnKitSelectButtonClick(creKit.row) creatureKit = creKit.row end
 		local sprite = creation and EEex_GameObject_Get and EEex_GameObject_Get(creation.sprite)
 		if sprite then
-			EEex_Sprite_SetLocalInt(sprite, 'IEXMCKIT2', kits[2] and kits[2].row or 0)
-			EEex_Sprite_SetLocalInt(sprite, 'IEXMCKIT3', kits[3] and kits[3].row or 0)
-		elseif kits[2] then
+			EEex_Sprite_SetLocalInt(sprite, 'IEXMCKIT2', others[1] and others[1].row or 0)
+			EEex_Sprite_SetLocalInt(sprite, 'IEXMCKIT3', others[2] and others[2].row or 0)
+		elseif others[1] then
 			log('no character on the creation screen: the kits of the other classes were not kept')
 		end
-		log(('%s (class %d) picked at character creation'):format(o.name, id))
+		log(('%s (class %d) picked at character creation'):format(o.row, id))
 	else
-		creatureKit = M.kits[o.kind == 'vanilla' and 'v' or o.id] or 0
+		creatureKit = M.kits[o.id] or 0
 	end
 	cs:OnDoneButtonClick()                    -- class step: the kit step when the engine offers several kits
 	if onStack('CHARGEN_KIT') then
@@ -645,6 +924,21 @@ function IEXRC_Apply()
 	end
 	setClassRow(o, id)
 	setKitRows(o, creatureKit)
+	-- the mods' choices, before the abilities screen (their own screens come at proficiencies / spells)
+	local creation = IEX_Multiclass_Creation and IEX_Multiclass_Creation()
+	for _, p in ipairs(M.picked) do
+		local c = M.variant[p] and choiceByKey(M.variant[p])
+		if c then
+			local info = optionInfo(o)
+			info.class, info.key, info.base = id, c.key, p
+			info.sprite = creation and creation.sprite or nil
+			info.race = M.race
+			info.classRow = type(chargen) == 'table' and type(chargen.class) == 'table' and chargen.class[currentChargenClass] or nil
+			M.confirmed[#M.confirmed + 1] = { choice = c, info = info }
+			log(('%s confirmed for class %d'):format(c.key, id))
+			callChoice(c, 'onConfirm', info)
+		end
+	end
 	if step() == 8 then cs:OnMenuButtonClick() end  -- the abilities screen
 end
 
@@ -668,13 +962,35 @@ local function hookRaceMenu()
 	end)
 end
 
+-- LeUI's skins put the bottom buttons of their creation popups at different heights (y 653 in the BG2EE and BG1EE
+-- skins, 640 in the SoD one): IEXRCL's two buttons take the y of the race screen's 234x44 buttons.
+local function placeLeUIButtons()
+	local race = EEex_Menu_Find and EEex_Menu_Find('CHARGEN_RACE')
+	if not race or not IEX_MenuEachItem then return end
+	local y
+	IEX_MenuEachItem(race, function(item)
+		local a = item.area
+		if a and a.w == 234 and a.h == 44 then y = a.y return true end
+	end)
+	if not y then return end
+	for _, n in ipairs({ 'iexrclLeft', 'iexrclRight' }) do
+		local item = EEex_Menu_GetItem(n)
+		if item then item.area.y = y end
+	end
+end
+
 local function install()
-	-- the game's UI has no grey text color ('X'; Infinity UI++ adds the same one)
+	-- the game's UI has no grey text color ('X'; Infinity UI++ adds the same one), LeUI has no red one ('R')
 	if type(fontcolors) == 'table' then
 		fontcolors['X'] = fontcolors['X'] or 'FF7D7D7D'
+		fontcolors['R'] = fontcolors['R'] or 'FFD03C3C'
 	end
 	M.loaded = IEX_MenuLoadFile and IEX_MenuLoadFile(menuName()) or false
 	if not M.loaded then log(menuName() .. '.MENU not found: the race & class screen is not replaced') return end
+	if menuName() == 'IEXRCL' then
+		local ok, err = pcall(placeLeUIButtons)
+		if not ok then log('LeUI buttons: ' .. tostring(err)) end
+	end
 	hookRaceMenu()
 end
 

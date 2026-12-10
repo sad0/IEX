@@ -42,8 +42,9 @@ engine's own function; the stats are rebuilt on every effect pass, so the next p
 
 ## Switch and Lua
 
-- **On by default.** Baldur.lua `SetPrivateProfileString('IEX','Cumulative Caster Level','0')` turns it off (read at
-  start; also on the Engine Fixes tab of the options screen, restart needed). Environment
+- **Off by default** since 0.5.1: stacking op191 changes a game rule, and IEX keeps the game rules unless an option
+  is turned on (0.4.3 to 0.5.0 had it on). Baldur.lua `SetPrivateProfileString('IEX','Cumulative Caster Level','1')`
+  turns it on (read at start; also on the Engine Fixes tab of the options screen, restart needed). Environment
   `IEX_CUMULATIVE_CASTER_LEVEL=0 / 1` takes precedence.
 - `IEX_Features.cumulativeCasterLevel`: `true` when installed or waiting for the first opcode 191 effect.
 - `IEX_CasterLevel()` -> `{installed, why}` (`why`: reason when off or not installed).
@@ -56,4 +57,4 @@ engine's own function; the stats are rebuilt on every effect pass, so the next p
   passes, nothing else written), the byte-shape check and the probe rules.
 - In game (to do on both builds): give a mage two items or spells with op191 +1 (parameter 2 = 0), check the
   wizard casting level (e.g. duration / damage of a level-scaled spell, or the stat in the record screen with a stat
-  viewer) is +2 with the feature on and +1 with `IEX_CUMULATIVE_CASTER_LEVEL=0`; IEX.log shows the startup line.
+  viewer) is +2 with `IEX_CUMULATIVE_CASTER_LEVEL=1` and +1 with the default (off); IEX.log shows the startup line.

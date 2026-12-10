@@ -58,3 +58,91 @@ them.
 - IEX symbols follow the order fighter, paladin, ranger, cleric, druid, shaman, mage, sorcerer, monk, thief, bard
   (`FIGHTER_CLERIC_SORCERER`: cleric in LEVEL2). Read the slot from `IEX_Multiclass_SubClasses` rather than from the
   symbol.
+
+## Race & Class choices
+
+With multiclasses on, IEX's Race & Class screen (game UI and Infinity UI++) replaces the engine's race, class, kit and
+alignment screens, so a mod that adds rows to `chargen.class` (Skills and Abilities' Favored Soul) is not seen there.
+Register the choice instead; it shows as a row under its base class and is that class for the engine, alone or as
+a part of a multiclass (the game's or an IEX one):
+
+```lua
+if IEX_RaceClass_AddChoice then   -- IEX_RaceClass_API >= 1
+  IEX_RaceClass_AddChoice{
+    key = 'MOFS', base = 3,                    -- stable key, CLASS.IDS base class (one of the 11)
+    name = 'Favored Soul', desc = 12345,       -- string or strref
+    kits = false,                              -- default: the part takes no kit; true: the base class's kits
+    allows = function(info) return true end,   -- optional: may this class hold the choice?
+    title = function(info) return nil end,     -- optional: class name shown (string / strref)
+    onConfirm = function(info) end,            -- Done, before the abilities screen
+    onCancel = function(info) end,             -- Back, or Race & Class opened again for that character
+  }
+end
+```
+
+- `info` = `{kind = 'single' | 'vanilla' | 'iex', class, name, parts}`: `class` is the CLASS.IDS ID (nil in
+  `allows` for an IEX class that has no ID in this game yet), `name` its class table row (`FIGHTER_CLERIC`,
+  `CLERIC_SORCERER`...), `parts` the base classes in level-slot order. `onConfirm` / `onCancel` also get `key`,
+  `base`, `race`, `sprite` (object ID of the character) and `classRow` (the `chargen.class` entry the UI's later
+  screens read).
+- Registering a key again replaces it (menu reloads); `IEX_RaceClass_RemoveChoice(key)`;
+  `IEX_RaceClass_GetChoices()` gives `{[base] = key}` of the current picks.
+- An ordinary pick of the base class never calls your callbacks. A confirmed choice of a character that was accepted
+  is dropped silently when the next character opens Race & Class.
+- The character being made: `IEX_Multiclass_Creation().sprite`, or the EEex field
+  `EngineGlobals.g_pBaldurChitin.m_pEngineCreateChar.m_nGameSprite` (the same engine field, `CScreenCreateChar`
+  +0x770, -1 when there is none). Both are set from the start of a creation (and on level-up / dual-class, the
+  creature being changed) until it is accepted or cancelled.
+
+### High-level abilities picked
+
+`IEX_Sprite_GetSelectedHLAs(sprite)` returns the HLAs picked in this session, in order:
+`{ {ability = 'GA_SPPR721', kind = 'GA', resref = 'SPPR721'}, ... }`. The EEex field works too:
+`sprite.m_lstSelectedLevelUpAbilities` (`m_nSize`, `m_pData`; each entry read with
+`EEex_PtrToUD(address, 'Pointer<CAbilityData>').reference`, then `entry.m_effect.m_pchData:get()`). The engine fills
+it in `CScreenCreateChar::CompleteCharacterHighLevelAbilities`, when the player clicks Done on a character creation or
+level-up with HLAs chosen. The list is not saved: after loading a game it is empty until the next HLA choice. The
+abilities themselves stay on the creature as its effects.
+
+## Career rules
+
+A class that lives on an existing engine class slot (Skills and Abilities' Warlock on the thief slot of a
+Fighter/Thief, say) can give that career of that character its own rows in the engine's class tables. Off unless a mod
+sets rules; nothing changes for other characters or other parts.
+
+```lua
+if IEX_Career_API then   -- 1 when the engine side is installed (multiclass layer on, 2.7.3 Linux / Windows)
+  IEX_Career_Set(sprite, 4, {       -- sprite or object ID; slot = base class ID of the part (4 = thief)
+    xp = 'MAGE',                    -- XPLEVEL.2DA row
+    thac0 = 'CLERIC',               -- THAC0.2DA row
+    attacks = 'none',               -- 'class' (default) | 'none' | a CLSWPBON.2DA row (GETS_PROF_APR)
+    symbol = 'WARLOCK',             -- name in the HLA rows (LUABBR / LUNUMAB)
+  })
+end
+IEX_Career_Get(sprite, 4)   -- {xp, thac0, attacks, symbol} or nil
+IEX_Career_Clear(sprite, 4) -- back to the slot's rows (no slot: every slot)
+```
+
+- Per character and per slot: a Fighter/Warlock sets slot 4 only and its fighter part keeps its own XP, THAC0 and
+  warrior attacks. A single-class character uses its class ID as the slot. A key left out keeps the slot's row.
+- The rules are LOCALS of the creature (`IEXCAR` bit mask, `IEXCAR<X|T|A|S><slot>` strings, at most 31 characters),
+  saved with it. At character creation set them in `IEX_RaceClass_AddChoice`'s `onConfirm` (its `info.sprite` is
+  the character being made): once the class is chosen, `IEX_Career_Set` / `IEX_Career_Clear` on that character work
+  out its starting levels (a game started above level 1) and base THAC0 again. `IEX_Career_Relevel(sprite)` does it
+  by hand: levels from 0 for the creature's experience, as the engine does after the class choice.
+- What uses them (the engine's own code reads the row named here instead of the slot's class name):
+  - `xp`: level from experience (`CRuleTables::GetNextLevelSubClass`: creation at a higher starting level, every
+    level-up), the next level's experience (`GetNextLevelXP`: record screen, the "XP the level needs" of the inactive
+    class of a dual-class). The engine only raises a level from experience: rules set on a creature that already has
+    levels apply from its next level-up.
+  - `thac0`: `FindTHAC0` (the best part still wins, as for any multiclass).
+  - `attacks`: the part's `GETS_PROF_APR` in `GetClassAPRBonus`. `'none'`: this part never gives warrior attacks.
+  - `symbol`: the HLA table (`LUABBR.2DA` row: single class `<symbol>`; multiclass the part names joined by `_`,
+    `FIGHTER_WARLOCK`) and the number of HLAs (`LUNUMAB.2DA` row `<symbol>`, `MULTI2<symbol>` for a part of a
+    two-class character). A row the table does not have keeps the engine's row, so add yours (`LUABBR` `WARLOCK`,
+    `FIGHTER_WARLOCK`; `LUNUMAB` `WARLOCK`, `MULTI2WARLOCK`...).
+- Not covered: class abilities (CLAB), saving throws, hit dice, proficiency slots, thief skills, spell tables, the
+  class name shown (use a kit or the Race & Class `title`), level drain / level-change effects (opcode 46 / 216 read
+  XPLEVEL by class), scripts' `Class()` and `LevelInClass()`.
+- `IEX_Sprite_GetExperience(sprite)` returns the record screen's experience text and the table it fills
+  (`classlevel.first.nextLvlXp`...), to check what the player sees.

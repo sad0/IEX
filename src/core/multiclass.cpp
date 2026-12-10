@@ -20,7 +20,7 @@
 
 // Table, core hooks (sub-classes, usable sub-classes, class names, class levels) and install of every multiclass
 // module. Engine behaviour reproduced for the IEX classes: the BG2EE 2.7.3 binaries, see
-// multiclass_logic.h. C2DArray layout (include/ee/container.h): m_pNamesX +0x10, m_pNamesY +0x18, m_pArray +0x20,
+// multiclass_logic.h. C2DArray layout: m_pNamesX +0x10, m_pNamesY +0x18, m_pArray +0x20,
 // m_default +0x28 (CString = char*), m_nSizeX +0x30, m_nSizeY +0x32 (short); object 0x38 bytes.
 
 namespace iex::multiclass {
@@ -456,6 +456,7 @@ bool Install(std::string& why)
     // Single sites with their own hook (multiclass_sites.cpp), by address.
     std::vector<SiteKind> kinds;
     SiteKinds(kinds);
+    CareerSiteKinds(kinds);
     struct Single {
         Word address;
         Word fn;
@@ -868,6 +869,29 @@ int LuaResetMapping(lua_State*)
 
 // --- shared with the other multiclass modules (multiclass_internal.h) ---------------------------------------
 
+void AssignEngineString(void* cstring, const char* text)
+{
+    if (g_assign)
+        g_assign(cstring, text);
+}
+
+int SubClassesOf(const void* rules, std::uint8_t cls, std::uint8_t* out)
+{
+    return HookGetSubClasses(rules, cls, out);
+}
+
+#if defined(_WIN32)
+void* ClassStringAtSite(const void* rules, void* result, std::uint8_t cls, std::uint32_t kit)
+{
+    return HookGetClassString(rules, result, cls, kit);
+}
+#else
+void* ClassStringAtSite(void* result, const void* rules, std::uint8_t cls, std::uint32_t kit)
+{
+    return HookGetClassString(result, rules, cls, kit);
+}
+#endif
+
 Options& Opt()
 {
     static Options options;
@@ -969,9 +993,21 @@ void OpenLuaMulticlass(lua_State* L)
     }
     lua.pushinteger(L, g_installed ? g_sites : 0);
     lua.setfield(L, -2, "multiclass");
+    const bool careers = g_installed && CareerAvailable();
+    lua.pushboolean(L, careers ? 1 : 0);
+    lua.setfield(L, -2, "career");
     lua.settop(L, -2);
+    // Career rules (career.cpp, lua/IEX_Career.lua): defined only when the engine sites are in.
+    if (careers) {
+        lua.pushinteger(L, 1);
+        lua.setglobal(L, "IEX_Career_API");
+        lua.pushcclosure(L, LuaCareerRelevel, 0);
+        lua.setglobal(L, "IEX_Career_Relevel");
+    }
     lua.pushcclosure(L, LuaMulticlass, 0);
     lua.setglobal(L, "IEX_Multiclass");
+    lua.pushcclosure(L, LuaSpriteExperience, 0);
+    lua.setglobal(L, "IEX_Sprite_GetExperience");
     lua.pushcclosure(L, LuaSubClasses, 0);
     lua.setglobal(L, "IEX_Multiclass_SubClasses");
     lua.pushcclosure(L, LuaClasses, 0);

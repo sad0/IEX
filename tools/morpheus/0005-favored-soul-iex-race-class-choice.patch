@@ -1,0 +1,35 @@
+diff --git a/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua b/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua
+index ac39d96..144ce7b 100644
+--- a/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua
++++ b/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua
+@@ -795,6 +795,30 @@ function F.tick()
+     end
+     return false
+ end
++-- IEX (engine extender): with its multiclasses on, IEX's Race & Class screen
++-- replaces the engine's class list, so the Favored Soul row is registered there
++-- (docs/MODDERS.md, "Race & Class choices"). It is the cleric part of the class,
++-- alone or in a multiclass; Done gives the draft, Back or a new pick drops it.
++if IEX_RaceClass_AddChoice then
++    IEX_RaceClass_AddChoice{
++        key='MOFS', base=3, name=MOFSName, desc=classDescription(MOFSName), kits=false,
++        allows=function(info)
++            if info.kind=='iex' then return true end
++            return info.class~=nil and F.classTitle(info.class)~=nil
++        end,
++        title=function(info)
++            return info.class and F.classTitle(info.class) or nil
++        end,
++        onConfirm=function(info)
++            if not info.sprite or not info.class then return end
++            lastClassChoice=nil
++            F.draft={id=info.sprite,cls=info.class}
++        end,
++        onCancel=function(info)
++            if F.draft and F.draft.id==info.sprite then F.draft=nil end
++        end,
++    }
++end
+ EEex_Menu_AddMainFileLoadedListener(function()
+     EEex_Menu_LoadFile('MOFSUI')
+     EEex_Menu_LoadFile(type(rgClassDoneButtonClickable)=='function' and 'MOFSGFUI' or 'MOFSGFVN')

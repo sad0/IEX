@@ -36,6 +36,14 @@ field m_curScript 0x8 ptr:CAIScript
 field m_curResponseSet 0x10 ptr:void
 field m_curCondition 0x18 ptr:void
 field m_curResponse 0x20 ptr:void
+type CAbilityData 0x40
+field m_effect 0x10 cstring
+type CAbilityDataArray 0x20
+field m_pData 0x8 ptr:void
+field m_nSize 0x10 i32
+field m_nMaxSize 0x14 i32
+field m_nGrowBy 0x18 i32
+type CGameAbilityList 0x0
 type CAbilityId 0x14
 field m_itemType 0x0 i16
 field m_itemNum 0x2 i16
@@ -142,6 +150,8 @@ field m_slot 0xc i32
 field m_attackType 0x10 i32
 field m_bonus 0x18 i32
 type CDerivedStats 0xca0
+field m_memorizedSpellsLevelMage 0xa18 array:9:struct:CCreatureFileMemorizedSpellLevel
+field m_memorizedSpellsLevelPriest 0xaa8 array:7:struct:CCreatureFileMemorizedSpellLevel
 field m_generalState 0x0 u32
 field m_nMaxHitPoints 0x4 i16
 field m_nArmorClass 0x6 i16
@@ -212,6 +222,26 @@ field m_cProtectionList 0xbd8 list:CSelectiveBonus
 field m_cCriticalEntryList 0xc48 list:CCriticalEntry
 field m_spellStates 0xc80 array:8:u32
 field m_cImmunitiesSecondaryTypeLevelDec 0x808 struct:CPtrList
+field m_nProficiencyBastardSword 0xf8 u32
+field m_nProficiencyLongSword 0xfc u32
+field m_nProficiencyShortSword 0x100 u32
+field m_nProficiencyAxe 0x104 u32
+field m_nProficiencyTwoHandedSword 0x108 u32
+field m_nProficiencyKatana 0x10c u32
+field m_nProficiencyScimitarWakisashiNinjaTo 0x110 u32
+field m_nProficiencyDagger 0x114 u32
+field m_nProficiencyWarhammer 0x118 u32
+field m_nProficiencySpear 0x11c u32
+field m_nProficiencyHalberd 0x120 u32
+field m_nProficiencyFlailMorningStar 0x124 u32
+field m_nProficiencyMace 0x128 u32
+field m_nProficiencyQuarterStaff 0x12c u32
+field m_nProficiencyCrossbow 0x130 u32
+field m_nProficiencyLongBow 0x134 u32
+field m_nProficiencyShortBow 0x138 u32
+field m_nProficiencyDart 0x13c u32
+field m_nProficiencySling 0x140 u32
+field m_nProficiencyClub 0x160 u32
 type CGameAIBase 0x540 base=CGameObject@0x0
 field m_lHitter 0x60 struct:CAIObjectType
 field m_lSummonedBy 0x170 struct:CAIObjectType
@@ -356,7 +386,7 @@ field m_resref 0x540 resref
 field m_baseStats 0x560 struct:CCreatureFileHeader
 field m_knownSpellsPriest 0x7c8 array:7:list:CCreatureFileKnownSpell
 field m_knownSpellsMage 0x950 array:9:list:CCreatureFileKnownSpell
-field m_knownSpellsInnate 0xb48 list:CCreatureFileKnownSpell
+field m_knownSpellsInnate 0xb48 array:1:list:CCreatureFileKnownSpell
 field m_memorizedSpellsLevelPriest 0xb80 array:7:ptr:CCreatureFileMemorizedSpellLevel
 field m_memorizedSpellsLevelMage 0xbb8 array:9:ptr:CCreatureFileMemorizedSpellLevel
 field m_memorizedSpellsPriest 0xc08 array:7:list:CCreatureFileMemorizedSpell
@@ -397,6 +427,7 @@ field m_contingencyCountdown 0x5028 i32
 field m_persistantEffects 0x4a38 list:CPersistantEffect
 field m_lBounceList 0x4eb0 struct:CPtrList
 field m_nBounceCounter 0x4eec i32
+field m_lstSelectedLevelUpAbilities 0x4a70 struct:CAbilityDataArray
 type CGameSpriteEquipment 0x160
 field m_items 0x0 array:39:ptr:CItem
 field m_selectedWeapon 0x138 u8
@@ -514,8 +545,21 @@ field m_pHeader 0x62 ptr:Spell_Header_st
 field pHeader 0x62 ptr:Spell_Header_st
 type CScreenChapter 0x0
 type CScreenCharacter 0x0
+field m_bIsLevelingUp 0x820 i32
 type CScreenConnection 0x0
 type CScreenCreateChar 0x0
+field m_nCurrentStep 0x768 i32
+field m_nGameSprite 0x770 i32
+field m_nExtraSpells 0x77c i32
+field m_nExtraSkillPoints 0x780 i32
+field m_nCurrentSpellLevelChoice 0x8e4 u8
+field m_nCurrentSpellLevelChoiceMax 0x8e5 u8
+field m_nNumLevelUpAbilities 0x9dc i32
+field m_nCurrentAbilityLevelChoice 0x9e0 u8
+field m_bFinishedAbilitySelection 0x9e4 i32
+field m_lstLevelUpAbilitiesList 0x9e8 ptr:CGameAbilityList
+field m_nSelectedAbilityInd 0xa08 u8
+field m_nSelectedSpecialistSpells 0x8f6 i16
 type CScreenCreateParty 0x0
 type CScreenDLC 0x0
 type CScreenInventory 0x770 base=CBaldurEngine@0x0
@@ -683,6 +727,8 @@ field diceSize 0x20 u32
 field savingThrow 0x24 u32
 field saveMod 0x28 i32
 field special 0x2c u32
+type Pointer<CAbilityData> 0x8
+field reference 0x0 ptr:CAbilityData
 type Spell_Header_st 0x72
 field genericName 0x8 u32
 field identifiedName 0xc u32
@@ -31541,6 +31587,7 @@ const IEX.vis.removeFromAreaIsOnMapSite 0x4a9044
 const CScreenStart.TimerAsynchronousUpdate.size 0x511
 method CInfGame UnselectAll fn:0x2e10c0 void
 method CInfGame SelectCharacter fn:0x2e1190 i32 i32 bool
+method CInfGame SelectToolbar fn:0x2e1480 void
 method CInfinity SetViewPosition fn:0x321110 i32 i32 i32 bool
 method CGameArea OnActionButtonClickGround fn:0x186d70 void pointref
 method CGameObject virtual_OnActionButton vt:0x88 void pointref
@@ -31552,6 +31599,7 @@ method CInfButtonArray SetQuickSlot fn:0x2d0050 void static ptr i32 i32
 method CInfGame SetState fn:0x2d84d0 void i16 i32
 method CScreenWorld TogglePauseGame fn:0x39e330 u8 u8 u8 i32 u8 u8
 method CGameSprite IEX_GetCasterLevel fn:0x41ee90 i16 ptr i32
+method CGameAbilityList virtual_Destruct vt:0x8 void bool
 method CGameObject virtual_AddToArea vt:0x18 void ptr pointref i32 u8
 method CGameAIBase virtual_GetVisibleTerrainTable vt:0x140 ptr
 method CGameArea CheckLOS fn:0x178b10 i32 pointref pointref ptr u8 i16
@@ -33147,6 +33195,14 @@ callsite 0x2e9112 _ZN8CInfGame25CheckItemNotUsableByClassEhjj
 callsite 0x2e916b _ZN8CInfGame25CheckItemNotUsableByClassEhjj
 callsite 0x33e5fe _ZN11CGameSprite13GetExperienceEv
 callsite 0x4bff9a _ZN11CGameSprite13GetExperienceEv
+callsite 0x489187 _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x4891ba _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x4892b6 _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x489488 _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x48977e _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x48991a _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x489ac2 _ZN11CGameSprite18GetExperienceEntryEi
+callsite 0x489ebf _ZN11CGameSprite18GetExperienceEntryEi
 callsite 0x32b3f2 _ZN11CGameSprite22AddNewSpecialAbilitiesER13CDerivedStatsi
 callsite 0x33032d _ZN11CGameSprite22AddNewSpecialAbilitiesER13CDerivedStatsi
 callsite 0x3303e8 _ZN11CGameSprite22AddNewSpecialAbilitiesER13CDerivedStatsi
@@ -33354,6 +33410,9 @@ callsite 0x29fa0f _ZNK11CRuleTables24GetProficiencyClassIndexEhj
 callsite 0x29fa87 _ZNK11CRuleTables24GetProficiencyClassIndexEhj
 callsite 0x29faed _ZNK11CRuleTables24GetProficiencyClassIndexEhj
 callsite 0x2a4194 _ZNK11CRuleTables24GetProficiencyClassIndexEhj
+callsite 0x34a087 _ZNK11CRuleTables19GetLevelUpAbilitiesEP11CGameSpritei
+callsite 0x3504e6 _ZNK11CRuleTables19GetLevelUpAbilitiesEP11CGameSpritei
+callsite 0x350db0 _ZNK11CRuleTables19GetLevelUpAbilitiesEP11CGameSpritei
 callsite 0x34aaad _ZNK11CRuleTables19GetLayOnHandsAmountERK13CAIObjectTypeR13CDerivedStats
 callsite 0x34fc64 _ZNK11CRuleTables19GetLayOnHandsAmountERK13CAIObjectTypeR13CDerivedStats
 callsite 0x47612e _ZNK11CRuleTables19GetLayOnHandsAmountERK13CAIObjectTypeR13CDerivedStats
@@ -34185,6 +34244,14 @@ const IEX.mc.call.usablePriest.0 0x4765f0
 const IEX.mc.call.usablePriest.1 0x47660e
 const IEX.mc.call.usableMage.0 0x4767a0
 const IEX.mc.call.usableMage.1 0x4767be
+const IEX.mc.call.careerXP.0 0x2983bb
+const IEX.mc.call.careerXP.1 0x2989b2
+const IEX.mc.call.careerTHAC0.0 0x29754d
+const IEX.mc.call.careerAPR.0 0x297e9a
+const IEX.mc.call.careerAPR.1 0x297fc5
+const IEX.mc.call.careerAPR.2 0x2980e6
+const IEX.mc.call.careerHLA.0 0x2a2e88
+const IEX.mc.call.careerHLA.1 0x2a2f5d
 # Projectile mutators (opcode 408): DecodeProjectile / AddEffect call sites, tools/projectile/proj_sites.py
 const IEX.proj.decode.1.0 0x542b0c
 const IEX.proj.decode.2.0 0x551464
@@ -34298,3 +34365,14 @@ symbol IEX_Site_MoSightStat 0x479656
 symbol IEX_Target_MoSetVisualRange 0x41f7a0
 symbol IEX_Site_MoDeathNotify 0x1f00b0
 symbol IEX_Target_MoOnDeath 0x463400
+# Skills and Abilities feats (src/core/sa_feats.cpp): BaldursGateII 2.7.3
+symbol IEX_Site_SafPbHit 0x431b73
+symbol IEX_Site_SafPbDamage 0x4337d3
+symbol IEX_Target_SafPb 0x232970
+symbol IEX_Site_SafRangePenalty 0x432c78
+symbol IEX_Site_SafBackstab 0x434841
+symbol IEX_Target_SafBackstab 0x5c77e0
+symbol IEX_Site_SafCheckAdd0 0x1efd95
+symbol IEX_Site_SafCheckAdd1 0x42abbd
+symbol IEX_Target_SafCheckAdd 0x1ee8c0
+symbol IEX_Fn_CompleteCharacterHLA 0x338c60

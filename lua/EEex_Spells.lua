@@ -181,7 +181,7 @@ end
 -- (0, index, resref).
 function EEex_Sprite_GetKnownInnateSpellsIterator(sprite)
 	local resrefs = {}
-	IEX_IterateList(sprite.m_knownSpellsInnate, function(spell)
+	IEX_IterateList(sprite.m_knownSpellsInnate:getReference(0), function(spell)
 		resrefs[#resrefs + 1] = spell.m_knownSpellId:get()
 	end)
 	local i = 0

@@ -8,6 +8,7 @@
 // (LevelField, GetLevel .. GetWizardLevelCast) (GetSubClasses)
 // (IsUsableSubClass). Classes 1-21 never reach this file: the engine keeps answering for them.
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -626,20 +627,82 @@ inline int LevelUpAbilities(const LevelUpPart* parts, int count)
     return n < kMaxLevelUpAbilities ? n : kMaxLevelUpAbilities;
 }
 
-// GetNumLevelUpAbilities flags (t1::LEVELUP_*, 609-618): always 0x01; 0x20 when a mage part goes
-// above 17, 0x10 when a cleric or druid part goes above 13 (the engine compares the part's class name with
-// MAGE / CLERIC / DRUID, so sorcerer and shaman parts never set them). Every engine multiclass but FIGHTER_THIEF
+// LUNUMAB.2DA has MULTI2 / MULTI3 rows for the engine's multiclass parts only (MULTI2FIGHTER ... MULTI3CLERIC). Each
+// of these ten rows is the first level whose XPLEVEL.2DA XP reaches 1/n of the XP at the class's single-class
+// FIRST_LEVEL (FIGHTER 20 = 3,000,000 XP: MULTI2FIGHTER 14 = the first fighter level at 1,500,000, MULTI3FIGHTER 12
+// at 1,000,000; THIEF 24 = 3,080,000: MULTI3THIEF 15 = the first at 1,026,667). A part with no row of its own
+// (paladin, bard, sorcerer, monk, shaman; ranger and druid in three parts) gets its FIRST_LEVEL by the same rule.
+// xp[i] = XP of level i + 1 (levels entries); 0 when the single FIRST_LEVEL is outside the table or no level reaches it.
+inline std::uint32_t DerivedFirstLevel(const std::int64_t* xp, int levels, int singleFirst, int parts)
+{
+    if (singleFirst < 1 || singleFirst > levels || parts < 1)
+        return 0;
+    const std::int64_t target = xp[singleFirst - 1];
+    for (int i = 0; i < levels; ++i)
+        if (xp[i] * parts >= target)
+            return static_cast<std::uint32_t>(i + 1);
+    return 0;
+}
+
+// GetNumLevelUpAbilities flags (t1::LEVELUP_*): always 0x01; 0x20 when a mage part
+// goes above 17, 0x10 when a cleric or druid part goes above 13: the levels where the part first casts its top spell
+// level (9th, MXSPLWIZ; 7th, MXSPLPRS / MXSPLDRU). The engine compares the part's class name with MAGE / CLERIC /
+// DRUID because its tables have no sorcerer or shaman part; an IEX class's merged list gates the sorcerer's and the
+// shaman's spell abilities the same way (MultiAbilityMinLevel), so their flags are set at the same levels, where they
+// also cast their top spell level (MXSPLSRC 9th at 18, MXSPLSHM 7th at 14). Every engine multiclass but FIGHTER_THIEF
 // checks; FIGHTER_THIEF has no such part, so checking always gives the same flags.
 inline std::uint8_t LevelUpFlags(const Row& r, const std::uint32_t* newLevel)
 {
     std::uint8_t flags = 0x01;
     for (int i = 0; i < r.count; ++i) {
-        if (r.sub[i] == kMage && newLevel[i] > 17)
-            flags |= 0x20;
-        if ((r.sub[i] == kCleric || r.sub[i] == kDruid) && newLevel[i] > 13)
-            flags |= 0x10;
+        for (const std::uint8_t c : kWizards)
+            if (r.sub[i] == c && newLevel[i] > 17)
+                flags |= 0x20;
+        for (const std::uint8_t c : kPriests)
+            if (r.sub[i] == c && newLevel[i] > 13)
+                flags |= 0x10;
     }
     return flags;
+}
+
+// The engine's multiclass level-up ability tables (LUFM0, LUFC0, LUMT0, LUCM0, LUCT0, LUFD0, LUCR0, LUFMT, LUFMC) are
+// the rows of their parts' tables (LUFI0, LUMA0, LUCL0, LUTH0, LUDR0, LURA0) with one change: the wizard spell
+// abilities of a mage part (ABILITY ..._SPWI...) have MIN_LEV 32 and the priest spell abilities of a cleric or druid
+// part (..._SPPR...) MIN_LEV 16, so CScreenCreateChar::CheckAbilityEnabled (flags >= MIN_LEV) offers them only with
+// LEVELUP_MAGE_HIGH (0x20) / LEVELUP_PRIEST_HIGH (0x10). The MIN_LEV of a row of part `sub` in an IEX class's list.
+inline int MultiAbilityMinLevel(std::uint8_t sub, const char* ability, int minLevel)
+{
+    if (!ability)
+        return minLevel;
+    const char* underscore = std::strchr(ability, '_');
+    const char* res = underscore ? underscore + 1 : ability;
+    auto starts = [res](const char* prefix) {
+        for (int i = 0; prefix[i]; ++i)
+            if (std::toupper(static_cast<unsigned char>(res[i])) != prefix[i])
+                return false;
+        return true;
+    };
+    int gate = 0;
+    for (const std::uint8_t c : kWizards)
+        if (sub == c && starts("SPWI"))
+            gate = 32;
+    for (const std::uint8_t c : kPriests)
+        if (sub == c && starts("SPPR"))
+            gate = 16;
+    return minLevel > gate ? minLevel : gate;
+}
+
+// Two level-up ability rows are the same ability when their ABILITY text is (case ignored, as resrefs are): the
+// merged list keeps the first (fighter, paladin, ranger and monk share GA_SPCL900...; cleric, druid and shaman
+// GA_SPPR721...).
+inline bool SameAbility(const char* a, const char* b)
+{
+    if (!a || !b)
+        return false;
+    for (; *a && *b; ++a, ++b)
+        if (std::toupper(static_cast<unsigned char>(*a)) != std::toupper(static_cast<unsigned char>(*b)))
+            return false;
+    return *a == *b;
 }
 
 // GetHitPoints, multiclass branch. `roll(sub, toFirstLevel, divisor)` rolls one part
@@ -886,6 +949,36 @@ inline bool CombineCells(CellRule rule, const char* const* cells, int count, con
         out[k++] = buf[--n];
     out[k] = 0;
     return true;
+}
+
+// XPCAP.2DA cap of an IEX class (total XP, split evenly between the parts as for the engine's multiclasses). `own` =
+// the class's own row (a mod's), nullptr when the table has none; `parts[i]` = part i's row (its true class name),
+// nullptr when missing (the engine's single class then reads the table default `def` too). Own row, else the
+// lowest part (Min rule): every game's multiclass rows equal their parts' rows (BG2EE / EET 8000000 for all 21
+// classes, BGEE + SoD 500000), while the table default is lower (BG2EE / EET 2950000, BGEE 89000), so an IEX class
+// read the default before. Never above `engineCap` (CGameSprite::EXPERIENCE_CAP, the engine's answer for an ID
+// outside 1..21); a cell that is not a number gives `engineCap`.
+inline std::uint32_t XPCapOf(const char* own, const char* const* parts, int count, const char* def,
+                             std::uint32_t engineCap)
+{
+    long v = 0;
+    if (own) {
+        if (!ParseInt(own, v))
+            return engineCap;
+    } else {
+        bool have = false;
+        for (int i = 0; i < count; ++i) {
+            long p = 0;
+            if (!ParseInt(parts[i] ? parts[i] : def, p))
+                return engineCap;
+            v = have && v < p ? v : p;
+            have = true;
+        }
+        if (!have && !ParseInt(def, v))
+            return engineCap;
+    }
+    const auto cap = static_cast<std::uint32_t>(v);  // "-1" = no cap of its own, as the engine's %d into a DWORD
+    return cap <= engineCap ? cap : engineCap;
 }
 
 // STRTGOLD.2DA: expected gold of a row (ROLLS d SIDES + MODIFIER) * MULTIPLIER, doubled to stay whole.

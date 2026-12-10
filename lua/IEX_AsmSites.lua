@@ -125,6 +125,11 @@ IEX_AsmSites = {
 }
 -- Requests at an address computed from a runtime label: EEex_Label(name) + offset.
 IEX_AsmLabelSites = {
+	{ label = 'SAF-PointBlank-Hit', offset = 0, point = 'pointBlankDefender', status = 'native', bind = {args = { 'obj1' }, ret = 'boolean', fn = 'SAF_HasPointBlank'} },
+	{ label = 'SAF-PointBlank-Damage', offset = 0, point = 'pointBlankDefender', status = 'native', bind = {args = { 'obj1' }, ret = 'boolean', fn = 'SAF_HasPointBlank'} },
+	{ label = 'SAF-EmpowerRoll', offset = 0, point = 'effectDice', status = 'native', bind = {bridge = 'Skills and Abilities Empower'} },
+	{ label = 'SAF-SongEffectCheck', offset = 0, point = 'tickEffectAdd', status = 'native', bind = {args = { 'obj1' }, ret = 'none', fn = 'SAF_ExtendSongTicks'} },
+	{ label = 'SAF-BackstabMultiplier', offset = 0, point = 'backstabMultiplied', status = 'native', bind = {args = { 'obj1', 'obj2' }, ret = 'none', fn = 'SAF_ApplyHamstring'} },
 	{ label = 'Hook-CGameContainer::Render()-B3EmptyContainer', offset = 57, point = 'containerMarker', status = 'native', bind = {bridge = 'SadoEE valuable containers'} },
 	{ label = 'MOFS-WeaponClassCheck', offset = 13, point = 'itemClassUsable', status = 'native', bind = {args = { 'obj1', 'obj2' }, ret = 'boolean', fn = 'MOFS_CanEquipWeapon'} },
 	{ label = 'MOFS-EquipClassCheck', offset = 13, point = 'itemClassUsable', status = 'native', bind = {args = { 'obj1', 'obj2' }, ret = 'boolean', fn = 'MOFS_CanEquipWeapon'} },

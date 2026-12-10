@@ -10,7 +10,7 @@
 // The op191 vtable's ApplyEffect slot gets a wrapper: it keeps the stat's value, runs the engine function (which sets
 // it), then writes the old value plus the new one. Other parameter 2 values are left to the engine (nothing).
 //
-// On by default. Baldur.lua: SetPrivateProfileString('IEX','Cumulative Caster Level','0') turns it off (read at
+// Off by default (it changes a game rule). Baldur.lua: SetPrivateProfileString('IEX','Cumulative Caster Level','1') turns it on (read at
 // start; also on the Engine Fixes tab of the options screen). Environment (takes precedence):
 // IEX_CUMULATIVE_CASTER_LEVEL=0 / 1.
 // Lua: IEX_Features.cumulativeCasterLevel = true / false, IEX_CasterLevel() -> {installed, why}.

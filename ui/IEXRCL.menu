@@ -1,0 +1,285 @@
+-- IEX race & class screen with lefreut's Enhanced UI (LeUI, BG2EE / BG1EE / SoD skins; lua/IEX_MulticlassUI.lua,
+-- docs/MULTICLASS.md "Creation"). Loaded only when LeUI is installed (its UI.MENU defines LeUI_uiStrings): LeUI's
+-- popup frame for the creation steps (GUICUSTB, 864x710: a small top-left box, a big left box, a big right box,
+-- the button slot at the bottom), its list rows (GUICHLNG, frame 2 and gold 'H' text = picked; no "> " marks) and its button art (GUIOSTUL /
+-- GUIOSTUR, swapped with its "Reverse button positions" option). It covers LeUI's race screen when the IEX
+-- multiclass module is on. Left: race, base classes (1 to 3 picks; mod choices under their class). Right: class
+-- kits (a title per class, then its kits), alignment, the red line, the description.
+-- The Lua moves the two bottom buttons to the y of LeUI's own race screen buttons (653 in the BG2EE and BG1EE
+-- skins, 640 in the SoD skin) when the menu is loaded (IEXRCL item names iexrclLeft / iexrclRight).
+-- Colors: 'X' grey and 'R' red (added to fontcolors by the Lua when the UI has none).
+-- List variable names have no '_' (the engine cuts them there).
+
+menu
+{
+	name 'IEXRCL'
+	modal
+	align center center
+	ignoreesc
+	onopen "IEXRC_OnOpen()"
+	label
+	{
+		area 0 0 864 710
+		mosaic GUICUSTB
+	}
+	label
+	{
+		area 82 12 700 40
+		text lua "IEXRC_Title()"
+		text style "title"
+	}
+	-- column titles in the small top-left box
+	label
+	{
+		area 42 122 146 42
+		text lua "IEXRC_Text('race')"
+		text style "label"
+		text upper
+		align left center
+	}
+	label
+	{
+		area 194 122 190 42
+		text lua "IEXRC_Text('classes')"
+		text style "label"
+		text upper
+		align left center
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 -1 -1
+				bam GUICHLNG
+				frame lua "IEXRC_RaceSel(rowNumber) and 2 or 0"
+				scaleToClip
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "IEXRC_RaceSel(rowNumber)"
+				text lua "IEXRC_RaceText(rowNumber)"
+				text style "button"
+				text color 'H'
+				pad 6 2 4 2
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "not IEXRC_RaceSel(rowNumber)"
+				text lua "IEXRC_RaceText(rowNumber)"
+				text style "button"
+				pad 6 2 4 2
+			}
+		}
+		action "IEXRC_RaceClick()"
+		rowheight 32
+		hidehighlight
+		area 40 192 148 414
+		table "iexrcRaces"
+		var iexrcRaceRow
+		scrollbar 'GUISCRC'
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 -1 -1
+				bam GUICHLNG
+				frame lua "IEXRC_BaseSel(rowNumber) and 2 or 0"
+				scaleToClip
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "IEXRC_BaseAllowed(rowNumber) and IEXRC_BaseSel(rowNumber)"
+				text lua "IEXRC_BaseText(rowNumber)"
+				text style "button"
+				text color 'H'
+				pad 6 2 4 2
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "IEXRC_BaseAllowed(rowNumber) and not IEXRC_BaseSel(rowNumber)"
+				text lua "IEXRC_BaseText(rowNumber)"
+				text style "button"
+				pad 6 2 4 2
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "not IEXRC_BaseAllowed(rowNumber)"
+				text lua "IEXRC_BaseText(rowNumber)"
+				text style "button"
+				text color 'X'
+				pad 6 2 4 2
+			}
+		}
+		action "IEXRC_BaseClick()"
+		rowheight 32
+		hidehighlight
+		area 192 192 194 414
+		table "iexrcBase"
+		var iexrcBaseRow
+		scrollbar 'GUISCRC'
+	}
+	label
+	{
+		area 434 122 190 28
+		text lua "IEXRC_Text('kit')"
+		text style "label"
+		text upper
+		align left center
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 -1 -1
+				enabled "not IEXRC_KitIsHeader(rowNumber)"
+				bam GUICHLNG
+				frame lua "IEXRC_KitSel(rowNumber) and 2 or 0"
+				scaleToClip
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "IEXRC_KitSel(rowNumber)"
+				text lua "IEXRC_KitName(rowNumber)"
+				text style "button"
+				text color 'H'
+				pad 6 2 4 2
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "not IEXRC_KitIsHeader(rowNumber) and not IEXRC_KitSel(rowNumber)"
+				text lua "IEXRC_KitName(rowNumber)"
+				text style "button"
+				pad 6 2 4 2
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "IEXRC_KitIsHeader(rowNumber)"
+				text lua "IEXRC_KitText(rowNumber)"
+				text style "label"
+				text color 'H'
+				pad 4 2 4 2
+			}
+		}
+		action "IEXRC_KitClick()"
+		rowheight 28
+		hidehighlight
+		area 432 152 196 252
+		table "iexrcKits"
+		var iexrcKitRow
+		scrollbar 'GUISCRC'
+	}
+	label
+	{
+		area 634 122 186 28
+		text lua "IEXRC_Text('alignment')"
+		text style "label"
+		text upper
+		align left center
+	}
+	list
+	{
+		column
+		{
+			width 100
+			label
+			{
+				area 0 0 -1 -1
+				bam GUICHLNG
+				frame lua "IEXRC_AlignSel(rowNumber) and 2 or 0"
+				scaleToClip
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "IEXRC_AlignSel(rowNumber)"
+				text lua "IEXRC_AlignText(rowNumber)"
+				text style "button"
+				text color 'H'
+				pad 6 2 4 2
+			}
+			label
+			{
+				area 0 0 -1 -1
+				enabled "not IEXRC_AlignSel(rowNumber)"
+				text lua "IEXRC_AlignText(rowNumber)"
+				text style "button"
+				pad 6 2 4 2
+			}
+		}
+		action "IEXRC_AlignClick()"
+		rowheight 28
+		hidehighlight
+		area 632 152 190 252
+		table "iexrcAlign"
+		var iexrcAlignRow
+		scrollbar 'GUISCRC'
+	}
+	-- why Done cannot be clicked, or the alignment given
+	label
+	{
+		area 436 408 382 44
+		text lua "IEXRC_Problem()"
+		text style "normal"
+		text color 'R'
+		align center center
+	}
+	text
+	{
+		area 436 456 382 150
+		text lua "IEXRC_Help()"
+		text style "normal"
+		text color D
+		scrollbar 'GUISCRC'
+	}
+	-- Back on the left and Done on the right, or swapped with LeUI's "Reverse button positions" (reverseButtonPosition)
+	button
+	{
+		name 'iexrclLeft'
+		bam GUIOSTUL
+		area 210 653 234 44
+		text style "button"
+		text lua "t(reverseButtonPosition and 'DONE_BUTTON' or 'BACK_BUTTON')"
+		clickable lua "not reverseButtonPosition or IEXRC_CanApply()"
+		action "if reverseButtonPosition then IEXRC_Apply() else IEXRC_Back() end"
+	}
+	button
+	{
+		name 'iexrclRight'
+		bam GUIOSTUR
+		area 464 653 234 44
+		text style "button"
+		text lua "t(reverseButtonPosition and 'BACK_BUTTON' or 'DONE_BUTTON')"
+		clickable lua "reverseButtonPosition or IEXRC_CanApply()"
+		action "if reverseButtonPosition then IEXRC_Back() else IEXRC_Apply() end"
+	}
+	-- keys: Enter = Done, Escape = Back, whatever the buttons' order
+	button
+	{
+		on return
+		clickable lua "IEXRC_CanApply()"
+		action "IEXRC_Apply()"
+	}
+	button
+	{
+		on escape
+		action "IEXRC_Back()"
+	}
+}

@@ -184,6 +184,13 @@ local function bind(kind, address, fn, site, mod)
 		return false
 	end
 	if b.bridge then
+		local hook = IEX_HookBridges and IEX_HookBridges[b.bridge]
+		if hook then
+			local ok, r = pcall(hook, fn or b.fn, site, mod)
+			IEX_Log(string.format('[hooks] %s %s (%s): point %s, %s bridge%s', mod, hex(address), kind, site.point,
+				b.bridge, ok and r and '' or (', NOT AVAILABLE: ' .. tostring(r))))
+			return ok and r and true or false
+		end
 		IEX_Log(string.format('[hooks] %s %s (%s): point %s, bound by the %s bridge', mod, hex(address), kind, site.point,
 			b.bridge))
 		return true
@@ -228,6 +235,7 @@ for _, name in ipairs({
 	'HookAfterCall', 'HookAfterCallWithLabels', 'HookBeforeCall', 'HookBeforeCallWithLabels',
 	'HookBeforeAndAfterCall', 'HookBeforeAndAfterCallWithLabels', 'HookRemoveCall', 'HookRemoveCallWithLabels',
 	'HookBeforeRestore', 'HookBeforeRestoreWithLabels', 'HookAfterRestore', 'HookAfterRestoreWithLabels',
+	'HookBetweenRestore', 'HookBetweenRestoreWithLabels',
 	'HookConditionalJump', 'HookConditionalJumpWithLabels', 'HookConditionalJumpOnSuccess',
 	'HookConditionalJumpOnSuccessWithLabels', 'HookConditionalJumpOnFail', 'HookConditionalJumpOnFailWithLabels',
 	'HookBeforeConditionalJump', 'HookBeforeConditionalJumpWithLabels',
@@ -332,6 +340,16 @@ IEX_LoaderLabels = IEX_LoaderLabels or {
 	['MO-TimeStop-Poll'] = { rva = 0x3BE347, patch = true, pattern = '4C8BC1488B909010000080BAA43F00000074138B81405000' },
 	['MO-TimeStop-Conditions'] = { rva = 0x14DF80, at = 152, patch = true,
 		pattern = '41C78640500000640000004D8B7D084C897C24584D8BE74D85FF0F' },
+	-- Skills and Abilities, 3.5 Edition feats (#600): sites routed to IEX points (src/core/sa_feats.cpp,
+	-- lua/IEX_SAFeats.lua, docs/SA_FEATS.md). The Cleave labels are not given: that feat needs a JIT-built engine
+	-- call (EEex_JITNearAsLuaFunction), so the mod turns it off.
+	['SAF-PointBlank-Hit'] = { rva = 0x39E4E5, pattern = '0FB700B9FF0000006623C1B9FDFF00006683E8026685C174' },
+	['SAF-PointBlank-Damage'] = { rva = 0x3906E8, pattern = '0FB700B9FF0000006623C1B9FDFF00006683E8026685C10F84' },
+	['SAF-EmpowerRoll'] = { rva = 0x1AD4B3, pattern = '4101761C458B561C4489559B740B41F6464820' },
+	['SAF-SongEffectCheck'] = { rva = 0x1CC6FF, pattern = '488B85A80100004889442460488B85B0010000' },
+	['SAF-BackstabMultiplier'] = { rva = 0x390E1F, pattern = '0FBFF60FAFF1488D4D874439AFA44E0000' },
+	-- called, not patched: the mod's patched build calls IEX_CreateChar_CompleteHLA instead of a JIT stub
+	['SAF-CScreenCreateChar::CompleteCharacterHighLevelAbilities'] = { rva = 0x2B3330, pattern = '4C8BDC555641554881ECA0000000' },
 }
 for name, l in pairs(IEX_LoaderLabels) do
 	if IEX_Platform == 'win64' then

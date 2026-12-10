@@ -1,20 +1,20 @@
 // See metamagic.h. Engine evidence (sad0/ee-decomp-private, Linux 2.7.3 binary and Baldur.exe 2.7.3):
-//   - CGameEffectDamage::ApplyEffect (opcodes_e03.cpp, Linux 0x1ec050 / Windows 0x1ad150): after the early returns
+//   - CGameEffectDamage::ApplyEffect (Linux 0x1ec050 / Windows 0x1ad150): after the early returns
 //     (invulnerable, dead...) the dice loop `for (n < m_numDice) roll += UtilRandInt(m_diceSize, -target luck) + 1`,
 //     one call site (Linux 0x1ec273: effect in rbp, creature in rbx; Windows 0x1ad49d: effect r14, creature rbx);
 //     the damage type (m_dWFlags high word) is read after it.
-//   - CGameEffectHeal::ApplyEffect (opcodes_e06.cpp, Linux 0x1db730 / Windows 0x1b50e0): the same loop with + luck
+//   - CGameEffectHeal::ApplyEffect (Linux 0x1db730 / Windows 0x1b50e0): the same loop with + luck
 //     at the start (Linux 0x1db77f: effect rbp, creature r12; Windows 0x1b513a: effect rbp, creature rsi).
-//   - CGameEffect::CheckSave (CGameEffect.cpp): magic resistance "m_nResistMagic > roll" with the sprite's round roll
+//   - CGameEffect::CheckSave: magic resistance "m_nResistMagic > roll" with the sprite's round roll
 //     m_magicResistRoll (0..99, bit 7 = used), passed by CGameSprite::AddEffect -> CheckAdd.
-//   - Spell / SpellPoint / HaveSpell (CGameSprite07b.cpp, 08b.cpp, 04.cpp): silence test on the active general state
+//   - Spell / SpellPoint / HaveSpell: silence test on the active general state
 //     (STATE_SILENCED 0x1000) unless the spell is castable silenced. GetActiveStats is inlined (m_derivedStats or
 //     m_tempStats, Linux `testb $0x10, 0x1dc1(%rbx)` / `0x1121(%rbx)`). Their only engine calls: Spell / SpellPoint
 //     from CGameSprite::ExecuteAction (Linux 0x45cbc1 / 0x45cb5e, Windows 0x396b5d / 0x39723b), HaveSpell from the
 //     HaveSpell triggers and the inventory's identify button (Linux 0x1641c9 0x4559fa 0x36b51f; Windows 0x158d47
 //     0x39558c 0x3955aa 0x2cd6ca, HaveSpell = 0x39d860 found by its silence / dead magic tests). The other silence
 //     tests (CanSpeak, sounds, battle song) are not about casting and keep the bit.
-//   - CheckCastingRange (CGameSprite03.cpp, Linux 0x41b8a0 / Windows 0x38b840, inlined nowhere): the ability the
+//   - CheckCastingRange (Linux 0x41b8a0 / Windows 0x38b840, inlined nowhere): the ability the
 //     caster level picks, in range when its range is 0xffff or (range + 2)^2 >= dx^2 + dy^2 in grid cells; called by
 //     Spell, SpellPoint, ForceSpell, ForceSpellPoint (Linux 0x438992 0x43b7dd 0x55613b 0x557f36; Windows 0x3b4675
 //     0x3b62d1 0x16c909 0x16d94d).
@@ -157,6 +157,7 @@ struct LoopState {
 } g_loop;
 int g_effectSites = 0;
 unsigned long long g_rolled = 0;  // loops whose total IEX gave
+Word g_firingEffect = 0;          // the effect whose effectDice listeners are running (IEX_EffectDice_Effect)
 
 void RegEffectDie(RegContext& ctx, const RegHookSite& site)
 {
@@ -199,7 +200,9 @@ void RegEffectDie(RegContext& ctx, const RegHookSite& site)
     if (listening) {
         const Word source = MetaSpriteById(Read<std::int32_t>(effect + g_off.effSourceId));
         std::int64_t v = 0;
-        if (hp::FireValue(hp::kEffectDice, [&](lua_State* L) {
+        const Word outer = g_firingEffect;
+        g_firingEffect = effect;
+        const bool given = hp::FireValue(hp::kEffectDice, [&](lua_State* L) {
                 if (source)
                     PushObject(L, source, g_spriteType);
                 else
@@ -213,7 +216,9 @@ void RegEffectDie(RegContext& ctx, const RegHookSite& site)
                 lua.pushinteger(L, sides);
                 lua.pushinteger(L, total);
                 return 6;
-            }, v))
+            }, v);
+        g_firingEffect = outer;
+        if (given)
             total = static_cast<int>(v);
     }
     // The engine adds value + 1 per die: the first die carries the whole total, the next ones add 1 each.
@@ -485,8 +490,21 @@ void InstallMetamagicHooks()
         g_off.effects ? "ok" : "missing", g_off.pass ? "ok" : "missing");
 }
 
+// IEX_EffectDice_Effect() -> the CGameEffect whose dice the running effectDice listeners see, nil outside them
+// (the point's arguments carry no effect; Skills and Abilities' Empower Spell bridge reads it, lua/IEX_SAFeats.lua).
+int LuaEffectDiceEffect(lua_State* L)
+{
+    if (g_firingEffect)
+        PushObject(L, g_firingEffect, engineTypes.Get("CGameEffect"));
+    else
+        lua.pushnil(L);
+    return 1;
+}
+
 void OpenLuaMetamagic(lua_State* L, bool weaponReady)
 {
+    lua.pushcclosure(L, LuaEffectDiceEffect, 0);
+    lua.setglobal(L, "IEX_EffectDice_Effect");
     g_weaponReady = weaponReady;
     // IEX_Features.damageDice = { weapon = bool, effects = bool }, IEX_Features.metamagic = { penetration,
     // substitution, silence, spellFailure }: the hooks are in place on this build (the stats still need their

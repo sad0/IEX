@@ -40,6 +40,7 @@
 #include "vision.h"
 #include "pathfinding.h"
 
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <filesystem>
@@ -122,6 +123,57 @@ int LuaRunFile(lua_State* L)
     return 1;
 }
 
+// EEex_DoFile(name): runs the mod file <name>.lua the way EEex mods expect: EEex_scripts/<name>.lua in the game
+// folder (where mods such as Skills and Abilities' feats install their runtime; the name is matched without case:
+// WeiDU writes some of those names in capitals), else the game resource <name>.lua (Infinity_DoFile: override,
+// BIFFs). Errors propagate to the caller, as dofile. Returns nothing.
+int LuaDoFile(lua_State* L)
+{
+    const char* name = lua.tolstring(L, 1, nullptr);
+    std::string n = name ? name : "";
+    if (n.empty() || n.find_first_of("/\\") != std::string::npos || n.find("..") != std::string::npos)
+        LuaError(L, "EEex_DoFile: plain file name expected");
+    if (n.size() > 4) {
+        std::string tail = n.substr(n.size() - 4);
+        for (char& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (tail == ".lua")
+            n.resize(n.size() - 4);
+    }
+    auto lower = [](std::string v) {
+        for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return v;
+    };
+    const std::string want = lower(n + ".lua");
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::path(g_gameDir) / "EEex_scripts";
+    std::string found;
+    if (std::filesystem::is_directory(dir, ec)) {
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            if (entry.is_regular_file(ec) && lower(entry.path().filename().string()) == want) {
+                found = entry.path().string();
+                break;
+            }
+        }
+    }
+    if (!found.empty()) {
+        std::ifstream file(found, std::ios::binary);
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        const std::string code = buffer.str();
+        const std::string chunk = "@" + n + ".lua";
+        if (lua.L_loadbufferx(L, code.data(), code.size(), chunk.c_str(), "t") != 0)
+            lua.error(L);
+        if (lua.pcallk(L, 0, 0, 0, 0, nullptr) != 0)
+            lua.error(L);
+        return 0;
+    }
+    lua.getglobal(L, "Infinity_DoFile");
+    lua.pushstring(L, n.c_str());
+    if (lua.pcallk(L, 1, 0, 0, 0, nullptr) != 0)
+        lua.error(L);
+    return 0;
+}
+
 // IEX_WriteFile(name, text): writes IEX/<name> (reports such as missing_api.txt). Names with path separators
 // or ".." are refused.
 int LuaWriteFile(lua_State* L)
@@ -147,6 +199,8 @@ void OnEngineLuaReady(lua_State* L)
     lua.setglobal(L, "IEX_RunFile");
     lua.pushcclosure(L, LuaWriteFile, 0);
     lua.setglobal(L, "IEX_WriteFile");
+    lua.pushcclosure(L, LuaDoFile, 0);
+    lua.setglobal(L, "EEex_DoFile");
     OpenLuaObjects(L);
     OpenLuaMethods(L);
     OpenLuaEngine(L);

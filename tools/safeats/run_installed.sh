@@ -1,0 +1,92 @@
+#!/bin/bash
+# Skills and Abilities feats (#600) probe (tools/safeats/probe/sf_body.lua) on an ALREADY MODDED private Linux game
+# copy (IEX + S&A #600 installed by their WeiDU installers), native Linux, HEADLESS (own Xvfb display, audio off by
+# tools/linux/env.sh). Only the probe (override/M_SFP.lua) is added and the "Chapter 1 Start" save copied in.
+#   SF_MODE=boot bash tools/safeats/run_installed.sh <game folder> [tag]
+# The runner presses F12 (S&A opens its feat panel on F11 / Ctrl+F). Paths from tools/linux/env.sh.
+#   SF_DISPLAY  Xvfb display number (default :88)
+#   SF_MODE     probe phase list (default boot)
+IEX_WIN_X=0 IEX_WIN_Y=0  # inside our Xvfb screen
+. "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"
+set -u
+# Headless: our own X server, whatever env.sh set.
+SF_DISPLAY="${SF_DISPLAY:-:88}"
+Xvfb "$SF_DISPLAY" -screen 0 1280x1024x24 -nolisten tcp >/dev/null 2>&1 &
+XVFB=$!
+trap 'kill $XVFB 2>/dev/null' EXIT
+export DISPLAY="$SF_DISPLAY"
+sleep 1
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+COPY="$(realpath "${1:?game folder}")"
+SAVE="000000007-Chapter 1 Start"
+OUT="$IEX_DATA/safeats"
+NAME="$(sed -n 's/^engine_name = "\(.*\)"$/\1/p' "$COPY/engine.lua")"
+DOCS="$HOME/.local/share/$NAME"
+TIMEOUT="${DCE_TIMEOUT:-900}"
+TAG="${2:-installed-$(date +%m%d-%H%M)}"
+case "$COPY" in "$(realpath "$IEX_GAMES")"/*) ;; *) echo "not a private test copy under $IEX_GAMES: $COPY"; exit 1 ;; esac
+[ -n "$NAME" ] || { echo "no engine_name in $COPY/engine.lua"; exit 1; }
+for f in "$COPY/iex-launch.sh" "$IEX_DOCSRC/save/$SAVE/BALDUR.SAV"; do
+    [ -e "$f" ] || { echo "missing: $f"; exit 1; }
+done
+mkdir -p "$OUT"
+cd "$COPY" || exit 1
+[ -f steam_appid.txt ] && mv -f steam_appid.txt steam_appid.txt.disabled
+# probe (body run inside load() + pcall: a load error never stops the game)
+python3 -I - "$SRC/tools/safeats/probe/sf_body.lua" override/M_SFP.lua "${SF_MODE:-boot}" <<'PY'
+import sys
+body = open(sys.argv[1]).read()
+open(sys.argv[2], 'w').write("SF_MODE = '%s'\n" % sys.argv[3] + "local src = [==========[\n" + body + "\n]==========]\n"
+    "local fn, err = (loadstring or load)(src, '=sfp')\nlocal ok = fn ~= nil\n"
+    "if fn then ok, err = pcall(fn) end\n"
+    "if not ok and IEX_Log then pcall(IEX_Log, '[SFP] load error ' .. tostring(err)) end\n")
+PY
+cp "$SRC/tools/safeats/probe/SFP.menu" override/
+mkdir -p "$DOCS/save"
+[ -n "${SF_KEEP_SAVES:-}" ] || rm -rf "$DOCS/save/"*
+[ -d "$DOCS/save/000000099-SAFEATS" ] || cp -r "$IEX_DOCSRC/save/$SAVE" "$DOCS/save/000000099-SAFEATS"
+cat > "$DOCS/Baldur.lua" <<'LUA'
+SetPrivateProfileString('Language','Text','en_US')
+SetPrivateProfileString('Program Options','Disable Movies','1')
+SetPrivateProfileString('IEX','Skip Intro Movies','1')
+SetPrivateProfileString('MOVIES','BLACKPIT','1')
+SetPrivateProfileString('MOVIES','INTRO15F','1')
+SetPrivateProfileString('MOVIES','LOGO','1')
+SetPrivateProfileString('MOVIES','INTRO','1')
+SetPrivateProfileString('Game Options','Auto Pause State','0')
+LUA
+rm -f IEX/safeats_status.txt IEX/safeats_out.txt IEX.log
+
+status() { tail -1 IEX/safeats_status.txt 2>/dev/null; }
+export IEX_SKIP_INTRO=1
+iex_guard_docs "$DOCS"; iex_exec_bit "$PWD"
+./iex-launch.sh > game.out 2>&1 &
+PID=$!
+t0=$(date +%s); win=""; last=0; result=timeout
+while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
+    sleep 0.5
+    kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
+    if [ -z "$win" ]; then
+        win=$(xdotool search --pid $PID 2>/dev/null | tail -1)
+        [ -n "$win" ] && iex_window "$win"
+    fi
+    st=$(status)
+    now=$(date +%s)
+    case "$st" in
+        *"- keys")
+            # the window is looked up again each time: SDL may replace the first window it creates
+            if [ $((now - last)) -ge 3 ]; then
+                win=$(xdotool search --pid $PID 2>/dev/null | tail -1)
+                [ -n "$win" ] && { iex_window "$win"; xdotool key --window "$win" F12; }
+                last=$now
+            fi ;;
+        DONE*) result=done; break ;;
+        "save not found"*|*"load error"*) result="$st"; break ;;
+    esac
+done
+kill $PID 2>/dev/null; sleep 1; kill -9 $PID 2>/dev/null
+{ echo "run $TAG : $result, status '$(status)'"; cat IEX/safeats_out.txt 2>/dev/null; } > "$OUT/$TAG.txt"
+{ echo "--- IEX/missing_api.txt"; cat IEX/missing_api.txt 2>/dev/null; } >> "$OUT/$TAG.txt"
+cp IEX.log "$OUT/$TAG.IEX.log" 2>/dev/null
+cloud=$(grep -l '\.cloud:' ./*.log "$DOCS"/*.log 2>/dev/null | wc -l)
+echo "$TAG : $result, status '$(status)', $(( $(date +%s) - t0 )) s, .cloud: log files $cloud -> $OUT/$TAG.txt"

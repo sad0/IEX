@@ -128,6 +128,17 @@ const Info kPoints[kCount] = {
     {"moTimeStop", "effects", Kind::Switch, Result::None,
      "Time Stop (Windows): creature timers in the caster's area pause (deadlines moved each world tick, polling "
      "and recurring-effect updates skipped) while the world clock runs"},
+    {"pointBlankDefender", "attack", Kind::Listener, Result::AnyTrue,
+     "CGameSprite::Hit / Damage, attack of opportunity (+4 against a target holding a ranged weapon): the target's "
+     "ability is ranged or launcher: (target) -> true = counted as melee (no +4)"},
+    {"rangedMeleePenalty", "attack", Kind::Listener, Result::AnyTrue,
+     "CGameSprite::Hit, ranged attack within the minimum range (-8 to hit): (attacker) -> true = no penalty"},
+    {"backstabMultiplied", "attack", Kind::Listener, Result::None,
+     "CGameSprite::Damage, classic backstab: the damage is multiplied by a multiplier above 1: (attacker, target, "
+     "multiplier)"},
+    {"tickEffectAdd", "effects", Kind::Listener, Result::None,
+     "CGameEffect::CheckAdd entry, effect with timing mode 10 (duration in ticks): (effect, target); the effect may "
+     "be changed before it is added"},
     {"spellSlots99", "chargen", Kind::Switch, Result::None,
      "CRuleTables::GetMageSpell / GetPriestSpell: class spell lists read slots 01-99 instead of 01-50"},
     {"spellLists", "chargen", Kind::Switch, Result::None,

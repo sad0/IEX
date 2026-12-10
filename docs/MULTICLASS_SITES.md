@@ -26,12 +26,12 @@ from their parts' rows (BG2EE 2.7.3 data read from the game, 2026-12-04):
 | CLSWPBON | GETS_PROF_APR highest, UNARMED_DIVISOR highest, ZERO_SKILL_THAC0 lowest | FIGHTER_MAGE 1 0 2 (MAGE_THIEF 5 is the engine's one exception) |
 | FALLEN | lowest | default 1, BLACKGUARD 0 |
 | CLASTHAC, PROFSMAX | lowest / highest | every value equal |
-| LUABBR, CLASCOLR | first part | (HLA table and colours of the first part) |
+| LUABBR, CLASCOLR | first part | (colours of the first part; the HLA list is built from every part's table, GetLevelUpAbilities) |
 | CLSRCREQ | non-human race: every part and every engine multiclass made of parts of the class allow it; human: never (as the engine multiclasses). Option `Multiclass Races` = 1: any race | FIGHTER_CLERIC: parts allow elf, FIGHTER_CLERIC row does not |
 
 A part's name carries its kit (one kit per part) inside the thief skill, snare limit and innate skill functions
 (hooked to know the creature) and, for STRTGOLD / ABCLASRQ / ABCLSMOD / ALIGNMNT / CLSRCREQ, for the creature being
-created. Not built: HPCLASS, XPCAP, PROFS, CLSWPBON GETS_PROF_APR in GetClassAPRBonus (their functions are hooked and
+created. XPCAP: own row, else the lowest part (GetXPCap hook, true class names; every game's multiclass rows equal their parts', the default is lower). Not built: HPCLASS, PROFS, CLSWPBON GETS_PROF_APR in GetClassAPRBonus (their functions are hooked and
 ask per part); DUALCLAS, ABDCDSRQ, ABDCSCRQ (an IEX class does not dual); STWEAPON (absent from 2.7.3); KITTABLE
 (the class-by-class creation screen lists each part's kits). BACKSTAB / SNEAKATT / CRIPPSTR are read per part by the
 engine (GetSubClasses), true class rows as for the engine's multiclasses.
