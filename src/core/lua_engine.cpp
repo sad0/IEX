@@ -247,6 +247,26 @@ int LuaCameraZoomLimits(lua_State* L)
     return 2;
 }
 
+// --- Strings ---
+
+// IEX_CStringAssign(cstring, text): text into an engine CString with the engine's own CString::operator=(const char*)
+// (it allocates and frees with the engine's heap). cstring: its address, or a CString object
+// (EEex_PtrToUD(address, 'CString')). Used by CString:SetFromChars (lua/EEex_Resource.lua), as mods use it on the
+// rule tables' cells (C2DArray:GetAtLabels) to lend a value for one engine call.
+int LuaCStringAssign(lua_State* L)
+{
+    std::uintptr_t address = ToObjectAddress(L, 1);
+    if (!address && lua.type(L, 1) == LUA_TNUMBER)
+        address = static_cast<std::uintptr_t>(lua.tointegerx(L, 1, nullptr));
+    std::size_t length = 0;
+    const char* text = lua.tolstring(L, 2, &length);
+    const auto assign = Engine<std::uintptr_t (*)(std::uintptr_t, const char*)>("_ZN7CStringaSEPKc");
+    if (!address || !text || !assign)
+        LuaError(L, "IEX_CStringAssign: a CString and a string expected (or no CString::operator= in this build)");
+    assign(address, text);
+    return 0;
+}
+
 // --- Actions ---
 
 // IEX_SpriteSetAction(sprite, actionId, x, y): makes a point action (ACTION.IDS number, e.g. 23 MoveToPoint,
@@ -454,6 +474,8 @@ void OpenLuaEngine(lua_State* L)
     lua.setglobal(L, "IEX_ScancodeFromKey");
     lua.pushcclosure(L, LuaSpriteSetAction, 0);
     lua.setglobal(L, "IEX_SpriteSetAction");
+    lua.pushcclosure(L, LuaCStringAssign, 0);
+    lua.setglobal(L, "IEX_CStringAssign");
     lua.pushcclosure(L, LuaCameraSetView, 0);
     lua.setglobal(L, "IEX_CameraSetView");
     lua.pushcclosure(L, LuaCameraSetZoom, 0);

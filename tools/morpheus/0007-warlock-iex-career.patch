@@ -1,0 +1,146 @@
+diff --git a/skills-and-abilities/components/warlock/MOWLXP.lua b/skills-and-abilities/components/warlock/MOWLXP.lua
+index 991e329..3f1e0fa 100644
+--- a/skills-and-abilities/components/warlock/MOWLXP.lua
++++ b/skills-and-abilities/components/warlock/MOWLXP.lua
+@@ -4,6 +4,7 @@ local W = MOWL
+ local draft = EEex_Malloc(16)
+ EEex_Write64(draft, 0)
+ function W.setCreationXP(sprite, choice)
++    if IEX_Career_API then return W.careerCreation(sprite, choice) end
+     if sprite and choice and not choice.dual then
+         EEex_Write32(draft + 8, sprite.m_id)
+         local pair = W.pairLabel(choice.partner,choice.soul)
+@@ -93,8 +94,118 @@ local function attackRateRow(classReg,kitReg)
+     return table.concat(code,'\n')..'\n'
+ end
+ 
++-- IEX (an EEex-compatible engine extender, 0.6.3 or later) has no JIT. It gives
++-- one class slot of one character its own XPLEVEL and CLSWPBON rows
++-- (IEX_Career_Set), saved with the creature: the carrier slot (the Fighter slot,
++-- or the Thief slot of a Fighter/Warlock) uses MAGE experience, and a pair's
++-- pact half the patron kit's attack rate, as the edits below do. THAC0 stays
++-- with M_MOWL.
++local careerKits={name='MO_WARLOCK',fiend='MO_WLFIEND',hex='MO_WLHEX',fey='MO_WLFEY'}
++local function carrierOf(p) return p==2 and 4 or 2 end
++local function careerClear(s)
++    for _,slot in ipairs({2,4}) do
++        local r=IEX_Career_Get(s,slot)
++        if r and r.xp=='MAGE' then IEX_Career_Clear(s,slot) end
++    end
++end
++function W.careerSync(s)
++    if not IEX_Career_API or not s then return end
++    local d=W.draft
++    if d and d.id==s.m_id and not d.dual and not W.isWarlock(s) then return end
++    local names,_,p=W.classRoles(s)
++    if not names then careerClear(s) return end
++    local carrier=p and carrierOf(p) or 2
++    local want={xp='MAGE'}
++    if p then want.attacks=careerKits[W.patron(s) or 'name'] end
++    local have=IEX_Career_Get(s,carrier)
++    if not have or have.xp~=want.xp or have.attacks~=want.attacks then
++        careerClear(s)
++        IEX_Career_Set(s,carrier,want)
++    end
++end
++local creationActor
++function W.careerCreation(sprite, choice)
++    if sprite and choice and not choice.dual then
++        creationActor=sprite.m_id
++        careerClear(sprite)
++        IEX_Career_Set(sprite,choice.partner and carrierOf(choice.partner) or 2,{xp='MAGE'})
++    else
++        local s=creationActor and EEex_GameObject_Get(creationActor)
++        creationActor=nil
++        if s then W.careerSync(s) end
++    end
++end
++local function careerInstall()
++    local mark=W.markPair
++    function W.markPair(s,...)
++        local ok=mark(s,...)
++        if ok then W.careerSync(s) end
++        return ok
++    end
++    -- A lone Warlock picked as a Fighter kit (on IEX's Race & Class screen) has
++    -- no class row: its draft (the invocations it learns at creation) and its
++    -- rules start at the creation Skills step, before the starting levels are final.
++    local skills=W.creationSkills
++    function W.creationSkills(action)
++        local s=EEex_GameObject_Get(EngineGlobals.g_pBaldurChitin.m_pEngineCreateChar.m_nGameSprite)
++        if s and W.isWarlock(s) and not (W.draft and W.draft.id==s.m_id) then
++            local patron=W.patron(s)
++            W.draft={id=s.m_id,picks={},patron=patron,fiend=patron=='fiend',hex=patron=='hex'}
++        end
++        if s then W.careerSync(s) end
++        return skills(action)
++    end
++    -- Saved characters keep their rules (LOCALS); this also covers a party
++    -- that predates the rules, and a former Warlock after dual-classing.
++    EEex_Opcode_AddDeferredListsResolvedListener(function(s)
++        if s and s.m_id and W.isWarlock(s) then W.careerSync(s) end
++    end)
++    -- IEX's Race & Class screen replaces the class list when its multiclasses
++    -- are installed: a pair is a Warlock choice under its carrier class. The lone
++    -- Warlock is the Fighter's Warlock kit there.
++    if IEX_RaceClass_AddChoice then
++        local pairOf={[7]=1,[8]=3,[9]=4}
++        local function partnerFor(base,info)
++            if info.kind~='vanilla' then return nil end
++            if base==2 then return pairOf[info.class] end
++            if base==4 and info.class==9 then return 2 end
++        end
++        for _,base in ipairs({2,4}) do
++            IEX_RaceClass_AddChoice{
++                key='MOWL'..base, base=base, name=%wl_name%, desc=%wl_desc%, kits=false,
++                allows=function(info) return partnerFor(base,info)~=nil end,
++                title=function(info) local p=partnerFor(base,info) return p and W.pairLabel(p).name or nil end,
++                onConfirm=function(info)
++                    local p=partnerFor(base,info)
++                    local s=info.sprite and EEex_GameObject_Get(info.sprite)
++                    if not p or not s then return end
++                    W.draft={id=s.m_id,partner=p,picks={}}
++                    -- The pair's pact is its kit on that screen (the pact kits of
++                    -- the two-class layout): a flag, as W.selectKit keeps it, with
++                    -- the class's true kit.
++                    local b=s.m_baseStats
++                    local patron=W.rowPatron({id=b.m_mageSpecialization})
++                    if patron then
++                        W.draft.patron,W.draft.fiend,W.draft.hex=patron,patron=='fiend',patron=='hex'
++                        b.m_mageSpecUpperWord,b.m_mageSpecialization=0,0x4000
++                    end
++                    W.setCreationXP(s,W.draft)
++                end,
++                onCancel=function(info)
++                    if W.draft and W.draft.id==info.sprite and not W.draft.dual then
++                        W.draft=nil
++                        W.setCreationXP(nil,nil)
++                    end
++                end,
++            }
++        end
++    end
++    W.xpInstalled=true
++end
++
+ local function install()
+     if W.xpInstalled then return end
++    if IEX_Career_API then return careerInstall() end
+     local function address(key) return assert(EEex_TryLabel('MOWL-'..key),'Missing Warlock XP site: '..key) end
+     local edits = {}
+     local function prepare(site, asm, expected)
+diff --git a/skills-and-abilities/skills-and-abilities.tp2 b/skills-and-abilities/skills-and-abilities.tp2
+index 1fe1e02..831389e 100644
+--- a/skills-and-abilities/skills-and-abilities.tp2
++++ b/skills-and-abilities/skills-and-abilities.tp2
+@@ -524,7 +524,9 @@ INCLUDE ~skills-and-abilities/components/favored_soul/install.tpa~
+ BEGIN ~Warlock (BGEE, BG2EE, EET, and IWDEE, EEex required)~ DESIGNATED 491 GROUP @1 LABEL SkillsAndAbilitiesWarlock
+ REQUIRE_PREDICATE GAME_IS ~bgee bg2ee eet iwdee~ ~Warlock requires BGEE, BG2EE, EET, or IWDEE.~
+ REQUIRE_PREDICATE MOD_IS_INSTALLED ~EEex.tp2~ (ID_OF_LABEL ~EEex.tp2~ ~B3-EEex-Main~) ~Install EEex before Warlock.~
+-REQUIRE_PREDICATE (NOT MOD_IS_INSTALLED ~IEX/IEX.tp2~ 0 AND FILE_EXISTS ~InfinityLoader.db~ AND FILE_EXISTS ~InfinityLoader.exe~) ~Warlock requires EEex. IEX needs support for Warlock experience progression and weapon attack rates.~
++// IEX gives the Warlock its experience and attack rows natively (IEX/IEX_Career.lua, MOWLXP.lua) and the rule
++// tables it lends cells of (C2DArray:GetAtLabels in IEX/EEex_Resource.lua, after IEX 0.6.3).
++REQUIRE_PREDICATE ((NOT MOD_IS_INSTALLED ~IEX/IEX.tp2~ 0 AND FILE_EXISTS ~InfinityLoader.exe~) OR (MOD_IS_INSTALLED ~IEX/IEX.tp2~ 0 AND FILE_EXISTS ~IEX/IEX_Career.lua~ AND FILE_CONTAINS ~IEX/EEex_Resource.lua~ ~C2DArray\.GetAtLabels~)) AND FILE_EXISTS ~InfinityLoader.db~ ~Warlock requires EEex, or an IEX with career rules and rule tables (after 0.6.3).~
+ INCLUDE ~skills-and-abilities/components/warlock/install.tpa~
+ 
+ ///////////////////////////////////////////////////////////////////////////

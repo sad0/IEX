@@ -4,12 +4,45 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- **Extra Spell Levels** (Windows + Linux, off by default): Baldur.lua [IEX] 'Extra Spell Levels' /
+  `IEX_EXTRA_SPELL_LEVELS`. Wizard levels 10+ and priest levels 8+, kept by IEX per creature and in saves (CRE
+  records past the engine's arrays). IEX adds no spells: the levels are there for mods. The books show them and can
+  memorize / unmemorize; rest re-arms them; their spells are cast from the action bar like the others (sorcerer /
+  shaman rule kept). Slots come from the MXSPL* column named after the level (`10` in MXSPLWIZ, `8` in MXSPLPRS...);
+  IEXSPLVL.2DA (`MAX_PRIEST` / `MAX_MAGE`) sets the highest level shown. Saves using them need IEX. Idea from
+  twicetested.444. See docs/SPELL_LEVELS.md.
+- **Spell Book Arrows** (option, off by default): the spell book's level tabs give way to a centered
+  "Spell level X" label between left / right arrows, so a book can show any number of levels.
+- **WeiDU group "HLA spells: level and slots"** (not installed by default = as the game): HLA spells picked at level
+  up go to wizard level 10 / priest level 8. 1a: the slots continue the class tables (MXSPLWIZ / MXSPLSRC / MXSPLDD
+  column 10, MXSPLPRS / MXSPLDRU / MXSPLSHM column 8, written by the installer); 1b: one slot per HLA spell picked.
+  HLA spells picked before the install stay on 9 / 7.
+- **Opcodes 42 / 62 on levels 10+ / 8+** (with Extra Spell Levels): the engine's rules carried on; bit 9 of
+  parameter 2 = level 10, `0x80000200` = wizard level 10 alone (`0x200` alone already means "double one level").
+- **Spell level protections and levels 10+** (with Extra Spell Levels): op102 / op199 / op200 / op201 / op259 check a
+  spell of SPL level 10+ as level 9 (before, it went through all of them). Spell numbers: SPELL.IDS cannot hold level
+  10, so cast and test these spells by resref (`SpellRES`, `ForceSpellRES`, `HaveSpellRES`...): docs/MODDERS.md.
+- **Remove XP Cap** (Windows + Linux, off by default): option on the Engine Fixes tab (Baldur.lua [IEX]
+  'Remove XP Cap', `IEX_REMOVE_XP_CAP`). On: no class has an experience cap, multiclasses included, as with Tweaks
+  Anthology's "Remove XP cap", without rewriting any table. Levels still stop at XPLEVEL.2DA's last level (40)
+  unless a mod extends it. Requested by John after Crack Baby's question. See docs/XP_CAP.md.
+- **Customizable action bar** (option, off by default; Options > Multiclasses): Shift + right click on one of the
+  six buttons after Talk puts the next button of that character's own set there (Stealth, Thieving, Turn Undead,
+  quick weapons, quick spells...), Ctrl + right click the previous one (the set loops); Shift + right click on Talk
+  restores the default. Kept per character in the save.
+  Any class (the vanilla Cleric/Thief can put Thieving back on its bar). See docs/ACTIONBAR.md. Asked by Crack Baby.
 - **Skills and Abilities 3.5 Edition feats (#600)** (Windows + Linux): the feat system installs and runs under IEX
   with `tools/morpheus/0006-sa-feats-iex.patch`. Point Blank Shot, Empower Spell, Hamstring, Lingering Song, the
   level-up feat picker and Epic abilities run on native points (`pointBlankDefender`, `rangedMeleePenalty`,
   `backstabMultiplied`, `tickEffectAdd`, `effectDice`). New `EEex_DoFile`, `IEX_CreateChar_CompleteHLA`,
   `IEX_EffectDice_Effect`, and the level-up / HLA picker fields of `CScreenCharacter` / `CScreenCreateChar`.
   Cleave / Great Cleave stay off (no native version yet). See docs/SA_FEATS.md.
+- **Skills and Abilities Warlock (#491)** (Windows + Linux): the Warlock installs and runs under IEX with
+  `tools/morpheus/0007-warlock-iex-career.patch` (S&A main, after 0005 and 0006): MAGE experience and the pact kit's
+  attack rate through career rules (`IEX_Career_Set`), Warlock pairs and pacts on the IEX Race & Class screen, level-up,
+  Epic (HLA) feats, dual-class both ways and saves. New: the game's rule tables `CInfGame.m_ruleTables` (PROFS,
+  ABDCSCRQ, ABDCDSRQ, HPCLASS, DUALCLAS, LUABBR, LUNUMAB), `C2DArray` lookups and `CString:SetFromChars`
+  (`IEX_CStringAssign`), which the mod reads and lends cells of.
 - **Kits for the game's own multiclasses** (multiclass component): Fighter/Mage, Mage/Thief and the 8 others now get
   one kit per class on the IEX Race & Class screen, as the IEX classes do, and stay the game's class (scripts and NPCs
   still see a Fighter/Mage). Each class's kit gives its abilities, item limits and record screen line. Reported by
@@ -17,9 +50,34 @@ New:
 - **Mods' multiclass kits in 3-class combos**: a kit a mod gives one of the game's multiclasses (Artisan's Arcane
   Trickster for Mage/Thief) can be taken by any IEX class holding those classes, with a normal kit for the third
   (Druid/Mage/Thief: Shapeshifter + Arcane Trickster). Suggested by Crack Baby.
+- **Unlimited Summons** and **Unlimited Celestial Summons** (Windows + Linux, both off by default): two new options
+  in the Engine Fixes tab. Unlimited Summons: party summons (op67 / op127 / op331: Animate Dead, Monster Summoning,
+  Conjure Elemental...) are no longer stopped at the SUMMLIMT.2DA NORMAL limit (5 in the game, "You cannot summon
+  any more creatures."). Unlimited Celestial Summons: more than one deva / planetar at a time (CELESTIAL row).
+  Enemies were never limited. Baldur.lua `SetPrivateProfileString('IEX','Unlimited Summons','1')` /
+  `SetPrivateProfileString('IEX','Unlimited Celestial Summons','1')`, or `IEX_UNLIMITED_SUMMONS=1` /
+  `IEX_UNLIMITED_CELESTIAL_SUMMONS=1`; `IEX_Features.unlimitedSummons` / `.unlimitedCelestialSummons`,
+  `IEX_SummonLimit()`. Requested on Discord. See docs/research/summon_limit.md.
+- **Spell book page arrows** (prototype, off by default, Baldur.lua `[IEX] 'Spell Book Arrows'`): `<` `>` beside the
+  level tabs of the wizard and priest books, groundwork for extra spell levels. docs/SPELL_PAGES.md
 
 Fixed:
 
+- **Multiclass kits the engine tests by itself** (one kit per class part): a Wild Mage part of a multiclass kept its
+  random caster level and wild surges only with the default item rule; with the option "Multiclass Item Usability"
+  (usable if one part can) it lost both, since that option also erased the Wild Mage bit of the kit mask. The option
+  now only changes item checks. A Shadowdancer kit on another class part than the one stored in the creature now
+  lets the character hide while seen, and each part's kit now gives its own backstab multiplier, sneak attack dice and
+  crippling strike (an Assassin part's better backstab, a Shadowdancer part's slower one). Reported by Crack Baby.
+- **IEX multiclass action bar**: classes with more class buttons than slots (Cleric/Mage/Thief, Thief/Bard,
+  Paladin/Thief... 26 classes) no longer lose one: Stealth was missing on the Cleric/Mage/Thief bar. As on the vanilla
+  Cleric/Thief bar, Thieving gives way and goes to quick item slot 3. Reported by Crack Baby.
+- **A specialist mage with a Shadowdancer, Dwarven Defender, Dragon Disciple, Dark Moon, Sun Soul, cleric of Tyr or
+  cleric of Tempus kit in another class** (IEX classes and the game's multiclasses with one kit per class, e.g. a gnome
+  Cleric/Mage/Thief): character creation stuck on Memorize Mage Spells (Done greyed even with the school's spells
+  memorized). Those kits mark the creature "true class" (KITLIST UNUSABLE 0x4000), which turned the school off for the
+  spell lists while the game still asked for a school spell. The combined kit mask drops that bit when a wizard school
+  is in it.
 - Multiclass creation: a class with a Mage or Sorcerer part but no wizard kit no longer gets one extra wizard spell
   per level from another part's kit (the engine adds one for any kit kept in the creature): that kit now goes in
   LOCALS like the others.

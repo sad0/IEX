@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.3~
+VERSION ~v0.6.4~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -299,6 +299,70 @@ LogFile=
     // CLASSID KITID LOWER DESC MIXED BIOGRAPHY FALLEN BRIEFDESC (column 7 brief)
     APPEND ~clastext.2da~ ~%name% -1 0 %lower% %desc% %mixed% %bio% 0 %brief%~ UNLESS ~^%name%[ %TAB%]~
   END
+
+  // HLA spells on a level of their own (John's install choice, 2026-12-10, docs/SPELL_LEVELS.md). IEXHLA.2DA tells the
+  // IEX core: MODE 1 = an HLA spell picked at level up (a wizard spell of SPL level 9, a priest spell of level 7) becomes
+  // a known spell of wizard level 10 / priest level 8, kept by IEX's Extra Spell Levels storage (turned on by this file);
+  // SLOTS 0 = the slots of those levels come from new class table columns (written here: each continues the table's
+  // last column), SLOTS 1 = one slot per HLA spell picked. Not installed = as the base game (default). HLA spells picked
+  // before the install stay where they are. Saves using these levels need IEX.
+  DEFINE_ACTION_FUNCTION ~IEX_HLA_TABLE~ INT_VAR slots = 0 BEGIN
+    <<<<<<<< .../iex-inlined/iexhla.2da
+2DA V1.0
+0
+        VALUE
+MODE    1
+SLOTS   %slots%
+>>>>>>>>
+    COPY ~.../iex-inlined/iexhla.2da~ ~override/IEXHLA.2DA~ EVALUATE_BUFFER
+  END
+
+  // New column <new> (the level after the table's last one) of a slot table: the last column moved down by the gap
+  // between the first rows where the last two columns have a slot (MXSPLWIZ: 9 starts 2 levels after 8, so 10 starts 2
+  // levels after 9). Skipped when the table is missing or its last column is not <last>.
+  DEFINE_ACTION_FUNCTION ~IEX_CONTINUE_SLOTS~ STR_VAR table = ~~ last = ~~ new = ~~ BEGIN
+    OUTER_SET iex_cs_ok = 0
+    ACTION_IF FILE_EXISTS_IN_GAME ~%table%.2da~ BEGIN
+      COPY_EXISTING ~%table%.2da~ ~override~
+        SET iex_cs_ok = 0
+        COUNT_2DA_COLS cols
+        READ_2DA_ENTRY 0 (cols - 2) (cols - 1) header
+        PATCH_IF (~%header%~ STRING_EQUAL ~%last%~) BEGIN
+          SET iex_cs_ok = 1
+          COUNT_2DA_ROWS cols rows
+          SET first_before = 0 - 1
+          SET first_last = 0 - 1
+          FOR (r = 0; r < rows; ++r) BEGIN
+            READ_2DA_ENTRY r (cols - 2) cols v_before
+            READ_2DA_ENTRY r (cols - 1) cols v_last
+            PATCH_IF (first_before < 0 AND IS_AN_INT v_before) BEGIN
+              PATCH_IF (v_before > 0) BEGIN SET first_before = r END
+            END
+            PATCH_IF (first_last < 0 AND IS_AN_INT v_last) BEGIN
+              PATCH_IF (v_last > 0) BEGIN SET first_last = r END
+            END
+          END
+          SET gap = 1
+          PATCH_IF (first_before >= 0 AND first_last > first_before) BEGIN SET gap = first_last - first_before END
+          TEXT_SPRINT iex_cs_column ~$ $ %new%~
+          FOR (r = 0; r < rows; ++r) BEGIN
+            SET v = 0
+            PATCH_IF (r >= gap) BEGIN
+              READ_2DA_ENTRY (r - gap) (cols - 1) cols v
+              PATCH_IF NOT IS_AN_INT v BEGIN SET v = 0 END
+            END
+            TEXT_SPRINT iex_cs_column ~%iex_cs_column% %v%~
+          END
+        END
+        BUT_ONLY
+    END
+    ACTION_IF iex_cs_ok BEGIN
+      APPEND_COL ~%table%.2da~ ~%iex_cs_column%~
+      COPY_EXISTING ~%table%.2da~ ~override~
+        PRETTY_PRINT_2DA
+    END
+  END
+
 END
 
 BEGIN ~IEX core (EEex-compatible engine extender)~
@@ -392,3 +456,24 @@ DESIGNATED 6
 LABEL ~IEX-LoaderDb~
 REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 LAF ~IEX_INSTALL_LOADER_DB~ END
+
+// HLA spells on a level of their own: the install choice (functions IEX_HLA_TABLE / IEX_CONTINUE_SLOTS above).
+BEGIN ~HLA spells on a level of their own (wizard 10 / priest 8), slots continue the class tables~
+DESIGNATED 7
+SUBCOMPONENT ~HLA spells: level and slots~
+LABEL ~IEX-HLA-OwnLevel-Tables~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_HLA_TABLE~ INT_VAR slots = 0 END
+ACTION_FOR_EACH iex_t IN ~MXSPLWIZ~ ~MXSPLSRC~ ~MXSPLDD~ BEGIN
+  LAF ~IEX_CONTINUE_SLOTS~ STR_VAR table = EVAL ~%iex_t%~ last = ~9~ new = ~10~ END
+END
+ACTION_FOR_EACH iex_t IN ~MXSPLPRS~ ~MXSPLDRU~ ~MXSPLSHM~ BEGIN
+  LAF ~IEX_CONTINUE_SLOTS~ STR_VAR table = EVAL ~%iex_t%~ last = ~7~ new = ~8~ END
+END
+
+BEGIN ~HLA spells on a level of their own (wizard 10 / priest 8), one slot per HLA spell picked~
+DESIGNATED 8
+SUBCOMPONENT ~HLA spells: level and slots~
+LABEL ~IEX-HLA-OwnLevel-PerPick~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_HLA_TABLE~ INT_VAR slots = 1 END

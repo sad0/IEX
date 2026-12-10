@@ -301,6 +301,17 @@ Keyboard and actions (same section, added for First Person movement):
 | `EEex_Key_Hook_AfterEventsPoll(event)` | The event view now also has `event.key.repeat` and `event.key.keysym.scancode`. | SDL2 event layout |
 | `IEX_SpriteSetAction(sprite, actionId, x, y)` | Makes a point action (ACTION.IDS: 23 MoveToPoint, 0 NoAction) the current action now, replacing the one in progress (queue kept). No voice, no destination marker. Built as a copy of the current `CAIAction` (shared CString buffers are left alone by `CString::operator=`). | `CGameSprite::SetCurrAction(CAIAction const&)` (verified, t1f) |
 
+The game's loaded rule tables (Skills and Abilities' Warlock and Favored Soul read and lend cells of them), engine
+description `CRuleTables` / `C2DArray` + `lua/EEex_Resource.lua`:
+
+| Name | Behavior | Engine |
+|---|---|---|
+| `CInfGame.m_ruleTables` | The game's `CRuleTables` (CInfGame derives from it at +0). Fields: `m_tProficiencySlots` (PROFS), `m_tAbilityDualClassSrcReq` (ABDCSCRQ), `m_tAbilityDualClassDstReq` (ABDCDSRQ), `m_tClassHitPointsTables` (HPCLASS), `m_tDualClassAllowed` (DUALCLAS), `m_tClassAbbreviations` (LUABBR), `m_tNumLevelUpAbilities` (LUNUMAB), each a `C2DArray`. | `CRuleTables` layout (same on both builds; every cell checked against the files in game, Linux and Windows) |
+| `C2DArray:getAtLabels(column, row)` / `getAtPoint(x, y)` | A cell of the engine's array (labels without case); out of range: the table's default value. | `C2DArray` arrays (`m_pNamesX`, `m_pNamesY`, `m_pArray`, `m_default`) |
+| `C2DArray:findColumnLabel(label)` / `findRowLabel(label)` / `getColumnLabel(x)` / `getRowLabel(y)` / `getDimensions()` | Label index (-1 when missing), label of an index, column and row counts. | same |
+| `C2DArray:GetAtLabels(column, row)` / `GetAtPoint(x, y)` → CString | The cell itself: `.m_pchData:get()` reads it, `:SetFromChars(text)` changes what the engine reads (mods lend a value for one engine call and give it back). | same |
+| `IEX_CStringAssign(cstring, text)` | Text into an engine CString (address or CString object) with the engine's allocator. `CString:SetFromChars` uses it. | `CString::operator=(const char*)` |
+
 Network bridge (for external clients such as the Infinity 3D renderer), `src/core/lua_net.cpp` + `platform_net.h`:
 
 | Function | Behavior |

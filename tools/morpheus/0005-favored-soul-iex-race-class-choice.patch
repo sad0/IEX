@@ -1,8 +1,8 @@
 diff --git a/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua b/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua
-index ac39d96..144ce7b 100644
+index 317694e..fbf816a 100644
 --- a/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua
 +++ b/skills-and-abilities/components/favored_soul/runtime/M_MOFS.lua
-@@ -795,6 +795,30 @@ function F.tick()
+@@ -832,6 +832,30 @@ function F.tick()
      end
      return false
  end

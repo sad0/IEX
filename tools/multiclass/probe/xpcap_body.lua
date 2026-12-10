@@ -47,6 +47,7 @@ local CASES = {
 	  on = { SPCL900 = true, SPCL910 = true, SPCL928 = true } },
 	{ id = 'V2', from = 'FIGHTER_MAGE', align = CN, picks = 18,                -- vanilla control (7)
 	  on = { SPCL900 = true, SPCL928 = true, SPWI920 = true } },
+	{ id = 'S1', from = 'FIGHTER', align = CN },                               -- single class (Remove XP Cap test)
 }
 if XC_ONLY then
 	local keep = {}
@@ -102,7 +103,7 @@ local function levelFor(cls, xp)
 	local level = 1
 	for l = 2, 50 do
 		local need = tonumber(xpTable:getAtLabels(tostring(l), ROW[cls]))
-		if not need or need > xp then break end
+		if not need or need <= 0 or need > xp then break end  -- past the table's last level: 0 (default)
 		level = l
 	end
 	return level

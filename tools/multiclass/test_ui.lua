@@ -322,6 +322,11 @@ local function bar(parts) local b = IEXMC_BarButtons(parts) local t = {} for i =
 check(bar({ 2, 4, 11 }) == '5 27 28 4 12 11 3 14 21 22 23 10', 'fighter/thief/druid bar: ' .. bar({ 2, 4, 11 }))
 check(bar({ 2, 20 }) == '5 27 28 4 11 29 30 14 21 22 23 10', 'fighter/monk bar: ' .. bar({ 2, 20 }))
 check(bar({ 5, 6 }) == '5 27 28 2 12 13 3 14 21 22 23 10', 'paladin/bard bar: ' .. bar({ 5, 6 }))
+-- more class buttons than slots: Thieving gives way (vanilla Cleric/Thief bar), then quick item slots 3 and 2
+check(bar({ 3, 1, 4 }) == '5 27 28 4 13 11 3 14 21 22 12 10', 'cleric/mage/thief bar: ' .. bar({ 3, 1, 4 }))
+check(bar({ 4, 5 }) == '5 27 28 2 4 11 3 14 21 22 12 10', 'thief/bard bar: ' .. bar({ 4, 5 }))
+check(bar({ 3, 20, 5 }) == '5 27 28 2 4 13 3 14 21 12 11 10', 'cleric/monk/bard bar: ' .. bar({ 3, 20, 5 }))
+check(bar({ 20, 5 }) == '5 27 28 2 4 11 3 14 21 22 12 10', 'monk/bard bar: ' .. bar({ 20, 5 }))
 -- a mod's kit of a game multiclass inside a 3-class IEX class: fighter/mage kit (K_FM_E row 4) for fighter + mage,
 -- the druid part apart
 do

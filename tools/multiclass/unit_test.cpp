@@ -580,6 +580,12 @@ int main(int argc, char** argv)
     TestXPCap();
     TestRemoveAbilities();
     TestClaims();
+    // kit mask of a creature with kits per part: a specialist school drops the true class bit of another part's kit
+    CHECK(CombinedKitMask(0x400 | 0x4000) == 0x400);      // Illusionist + Shadowdancer
+    CHECK(CombinedKitMask(0x80000000u | 0x4000) == 0x80000000u);  // Wild Mage + cleric of Tempus
+    CHECK(CombinedKitMask(0x4000) == 0x4000);             // no wizard school: unchanged
+    CHECK(CombinedKitMask(0x01000000 | 0x4000) == 0x01004000);  // Talos + Shadowdancer: unchanged
+    CHECK(CombinedKitMask(0x400 | 0x01000000) == 0x01000400);
     CHECK(ProfSlotsFormula(1, 3, 0, 1) == 1);
     CHECK(ProfSlotsFormula(1, 3, 2, 3) == 1);
     CHECK(ProfSlotsFormula(1, 3, 3, 5) == 0);

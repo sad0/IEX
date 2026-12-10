@@ -24,10 +24,13 @@
 #include "settings.h"
 #include "kit_limit.h"
 #include "caster_level.h"
+#include "xp_cap.h"
 #include "multiclass.h"
 #include "spell_lists.h"
 #include "spell_slots.h"
 #include "engine_fixes.h"
+#include "summon_limit.h"
+#include "spell_levels.h"
 #include "startup_movies.h"
 #include "lua_ui.h"
 #include "lua_scripting.h"
@@ -229,7 +232,10 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaSpellLists(L);
     OpenLuaKitLimit(L);
     OpenLuaCasterLevel(L);
+    OpenLuaXPCap(L);
+    OpenLuaSummonLimit(L);
     OpenLuaMulticlass(L);
+    OpenLuaSpellLevels(L);  // after multiclass: chains onto its CGameSprite::Rest hooks
     OpenLuaHdTiles(L);
     if (RunFile(L, g_gameDir + "/IEX/IEX_Main.lua", "@IEX_Main.lua"))
         Log("IEX_Main.lua done");

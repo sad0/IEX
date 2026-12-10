@@ -3,6 +3,9 @@
 #include "multiclass_internal.h"
 
 #include <cctype>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -243,10 +246,32 @@ const void* HookGetClassAbilityTable(const void* rules, std::uint8_t cls, std::u
     return engine(rules, cls, kit);
 }
 
+// The engine reads GetKitMask for two things: item usability (the ITM kit bits, CInfGame::CheckItemUsable and
+// SwapItemPersonal and CInfGame2.cpp:1445) and the kit's identity (bit 31 =
+// Wild Mage: random caster level wild surges CGameSprite07b.cpp:592 / 08b.cpp:525 /
+// wild mage spells CGameSprite12.cpp:599; school bits 0x40..0x2000 = specialist:
+// CGameSprite13.cpp:1129; Inquisitor, Stalker, no-backstab bits...). The additive item rule
+// is for the first use only: at the two item calls (IEX_Site_KitMaskItemView / Equip of the engine description,
+// recognised by the hook's return address, as every call reaches it straight from its `call`) it may give the AND of
+// the kits; every other call gets the OR, so a Wild Mage part stays a Wild Mage (Crack Baby, 2026-12-10: Cleric of
+// Tempus / Wild Mage / Shadowdancer with the additive rule had neither random levels nor surges).
+bool ItemUsabilityCall(Word returnAddress)
+{
+    static const Word view = Sym("IEX_Site_KitMaskItemView"), equip = Sym("IEX_Site_KitMaskItemEquip");
+    return returnAddress && ((view && returnAddress == view + 5) || (equip && returnAddress == equip + 5));
+}
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define IEX_RETURN_ADDRESS() reinterpret_cast<Word>(_ReturnAddress())
+#else
+#define IEX_RETURN_ADDRESS() reinterpret_cast<Word>(__builtin_return_address(0))
+#endif
+
 // GetKitMask: the CRE kit's mask (engine) ORed with the UNUSABLE mask of the other kits. With no CRE kit (0x4000,
 // "true class") the other kits' masks alone.
 std::uint32_t HookGetKitMask(void* sprite)
 {
+    const Word caller = IEX_RETURN_ADDRESS();
     const std::uint32_t engine = reinterpret_cast<std::uint32_t (*)(void*)>(g_getKitMask)(sprite);
     const auto self = reinterpret_cast<Word>(sprite);
     const Row* r = KitPartsOf(ClassOfSprite(self));
@@ -257,8 +282,10 @@ std::uint32_t HookGetKitMask(void* sprite)
         return engine;
     // Restrictive (default): OR of the kits' masks. Additive (option): only what every part forbids, a part
     // without kit forbidding nothing.
-    // The option is for IEX classes only: the engine's multiclasses keep the engine's item rule.
-    const bool additive = Opt().items == ItemRule::Additive && Find(ClassOfSprite(self)) != nullptr;
+    // The option is for IEX classes only (the engine's multiclasses keep the engine's item rule), and for the item
+    // calls only (above).
+    const bool additive = Opt().items == ItemRule::Additive && Find(ClassOfSprite(self)) != nullptr &&
+                          ItemUsabilityCall(caller);
     std::uint32_t mask = additive ? 0xffffffffu : 0;
     bool any = false;
     for (int i = 0; i < r->count; ++i) {
@@ -271,7 +298,7 @@ std::uint32_t HookGetKitMask(void* sprite)
         any = any || kit != kKitTrueClass;
         mask = additive ? (mask & part) : (mask | part);
     }
-    return any ? mask : engine;
+    return any ? CombinedKitMask(mask) : engine;
 }
 
 } // namespace
@@ -370,6 +397,35 @@ PartKitScope::~PartKitScope()
     const Word cre = sprite_ + l.baseStats;
     Write<std::uint16_t>(cre + l.upper, upper_);
     Write<std::uint16_t>(cre + l.lower, lower_);
+}
+
+// True when a part of the creature (KitPartsOf) other than the one in its CRE header has the kit whose KITIDS value,
+// without the 0x4000 bit, is `kitIds`: the engine tests some kits by the CRE kit alone (Shadowdancer's hiding in
+// sight, (CRE kit & ~0x4000) == 0x21), which misses a kit kept in LOCALS
+// IEXMCKIT2 / IEXMCKIT3.
+bool OtherPartHasKit(Word sprite, std::uint32_t kitIds)
+{
+    const Row* r = sprite ? KitPartsOf(ClassOfSprite(sprite)) : nullptr;
+    const void* rules = r && Layout().ok && kKitList ? GameRules() : nullptr;
+    if (!rules)
+        return false;
+    const std::uint32_t base = BaseKitOf(sprite);
+    for (int i = 0; i < r->count; ++i) {
+        const std::uint32_t kit = PartKit(sprite, rules, r->sub[i]);
+        if (kit != base && kit != kKitTrueClass && (kit & ~kKitTrueClass) == kitIds)
+            return true;
+    }
+    return false;
+}
+
+Word SpriteById(int id)
+{
+    using GetShareFn = std::uint8_t (*)(int, Word*, bool);
+    static const auto getShare = reinterpret_cast<GetShareFn>(Sym("_ZN16CGameObjectArray8GetShareEiPP11CGameObjectb"));
+    Word object = 0;
+    if (id == -1 || !getShare || getShare(id, &object, false) != 0)
+        return 0;
+    return object;
 }
 
 std::uint8_t ClassOfSprite(Word sprite)

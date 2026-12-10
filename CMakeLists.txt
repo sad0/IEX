@@ -26,6 +26,9 @@ set(IEX_CORE_SOURCES
     src/core/spell_lists.cpp
     src/core/kit_limit.cpp
     src/core/caster_level.cpp
+    src/core/xp_cap.cpp
+    src/core/summon_limit.cpp
+    src/core/spell_levels.cpp
     src/core/multiclass.cpp
     src/core/multiclass_rules.cpp
     src/core/multiclass_sprite.cpp
@@ -112,6 +115,15 @@ if(IEX_BUILD_TESTS)
     add_executable(haste_rules_test tools/hastetest/haste_rules_test.cpp)
     target_include_directories(haste_rules_test PRIVATE src/core)
     add_test(NAME haste_rules COMMAND haste_rules_test)
+    add_executable(xp_cap_rules_test tools/xpcaptest/xp_cap_rules_test.cpp)
+    target_include_directories(xp_cap_rules_test PRIVATE src/core)
+    add_test(NAME xp_cap_rules COMMAND xp_cap_rules_test)
+    add_executable(summon_rules_test tools/summontest/summon_rules_test.cpp)
+    target_include_directories(summon_rules_test PRIVATE src/core)
+    add_test(NAME summon_rules COMMAND summon_rules_test)
+    add_executable(spell_levels_test tools/spelllevels/unit_test.cpp)
+    target_include_directories(spell_levels_test PRIVATE src/core)
+    add_test(NAME spell_levels COMMAND spell_levels_test)
     add_executable(multiclass_test tools/multiclass/unit_test.cpp)
     target_include_directories(multiclass_test PRIVATE src/core)
     add_test(NAME multiclass COMMAND multiclass_test ${CMAKE_CURRENT_SOURCE_DIR}/weidu/IEX/multiclass/iexmulti.2da)
@@ -132,6 +144,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME multiclass_ui COMMAND ${IEX_LUA_EXE} tools/multiclass/test_ui.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME op214_lua COMMAND ${IEX_LUA_EXE} tools/op214/test_op214.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME actionbar_custom COMMAND ${IEX_LUA_EXE} tools/actionbar/test_actionbar.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

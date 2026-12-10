@@ -146,3 +146,16 @@ IEX_Career_Clear(sprite, 4) -- back to the slot's rows (no slot: every slot)
   XPLEVEL by class), scripts' `Class()` and `LevelInClass()`.
 - `IEX_Sprite_GetExperience(sprite)` returns the record screen's experience text and the table it fills
   (`classlevel.first.nextLvlXp`...), to check what the player sees.
+
+## Extra spell levels (wizard 10+, priest 8+)
+Option `Extra Spell Levels` (Baldur.lua [IEX], off by default), or the WeiDU group "HLA spells: level and slots".
+IEX adds no spells: it gives mods spell levels past wizard 9 / priest 7. Details: docs/SPELL_LEVELS.md.
+- A spell of level 10 is a CRE known / memorization record with level 9 (0-based), as for the engine's levels. Saves
+  using them need IEX.
+- Slots: the MXSPL* column named after the level (`10` in MXSPLWIZ, `8` in MXSPLPRS...). Highest level shown:
+  IEXSPLVL.2DA, columns `MAX_PRIEST` / `MAX_MAGE`, one row per mod.
+- op42 / op62 work on these levels: bit 9 of parameter 2 = level 10; `0x80000200` = wizard level 10 alone (a plain
+  `0x200` already means "double one level").
+- Spell level protections (op102, op199, op200, op201, op259) treat a spell of SPL level 10+ as level 9.
+- Spell numbers: SPELL.IDS numbers cannot hold level 10 (`type*1000 + level*100 + nn`). Cast and test these spells by
+  resref: `SpellRES`, `ForceSpellRES`, `ReallyForceSpellRES`, `ApplySpellRES`, `HaveSpellRES`.

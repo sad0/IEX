@@ -9,6 +9,7 @@
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
+#include "spell_levels.h"
 
 #include <cstdint>
 #include <cstring>
@@ -108,6 +109,7 @@ Word HookSpriteMarshal(Word sprite, Word out, Word size, Word a3, Word a4)
     g_marshalSprite = sprite;
     const Word r = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word)>(g_spriteMarshal)(sprite, out, size, a3, a4);
     g_marshalSprite = saved;
+    SpellLevelsAfterMarshal(sprite, out, size);  // extra spell levels (spell_levels.cpp; nothing when off)
     return r;
 }
 

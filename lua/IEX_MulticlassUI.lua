@@ -1006,6 +1006,8 @@ end
 -- the parts' bars: bard song / shaman dance, find traps, thieving, turn
 -- undead, stealth, then cast spell in slot 6 (as the engine's bars) for a caster, then quick spells for a caster,
 -- quick weapons and guard otherwise. Slot 1 becomes a quick weapon again (the controlled bar has attack there).
+-- Class buttons that do not fit go to quick item slots 3 and 2; lua/IEX_ActionbarCustom.lua lets the player move
+-- them (option 'Custom Action Bar').
 local B = { SONG = 2, CAST = 3, FIND_TRAPS = 4, GUARD = 7, STEALTH = 11, THIEVING = 12, TURN_UNDEAD = 13,
 	QUICK_SPELL1 = 24, QUICK_SPELL2 = 25, QUICK_WEAPON1 = 27, QUICK_WEAPON2 = 28, QUICK_WEAPON3 = 29,
 	QUICK_WEAPON4 = 30, NONE = 100 }
@@ -1027,6 +1029,17 @@ function IEXMC_BarButtons(parts)
 	if has[4] or has[12] or has[20] then add(B.STEALTH) end
 	local caster = has[1] or has[3] or has[5] or has[6] or has[11] or has[12] or has[19] or has[21]
 	local fighter = has[2] or has[6] or has[12] or has[20]
+	-- More class buttons than class slots (26 classes: Cleric/Mage/Thief, Thief/Bard...): as the vanilla
+	-- Cleric/Thief bar, Thieving gives way first; the buttons left over go to quick item slots 3 then 2 (slots 10
+	-- and 9; the Use Item button still lists those items).
+	local room = caster and 3 or 4
+	local overflow = {}
+	if #special > room then
+		for i, k in ipairs(special) do
+			if k == B.THIEVING then table.remove(special, i) special[#special + 1] = k break end
+		end
+		while #special > room do overflow[#overflow + 1] = table.remove(special, room + 1) end
+	end
 	local slots = {}  -- class slots 3..6
 	if caster then slots[6] = B.CAST end
 	local fill = {}
@@ -1045,7 +1058,8 @@ function IEXMC_BarButtons(parts)
 			i = i + 1
 		end
 	end
-	return { [0] = 5, B.QUICK_WEAPON1, B.QUICK_WEAPON2, slots[3], slots[4], slots[5], slots[6], 14, 21, 22, 23, 10 }
+	return { [0] = 5, B.QUICK_WEAPON1, B.QUICK_WEAPON2, slots[3], slots[4], slots[5], slots[6], 14, 21,
+		overflow[2] or 22, overflow[1] or 23, 10 }
 end
 
 local function onBarState(_, state)

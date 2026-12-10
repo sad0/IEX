@@ -24,6 +24,7 @@
 --     keepAmmo(sprite, item) -> keep the count      deathDrop(sprite) -> keep the inventory on the corpse
 --     groundContainer(container, sprite) -> list its items in the ground bar
 --     findTrapsButton(sprite) -> handled (the engine's own handling is skipped)
+--     actionButtonR(index) -> handled: the engine's own right click on that action bar button is skipped
 --     itemClassUsable(sprite, item) -> usable: the item's class / kit test said no (inventory check, equipping);
 --       true makes it usable with no feedback message (Skills and Abilities' Favored Soul)
 --     pointBlankDefender(defender) -> a ranged (type 2 / 4) attack on this defender uses the melee rules in Hit and
@@ -32,7 +33,7 @@
 --   plain listeners: attackResult(attacker, target, hit 0/1), attackIndex(attacker, target, index),
 --     doubleCritical(attacker, target, critical flag): a hit with two natural 20s among the advantage dice,
 --     spellCombo(sprite, spellResRef, casterType): a cast got the arcane / divine combo,
---     actionButtonL(index) / actionButtonR(index), classDone(sprite), groundMoveClick(area, x, y), campSameArea(),
+--     actionButtonL(index), classDone(sprite), groundMoveClick(area, x, y), campSameArea(),
 --     backstabMultiplied(attacker, target, multiplier): a backstab multiplier above 1 was applied,
 --     tickEffectAdd(effect, target): an effect with timing mode 10 is about to be added (CGameEffect::CheckAdd)
 --   switches (IEX_NativeHook_Enable / Install): critBlocked, respecGear(flagAddress), campMarker(flagAddress),
@@ -42,7 +43,12 @@
 --     hdTiles (HD area tiles: TIS tile size 128/256/512; lua/IEX_HdTiles.lua enables it)
 --   features (installed at startup, reported only): partyVision, alliedPassThrough, emptyContainerOutline,
 --     kitLimit (single-class kits on KITLIST rows 257-16383; IEX_KitLimit(), Baldur.lua [IEX] 'Unlimited Kits'),
---     cumulativeCasterLevel (op191 effects add up; IEX_CasterLevel(), Baldur.lua [IEX] 'Cumulative Caster Level')
+--     cumulativeCasterLevel (op191 effects add up; IEX_CasterLevel(), Baldur.lua [IEX] 'Cumulative Caster Level'),
+--     removeXPCap (no XP cap for any class; IEX_XPCap(), Baldur.lua [IEX] 'Remove XP Cap'),
+--     unlimitedSummons (SUMMLIMT.2DA NORMAL row lifted; IEX_SummonLimit(), Baldur.lua [IEX] 'Unlimited Summons')
+--     unlimitedCelestialSummons (SUMMLIMT.2DA CELESTIAL row lifted; Baldur.lua [IEX] 'Unlimited Celestial Summons')
+--     extraSpellLevels (CRE spell records past priest 7 / wizard 9 kept by IEX; IEX_SpellLevels(), Baldur.lua [IEX]
+--       'Extra Spell Levels')
 --
 -- EEex_Hook* requests of mods written for EEex's asm API reach these points through lua/IEX_HookRequests.lua.
 --

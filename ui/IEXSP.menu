@@ -1,0 +1,77 @@
+-- Spell book page arrows (prototype, lua/IEX_SpellPages.lua). Templates injected into the MAGE and PRIEST menus.
+-- Arrows: a dark square button frame (GUIBTBUT, 52x52, as the level tabs) with a large < / > (style iexsp_arrow).
+menu
+{
+	name 'IEXSP_TEMPLATES'
+	ignoreesc
+	template
+	{
+		button
+		{
+			bam "GUIBTBUT"
+			text "<"
+			text style "iexsp_arrow"
+			enabled "IEXSP_Shown('mage') and IEXSP_CanGo('mage', -1)"
+			action "IEXSP_Go('mage', -1)"
+		}
+		name 'IEXSP_TEMPLATE_MagePrev'
+	}
+	template
+	{
+		button
+		{
+			bam "GUIBTBUT"
+			text ">"
+			text style "iexsp_arrow"
+			enabled "IEXSP_Shown('mage') and IEXSP_CanGo('mage', 1)"
+			action "IEXSP_Go('mage', 1)"
+		}
+		name 'IEXSP_TEMPLATE_MageNext'
+	}
+	template
+	{
+		label
+		{
+			enabled "IEXSP_Shown('mage')"
+			ignoreEvents
+			text lua "IEXSP_Label('mage')"
+			text style "label"
+		}
+		name 'IEXSP_TEMPLATE_MageLabel'
+	}
+	template
+	{
+		button
+		{
+			bam "GUIBTBUT"
+			text "<"
+			text style "iexsp_arrow"
+			enabled "IEXSP_Shown('priest') and IEXSP_CanGo('priest', -1)"
+			action "IEXSP_Go('priest', -1)"
+		}
+		name 'IEXSP_TEMPLATE_PriestPrev'
+	}
+	template
+	{
+		button
+		{
+			bam "GUIBTBUT"
+			text ">"
+			text style "iexsp_arrow"
+			enabled "IEXSP_Shown('priest') and IEXSP_CanGo('priest', 1)"
+			action "IEXSP_Go('priest', 1)"
+		}
+		name 'IEXSP_TEMPLATE_PriestNext'
+	}
+	template
+	{
+		label
+		{
+			enabled "IEXSP_Shown('priest')"
+			ignoreEvents
+			text lua "IEXSP_Label('priest')"
+			text style "label"
+		}
+		name 'IEXSP_TEMPLATE_PriestLabel'
+	}
+}

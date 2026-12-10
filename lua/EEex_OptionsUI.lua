@@ -728,6 +728,8 @@ local function registerOwn()
 			'No Reputation Fall', 'fall', 0)
 		add('IEX_Options_FighterWeapons', 'Fighter Multiclass Weapons', 'Off (default): a multiclass with a Fighter class stops at 2 stars in weapons, as in the game. On: it can go as high as a single-class Fighter (5 stars), with the game\'s own Fighter values.',
 			'Fighter Multiclass Weapons', 'fighter', 0)
+		add('IEX_Options_CustomBar', 'Customizable Action Bar', 'Off (default): each class has the game\'s action bar (an IEX multiclass gets the buttons of its classes). On: Shift + right click on one of the six buttons after Talk puts the next button of that character\'s own set there (Stealth, Thieving, Turn Undead, quick weapons, quick spells...), Ctrl + right click the previous one; Shift + right click on Talk restores the default bar. Kept per character in the save. Any class, multiclass or not.',
+			'Custom Action Bar', nil, 0)
 		EEex_Options_AddTab('IEX_OPTIONS_TAB_MC', function() return { entries } end)
 	end
 
@@ -755,7 +757,11 @@ local function registerOwn()
 			{ 'twoDARows', '2DA Indented Rows', '2DA files with indented rows or lines of spaces load correctly instead of corrupting memory.' },
 			{ nil, 'Unlimited Kits', 'Single-class kits past KITLIST row 256 get their class abilities (up to row 16383). Off: such kits crash or get wrong abilities, as without IEX.', 'Unlimited Kits' },
 			{ nil, 'Cumulative Caster Level (op191)', 'Casting level bonuses (op191) add up: two +1 effects give +2. Off: the last op191 effect applied sets the bonus, as without IEX.', 'Cumulative Caster Level', 0 },
+			{ nil, 'Remove XP Cap', 'No class has an experience cap (XPCAP.2DA and the campaign cap, 8,000,000 with Throne of Bhaal), multiclasses included. Levels still stop at the last level of XPLEVEL.2DA (40), unless a mod extends it (Tweaks Anthology). Off: the game\'s caps.', 'Remove XP Cap', 0 },
 			{ nil, 'Multiclass', 'Classes 22 and up listed in IEXMULTI.2DA (Fighter/Sorcerer, Bard/Cleric...) get their sub-classes, levels and XP split from IEX. Off: such classes behave as unknown classes, as without IEX.', 'Multiclass' },
+			{ nil, 'Unlimited Summons', 'Party summons (monster summoning, animate dead, conjure elemental...) are no longer limited by SUMMLIMT.2DA (5 at a time in the game). The one deva / planetar limit has its own option (Unlimited Celestial Summons). Off: "You cannot summon any more creatures." past the limit, as without IEX.', 'Unlimited Summons', 0 },
+			{ nil, 'Unlimited Celestial Summons', 'Party members can summon more than one deva or planetar at a time (SUMMLIMT.2DA CELESTIAL row). Other summons still follow Unlimited Summons. Off: one celestial at a time, as without IEX.', 'Unlimited Celestial Summons', 0 },
+			{ nil, 'Extra Spell Levels', 'For mods: creatures can keep priest spells of level 8+ and wizard spells of level 10+ (IEX adds no spell; only mods use these levels). WARNING: a save in which a creature uses these levels needs IEX to load. Restart the game after changing it. Off: the 7 priest / 9 wizard levels of the game, as without IEX.', 'Extra Spell Levels', 0 },
 		}
 		local entries = {}
 		for i, f in ipairs(fixes) do

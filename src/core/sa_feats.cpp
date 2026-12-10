@@ -60,11 +60,22 @@ T Read(Word address)
 
 const TypeDesc* SpriteType() { return engineTypes.Get("CGameSprite"); }
 
+// The site calls `target`, directly or through IEX call-site thunks (jmp [rip+0] abs64: another IEX hook of the same
+// site, e.g. Extra Spell Levels on CheckAdd), which the register hook then calls as the original.
 bool CallSiteOk(const char* site, const char* target, Word& s)
 {
     s = nh::Sym(site);
     const Word t = nh::Sym(target);
-    return s && t && CallTarget(s) == t;
+    if (!s || !t)
+        return false;
+    Word cur = CallTarget(s);
+    static const std::uint8_t kJmp[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    for (int hops = 0; cur && cur != t && hops < 8; ++hops) {
+        if (std::memcmp(reinterpret_cast<const void*>(cur), kJmp, 6) != 0)
+            return false;
+        std::memcpy(&cur, reinterpret_cast<const void*>(cur + 6), sizeof(cur));
+    }
+    return cur == t;
 }
 
 int g_logged[4] = {};

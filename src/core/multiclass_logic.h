@@ -1054,4 +1054,20 @@ inline int ProfSlotsFormula(int first, unsigned rate, int oldLevel, int newLevel
     return static_cast<int>(static_cast<unsigned>(newLevel) / rate - static_cast<unsigned>(oldLevel) / rate);
 }
 
+// The kit mask of a creature whose parts have their own kits (CGameSprite::GetKitMask hook, multiclass_kits.cpp) is
+// the OR of the parts' KITLIST UNUSABLE masks. 0x4000 (CRuleTables::KIT_TRUECLASS) in a mask means "true class": the
+// engine's spell rules read it as "no specialist school" (CScreenCreateChar IsSchoolSpell and the learn panel)
+// while IsSpecialist() reads the school bits. Several
+// non-wizard kits have UNUSABLE 0x4000 (Shadowdancer, Dwarven Defender, Dragon Disciple, Dark Moon, Sun Soul, cleric of
+// Tyr, cleric of Tempus): ORed with a specialist mage part's school bit it made a specialist that is also a true class,
+// so no spell got the school flag and the memorize panel could never be done. With a school bit (0x40..0x2000) or the
+// wild mage bit (0x80000000) in the mask, the true class bit goes.
+inline std::uint32_t CombinedKitMask(std::uint32_t mask)
+{
+    constexpr std::uint32_t kTrueClass = 0x4000, kSchools = 0x3FC0, kWild = 0x80000000u;
+    if (mask & (kSchools | kWild))
+        mask &= ~kTrueClass;
+    return mask;
+}
+
 } // namespace iex::multiclass

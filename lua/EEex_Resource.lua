@@ -450,3 +450,70 @@ end
 function EEex_Resource_ItemCategorySymbolToIDS(symbol)
 	return EEex_Resource_LoadIDS('ITEMCAT'):findSymbol(symbol)
 end
+
+-- The engine's own loaded tables: C2DArray objects (CInfGame.m_ruleTables.m_tClassHitPointsTables, ...; fields in the
+-- engine description). The methods read the engine's arrays (column / row labels and cells are CStrings: x + y * m_nSizeX),
+-- so a value a mod lends with GetAtLabels(...):SetFromChars(...) is what the engine reads until it is given back.
+-- Labels are matched without case; a missing label is -1 / the table's default value (as the engine's GetAt).
+C2DArray = C2DArray or {}
+local function arrayAt(t)
+	local p = EEex_UDToPtr(t)
+	return p, EEex_Read16(p + 0x30), EEex_Read16(p + 0x32)
+end
+local function cstr(address)
+	local s = EEex_ReadPtr(address)
+	return s ~= 0 and EEex_ReadString(s) or ''
+end
+local function labelIndex(names, count, label)
+	if names == 0 then return -1 end
+	local want = string.upper(tostring(label))
+	for i = 0, count - 1 do
+		if string.upper(cstr(names + i * 8)) == want then return i end
+	end
+	return -1
+end
+function C2DArray.findColumnLabel(t, label)
+	local p, x = arrayAt(t)
+	return labelIndex(EEex_ReadPtr(p + 0x10), x, label)
+end
+function C2DArray.findRowLabel(t, label)
+	local p, _, y = arrayAt(t)
+	return labelIndex(EEex_ReadPtr(p + 0x18), y, label)
+end
+function C2DArray.getColumnLabel(t, x)
+	local p, sx = arrayAt(t)
+	x = tonumber(x) or -1
+	if x < 0 or x >= sx then return '' end
+	return cstr(EEex_ReadPtr(p + 0x10) + x * 8)
+end
+function C2DArray.getRowLabel(t, y)
+	local p, _, sy = arrayAt(t)
+	y = tonumber(y) or -1
+	if y < 0 or y >= sy then return '' end
+	return cstr(EEex_ReadPtr(p + 0x18) + y * 8)
+end
+function C2DArray.getDimensions(t)
+	local _, x, y = arrayAt(t)
+	return x, y
+end
+-- address of cell (x, y), the default value's when out of range
+local function cellAt(t, x, y)
+	local p, sx, sy = arrayAt(t)
+	if x < 0 or y < 0 or x >= sx or y >= sy then return p + 0x28 end
+	return EEex_ReadPtr(p + 0x20) + (x + y * sx) * 8
+end
+function C2DArray.getAtPoint(t, x, y) return cstr(cellAt(t, tonumber(x) or -1, tonumber(y) or -1)) end
+function C2DArray.getAtLabels(t, column, row)
+	return cstr(cellAt(t, C2DArray.findColumnLabel(t, column), C2DArray.findRowLabel(t, row)))
+end
+-- The cell itself (a CString object: .m_pchData:get(), :SetFromChars(text)).
+function C2DArray.GetAtLabels(t, column, row)
+	return EEex_PtrToUD(cellAt(t, C2DArray.findColumnLabel(t, column), C2DArray.findRowLabel(t, row)), 'CString')
+end
+function C2DArray.GetAtPoint(t, x, y)
+	return EEex_PtrToUD(cellAt(t, tonumber(x) or -1, tonumber(y) or -1), 'CString')
+end
+
+CString = CString or {}
+function CString.get(s) return cstr(EEex_UDToPtr(s)) end
+function CString.SetFromChars(s, text) IEX_CStringAssign(s, tostring(text)) end

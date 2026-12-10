@@ -1026,6 +1026,11 @@ void OpenLuaMulticlass(lua_State* L)
     lua.setglobal(L, "IEX_Multiclass_RaceAllowed");
 }
 
+bool MulticlassHidesInSight(int spriteId)
+{
+    return multiclass::g_installed && multiclass::OtherPartHasKit(multiclass::SpriteById(spriteId), 0x21);
+}
+
 void MulticlassShareSite(unsigned long long site, unsigned long long* next)
 {
     multiclass::SharedSites().push_back({static_cast<multiclass::Word>(site), reinterpret_cast<multiclass::Word*>(next)});

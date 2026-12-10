@@ -39,8 +39,8 @@ const Info kPoints[kCount] = {
      "CGameEffect::CheckSave: target school for the save bonus (target, effect, school) -> school"},
     {"actionButtonL", "ui", Kind::Listener, Result::None,
      "CInfButtonArray::OnLButtonPressed: action bar button 0..12 pressed (index)"},
-    {"actionButtonR", "ui", Kind::Listener, Result::None,
-     "CInfButtonArray::OnRButtonPressed: action bar button 0..12 right-pressed (index)"},
+    {"actionButtonR", "ui", Kind::Listener, Result::AnyTrue,
+     "CInfButtonArray::OnRButtonPressed: action bar button 0..12 right-pressed (index) -> true = handled"},
     {"classDone", "chargen", Kind::Listener, Result::None,
      "CScreenCreateChar::OnDoneButtonClick: class step completed (sprite)"},
     {"profMaxUI", "chargen", Kind::Listener, Result::Value,
@@ -161,6 +161,18 @@ const Info kPoints[kCount] = {
     {"multiclass", "feature", Kind::Feature, Result::None,
      "Call sites of GetSubClasses, IsUsableSubClass, GetClassString and the CDerivedStats level functions: classes "
      "22+ listed in IEXMULTI.2DA get their sub-classes and levels from IEX (multiclass.cpp)"},
+    {"removeXPCap", "feature", Kind::Feature, Result::None,
+     "CRuleTables::GetXPCap entry and the SetStartArea2DA call sites: no experience cap for any class, as XPCAP.2DA "
+     "and START_XP_CAP at -1 (xp_cap.cpp)"},
+    {"unlimitedSummons", "feature", Kind::Feature, Result::None,
+     "GetSummonLimit call sites of op67 / op127 / op331 ApplyEffect: the SUMMLIMT.2DA NORMAL row no longer limits "
+     "party summons (summon_limit.cpp)"},
+    {"unlimitedCelestialSummons", "feature", Kind::Feature, Result::None,
+     "GetSummonLimit call sites of op67 / op127 / op331 ApplyEffect: the SUMMLIMT.2DA CELESTIAL row no longer limits "
+     "party devas / planetars (summon_limit.cpp)"},
+    {"extraSpellLevels", "feature", Kind::Feature, Result::None,
+     "CGameSprite::Unmarshal call site, CGameSprite::Marshal (marshal.cpp) and ~CGameSprite call sites: CRE spell records "
+     "past priest level 7 / wizard level 9 kept in IEX storage (spell_levels.cpp)"},
 };
 
 struct State_ {

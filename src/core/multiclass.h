@@ -28,6 +28,11 @@ void OpenLuaMulticlass(lua_State* L);
 // A module that redirected a call site of an engine function multiclass also hooks (installed before multiclass)
 // declares it here: `next` is the pointer its hook calls the engine through. Multiclass then leaves that site as it
 // is and points `next` at its own hook, which calls the engine: both hooks run.
+// CGameSprite::Hide lets a Shadowdancer hide while an enemy sees it, testing the CRE kit only. True when the creature's Shadowdancer kit is the kit of another part (LOCALS
+// IEXMCKIT2 / IEXMCKIT3 of an IEX class or of a game multiclass), so the hide hook gives the engine's "nobody sees
+// you" answer as it would for the CRE kit.
+bool MulticlassHidesInSight(int spriteId);
+
 void MulticlassShareSite(unsigned long long site, unsigned long long* next);
 
 } // namespace iex

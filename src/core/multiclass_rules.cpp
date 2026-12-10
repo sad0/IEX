@@ -1,4 +1,5 @@
 #include "engine_types.h"
+#include "xp_cap.h"
 #include "multiclass_internal.h"
 
 #include <cctype>
@@ -473,7 +474,7 @@ std::uint32_t HookGetXPCap(const void* rules, const void* type)
 {
     const std::uint32_t engine = Engine<XPCapFn>(g_getXPCap)(rules, type);
     const Row* r = FindType(type);
-    if (!r || !TablesKnown())
+    if (!r || !TablesKnown() || XPCapRemoved())  // Remove XP Cap (xp_cap.cpp): the engine's answer is "no cap"
         return engine;
     const Word table = reinterpret_cast<Word>(rules) + kXPCap;
     const char* def = Read<const char*>(table + k2DDefault);
@@ -936,6 +937,46 @@ int HookGetProficiencyClassIndex(const void* rules, std::uint8_t cls, std::uint3
     return engine(rules, part, (kit & kKitTrueClass) ? kit : kKitTrueClass);
 }
 
+// --- thief tables: backstab, sneak attack, crippling strike ----------------------------------------------
+
+Word g_getBackstab, g_getSneakAttack, g_getCripplingStrike;
+
+// GetBackstabMultiplier / GetSneakAttack / GetCripplingStrike(type, cds, kit) (
+// :1069-1088, shared body ClassLevelValue just above them): column = class level, row = class name; a single class
+// reads the row of its kit (ASSASIN, SHADOWDANCER...), a multiclass the best of its parts with no kit. With one kit
+// per part (KitPartsOf: IEX classes and the game's multiclasses), each part reads the row of its own kit, as that
+// kit does for a single class (an Assassin part its better backstab, a Shadowdancer part its slower one): the best
+// of the parts, each asked of the engine on the single-class view of that part. The creature comes from the type's
+// m_Instance; without it (or for a dual-class view) the engine answers.
+using ClassLevelFn = int (*)(const void*, const void*, void*, std::uint32_t);
+
+template <Word* Original>
+int HookPartKitTable(const void* rules, const void* type, void* cds, std::uint32_t kit)
+{
+    const auto engine = Engine<ClassLevelFn>(*Original);
+    const Row* r = KitPartsOf(ClassOf(type));
+    Dual d;
+    if (!r || !cds || (Find(ClassOf(type)) && DualOf(type, d)))
+        return engine(rules, type, cds, kit);
+    using GetShareFn = std::uint8_t (*)(int, Word*, bool);
+    static const auto getShare = Helper<GetShareFn>(kGetShare);
+    const auto instance = Read<std::int32_t>(reinterpret_cast<Word>(type) + kTypeInstance);
+    Word sprite = 0;
+    if (instance == -1 || !getShare || getShare(instance, &sprite, false) != 0 || !sprite)
+        return engine(rules, type, cds, kit);
+    int best = 0;
+    for (int i = 0; i < r->count; ++i) {
+        const std::uint8_t sub = r->sub[i];
+        PartView v;
+        if (!MakeView(type, cds, sub, PartLevel(*r, cds, sub), v))
+            return engine(rules, type, cds, kit);
+        const int value = engine(rules, v.type, v.stats.data(), PartKit(sprite, rules, sub));
+        if (value > best)
+            best = value;
+    }
+    return best;
+}
+
 // --- paladin ---------------------------------------------------------------------------------------------
 
 Word g_getLayOnHandsAmount, g_getClassFallenNotice;
@@ -1039,6 +1080,12 @@ void RulesTargets(std::vector<HookTarget>& out)
                    Fn(&HookGetProficiencySlots), &g_getProficiencySlots});
     out.push_back({"_ZNK11CRuleTables16GetAnimationTypeERK13CAIObjectType", Fn(&HookGetAnimationType),
                    &g_getAnimationType});
+    out.push_back({"_ZNK11CRuleTables21GetBackstabMultiplierERK13CAIObjectTypeR13CDerivedStatsj",
+                   Fn(&HookPartKitTable<&g_getBackstab>), &g_getBackstab});
+    out.push_back({"_ZNK11CRuleTables14GetSneakAttackERK13CAIObjectTypeR13CDerivedStatsj",
+                   Fn(&HookPartKitTable<&g_getSneakAttack>), &g_getSneakAttack});
+    out.push_back({"_ZNK11CRuleTables18GetCripplingStrikeERK13CAIObjectTypeR13CDerivedStatsj",
+                   Fn(&HookPartKitTable<&g_getCripplingStrike>), &g_getCripplingStrike});
     out.push_back({"_ZNK11CRuleTables19GetLayOnHandsAmountERK13CAIObjectTypeR13CDerivedStats",
                    Fn(&HookGetLayOnHandsAmount), &g_getLayOnHandsAmount});
     out.push_back({"_ZNK11CRuleTables20GetClassFallenNoticeEiij", Fn(&HookGetClassFallenNotice),

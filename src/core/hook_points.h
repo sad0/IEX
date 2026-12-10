@@ -59,6 +59,8 @@ enum Point : int {
     kHdTiles,
     // engine features (whole behaviours installed at startup)
     kPartyVision, kAlliedPassThrough, kEmptyContainerOutline, kKitLimit, kCumulativeCasterLevel, kMulticlass,
+    kRemoveXPCap,
+    kUnlimitedSummons, kUnlimitedCelestialSummons, kExtraSpellLevels,
     kCount
 };
 

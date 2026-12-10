@@ -254,6 +254,11 @@ Word EditedSprite();
 Word CreateCharScreen();
 int EditedSpriteId();
 
+// A part's kit kept outside the CRE header (LOCALS IEXMCKIT2 / IEXMCKIT3) is `kitIds` (KITIDS without 0x4000).
+bool OtherPartHasKit(Word sprite, std::uint32_t kitIds);
+// CGameObjectArray::GetShare: the object of an id, 0 for none.
+Word SpriteById(int id);
+
 // Class byte of a creature's m_typeAI.
 std::uint8_t ClassOfSprite(Word sprite);
 

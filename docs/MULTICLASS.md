@@ -98,7 +98,8 @@ An IEX class is never dual-classed: the engine treats an unknown ID as one activ
 | attacks per round bonus | CLSWPBON / WSPATCK per part (a shaman part uses its own row) |
 | abilities on level up | LUNUMAB rows `MULTI<n><part>`; a part without one: its single-class row, FIRST_LEVEL = the first level whose XPLEVEL XP reaches 1/n of the XP at the single FIRST_LEVEL (the rule of the engine's ten MULTI rows). HLA list (GetLevelUpAbilities): every part's own LU table (its kit's LUABBR row), in part order, duplicates dropped, SPWI rows of mage / sorcerer parts at MIN_LEV 32 and SPPR rows of cleric / druid / shaman parts at MIN_LEV 16 (as LUFM0 / LUFC0); flags 0x20 / 0x10 at mage / sorcerer above 17, cleric / druid / shaman above 13 |
 | proficiency slots, animation family | one leading part: warrior (monk included), else priest, else rogue, else wizard |
-| item usability | unusable if any part cannot use it (the engine's answer per class, ORed); option: usable if one part can use it |
+| item usability | unusable if any part cannot use it (the engine's answer per class, ORed); option: usable if one part can use it (that option only changes the two item checks, CheckItemUsable and SwapItemPersonal: every other reader of the kit mask, such as the Wild Mage and specialist tests, always sees every part's kit) |
+| kit tested by the engine (one kit per part) | Wild Mage (random caster level, wild surges, wild mage spells), mage schools, Inquisitor, Stalker...: the kit mask holds every part's kit. Shadowdancer hiding in sight: allowed when any part is a Shadowdancer. Backstab multiplier, sneak attack dice, crippling strike (BACKSTAB / SNEAKATT / CRIPPSTR): the best of the parts, each on its own kit's row (an Assassin part its better backstab, a Shadowdancer part its slower one) |
 | class abilities (CLAB) on level change | the engine's add / remove for each part, by the level gained in that part |
 | record screen XP text and Lua level tables | the engine's multiclass layout, one entry per part |
 | secret door detection | the rogue row if any part is a rogue, else warrior / priest, else wizard |
@@ -124,7 +125,9 @@ can fall, a ranger part gets the hated race bonus.
 - Level loss (opcodes 96 and 216) keeps the experience of the lowered levels of each part.
 - Class names and descriptions: the CLASTEXT row named after the class (written by the installer).
 - Action bar: the four class slots get the parts' buttons (bard song, find traps, thieving, turn undead, stealth),
-  then quick spells or quick weapons; Cast Spell stays in its slot for any caster part.
+  then quick spells or quick weapons; Cast Spell stays in its slot for any caster part. Buttons that do not fit
+  (Cleric/Mage/Thief...) go to quick item slots 3 and 2, Thieving first as on the vanilla Cleric/Thief bar; option
+  Customizable Action Bar lets the player choose (docs/ACTIONBAR.md).
 
 ### Character creation
 

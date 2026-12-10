@@ -412,13 +412,19 @@ void RegCritMultiplier(RegContext& ctx, const RegHookSite& site)
 
 // CGameArea::GetNearest(...) in CGameSprite::Hide: the nearest enemy that sees the hider (-1: none). Hiding in
 // sight is allowed when the callback says so (the engine then takes its "nobody sees you" path); otherwise the
-// engine's own rule applies (Shadowdancer kit only), which the callback also allows.
+// engine's own rule applies (Shadowdancer kit only), which the callback also allows. The engine tests the CRE kit
+// only: a multiclass whose Shadowdancer kit is another part's (multiclass_kits.cpp) is allowed here.
 Word HookHideNearest(Word area, Word id, Word type, Word range, Word terrain, Word a5, Word a6, Word a7, Word a8,
                      Word a9)
 {
     const Word r = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word, Word, Word, Word, Word)>(g_nearestFn)(
         area, id, type, range, terrain, a5, a6, a7, a8, a9);
-    if (static_cast<std::int32_t>(r) == -1 || !On(kHide))
+    if (static_cast<std::int32_t>(r) == -1)
+        return r;
+    // A Shadowdancer kit kept for another part of a multiclass (not in the CRE header the engine tests).
+    if (MulticlassHidesInSight(static_cast<std::int32_t>(id)))
+        return static_cast<Word>(0xFFFFFFFFu);
+    if (!On(kHide))
         return r;
     if (hp::FireBool(kHide, [&](lua_State* L) {
             lua.pushinteger(L, static_cast<std::int32_t>(id));
@@ -440,13 +446,16 @@ Word HookLButton(Word self, Word index)
     return reinterpret_cast<Word (*)(Word, Word)>(g_lButtonFn)(self, index);
 }
 
+// A listener that returns true handled the right click (IEX customizable action bar: Shift + right click): the
+// engine's own one (configure a quick slot, describe) is skipped. The engine returns TRUE for buttons 0..12.
 Word HookRButton(Word self, Word index)
 {
-    if (static_cast<std::uint32_t>(index) <= 12 && On(kRButton))
-        hp::FireVoid(kRButton, [&](lua_State* L) {
+    if (static_cast<std::uint32_t>(index) <= 12 && On(kRButton) &&
+        hp::FireBool(kRButton, [&](lua_State* L) {
             lua.pushinteger(L, static_cast<std::int32_t>(index));
             return 1;
-        });
+        }))
+        return 1;
     return reinterpret_cast<Word (*)(Word, Word)>(g_rButtonFn)(self, index);
 }
 

@@ -39,11 +39,16 @@ cp "$BUILD/libiex.so" .
 cp "$SRC"/lua/*.lua IEX/ && cp "$SRC"/engine/*.iexd IEX/engine/ && cp "$SRC"/ui/*.menu override/
 cp "$SRC/tools/linux/iex-launch.sh" .
 # XC_ONLY="I2 V2": only these cases.
-python3 -I - "$SRC/tools/multiclass/probe/xpcap_body.lua" override/M_XC.lua "${XC_ONLY:-}" <<'PY'
+# XC_XP=20000000 XC_CAP=20000000: XP given and the cap expected (default 9000000 / 8000000). IEX_REMOVE_XP_CAP=1
+# reaches the game too (Remove XP Cap option).
+python3 -I - "$SRC/tools/multiclass/probe/xpcap_body.lua" override/M_XC.lua "${XC_ONLY:-}" "${XC_XP:-}" "${XC_CAP:-}" <<'PY'
 import sys
 body = open(sys.argv[1]).read()
 only = sys.argv[3].split()
 pre = ("XC_ONLY = {" + ", ".join("['%s'] = true" % o for o in only) + "}\n") if only else ""
+for name, value in (("XC_XP", sys.argv[4]), ("XC_CAP", sys.argv[5])):
+    if value:
+        pre += "%s = %d\n" % (name, int(value))
 open(sys.argv[2], 'w').write(pre + "local src = [==========[\n" + body + "\n]==========]\n"
     "local fn, err = (loadstring or load)(src, '=xpcap')\nlocal ok = fn ~= nil\n"
     "if fn then ok, err = pcall(fn) end\n"

@@ -34,17 +34,20 @@ struct Demanded {
 
 // Finds the resource and demands it. The demand is never released: the data stays loaded at the same address,
 // so the pointers handed to Lua stay valid (same lifetime as the engine's own cached resources).
-Demanded DemandResource(lua_State* L, const char* fnName)
+bool Available()
 {
-    const char* name = lua.tolstring(L, 1, nullptr);
-    const auto type = static_cast<int>(lua.tointegerx(L, 2, nullptr));
+    return Engine<void (*)(void*, const char*)>("_ZN7CResRefC1EPKc") &&
+           Engine<void* (*)(const void*, int, bool)>("_Z16dimmGetResObjectRK7CResRefib") &&
+           Engine<void* (*)(void*)>("_ZN4CRes6DemandEv");
+}
+
+Demanded Demand(const char* name, int type)
+{
     const auto makeResRef = Engine<void (*)(void*, const char*)>("_ZN7CResRefC1EPKc");
     const auto getResObject = Engine<void* (*)(const void*, int, bool)>("_Z16dimmGetResObjectRK7CResRefib");
     const auto demand = Engine<void* (*)(void*)>("_ZN4CRes6DemandEv");
-    if (!makeResRef || !getResObject || !demand)
-        LuaError(L, "%s: not available for this game build", fnName);
     Demanded out;
-    if (!name || !*name || type <= 0)
+    if (!makeResRef || !getResObject || !demand || !name || !*name || type <= 0)
         return out;
     alignas(8) char resRef[8];
     makeResRef(resRef, name);
@@ -59,6 +62,13 @@ Demanded DemandResource(lua_State* L, const char* fnName)
     if (!out.data)
         out.size = 0;
     return out;
+}
+
+Demanded DemandResource(lua_State* L, const char* fnName)
+{
+    if (!Available())
+        LuaError(L, "%s: not available for this game build", fnName);
+    return Demand(lua.tolstring(L, 1, nullptr), static_cast<int>(lua.tointegerx(L, 2, nullptr)));
 }
 
 // IEX_ResourceData(resref, type) -> address, size, CRes object address (nil if the resource does not exist or
@@ -108,6 +118,14 @@ int LuaResourceExists(lua_State* L)
 }
 
 } // namespace
+
+bool ResourceBytes(const char* resref, int type, const std::uint8_t*& data, std::uint32_t& size)
+{
+    const Demanded d = Demand(resref, type);
+    data = d.data;
+    size = d.size;
+    return d.data && d.size;
+}
 
 void OpenLuaResources(lua_State* L)
 {
