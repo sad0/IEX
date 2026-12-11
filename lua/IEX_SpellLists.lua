@@ -9,6 +9,8 @@
 --       *
 --                TYPE    LEVEL
 --       SPWI1AA  2       1          <- row name = spell resref; TYPE 2 / WIZARD / MAGE, 1 / PRIEST; LEVEL 1-9 / 1-7
+--   LEVEL 10+ (wizard) / 8+ (priest): the class lists of Extra Spell Levels (docs/SPELL_LEVELS.md), read by IEX
+--   itself (priests' automatic spells, sorcerer / shaman picks); they do not need the switch.
 --   IEX_SpellList_Add(type, level, resref) from a mod's M_*.lua (any time).
 -- The first entry of a list turns the switch on. Spells keep the engine's own checks (file present, its level
 -- matches the list's level, HIDESPL.2DA, class / kit / school / alignment flags), exactly like SPWI/SPPR slots.
@@ -38,9 +40,15 @@ end
 if rawAdd then
 	function IEX_SpellList_Add(type, level, resref)
 		local added = rawAdd(type, level, resref)
-		switchOn()
+		if IEX_SpellLists_EngineLevel(type, level) then switchOn() end
 		return added
 	end
+end
+
+-- A level the engine's own lists have (priest 1-7, wizard 1-9): only those need the call-site switch.
+function IEX_SpellLists_EngineLevel(type, level)
+	local max = (type == 1 or type == 'PRIEST') and 7 or 9
+	return tonumber(level) ~= nil and tonumber(level) <= max
 end
 
 local TYPES = { ['1'] = 1, PRIEST = 1, ['2'] = 2, WIZARD = 2, MAGE = 2 }
@@ -64,6 +72,7 @@ function IEX_SpellLists_Load2DA(resref)
 					IEX_Log('[spellLists] ' .. resref .. '.2DA line ' .. line .. ': ' .. tostring(r))
 				elseif r then
 					added = added + 1
+					if IEX_SpellLists_EngineLevel(ty, lv) then IEX_SpellLists_EngineEntries = (IEX_SpellLists_EngineEntries or 0) + 1 end
 				end
 			elseif row:match('%S') then
 				IEX_Log('[spellLists] ' .. resref .. '.2DA line ' .. line .. ' skipped: ' .. row)
@@ -79,6 +88,6 @@ IEX_AddListener('GameStateInitialized', function()
 	local n = IEX_SpellLists_Load2DA()
 	if n > 0 then
 		IEX_Log('[spellLists] IEXSPLST.2DA: ' .. n .. ' entries')
-		switchOn()
+		if (IEX_SpellLists_EngineEntries or 0) > 0 then switchOn() end
 	end
 end)

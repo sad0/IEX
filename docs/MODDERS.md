@@ -150,8 +150,30 @@ IEX_Career_Clear(sprite, 4) -- back to the slot's rows (no slot: every slot)
 ## Extra spell levels (wizard 10+, priest 8+)
 Option `Extra Spell Levels` (Baldur.lua [IEX], off by default), or the WeiDU group "HLA spells: level and slots".
 IEX adds no spells: it gives mods spell levels past wizard 9 / priest 7. Details: docs/SPELL_LEVELS.md.
-- A spell of level 10 is a CRE known / memorization record with level 9 (0-based), as for the engine's levels. Saves
-  using them need IEX.
+- A spell of level 10 is a CRE known / memorization record with level 9 (0-based), as for the engine's levels. Once a
+  save uses them, avoid going back (option off, IEX removed).
+- Learning works as for the engine's levels: opcode 147 (scrolls, items, spells), the `AddSpecialAbility` action and
+  WeiDU `ADD_KNOWN_SPELL` put a priest / wizard SPL of level 8+ / 10+ (SPL header level, 0x34) on that level. A level
+  past the maximum (IEXSPLVL.2DA) is refused. Scroll XP: XPBONUS.2DA row `LEARN_SPELL`, column 10+ (0 in the base game).
+- Class lists of the extra levels: name the files `SPWI<level><nn>` / `SPPR<level><nn>` (`SPWI1001`, `SPPR801`), or
+  add rows to IEXSPLST.2DA (`<resref> WIZARD 10`, any resref). Priests with slots there learn them like their 1-7
+  spells; sorcerers / shamans pick them at level up from a column `10` (`8`) in SPLSRCKN (SPLSHMKN); no usable spell,
+  no pick. HIDESPL.2DA and the SPL's class / alignment flags apply as for the engine's levels.
+- Extending a class table past its last spell level from WeiDU: `LAF IEX_EXTEND_SPELL_TABLE INT_VAR upto = 12 STR_VAR
+  table = ~MXSPLWIZ~ RET max_level END` (in weidu/IEX/IEX.tp2; copy it into your mod). Each new column is the last
+  one moved down by the table's own gap; `upto = 0` goes as far as the table allows. Add a row to IEXSPLVL.2DA with
+  the levels you reach.
+- Bards, paladins, rangers: extend MXSPLBRD / MXSPLPAL / MXSPLRAN the same way (the IEX component leaves them alone);
+  tested: slots, automatic paladin / ranger spells, book, memorize, cast.
+- Spell numbers for levels 10+: SPWI<level><nn> = 20000 + level * 100 + nn, SPPR<level><nn> = 10000 + level * 100 +
+  nn (SPWI1001 = 21001). Add them to SPELL.IDS and use them in scripts like any number; Lua
+  `IEX_SpellLevels_SpellNumber(resref, level)` / `IEX_SpellLevels_SpellResref(number)`. Resref forms (`SpellRES`) still
+  work and also run without IEX.
+- Protections for levels 10+: the engine's opcodes with the level past 9 (op102 / op199 parameter 1, op200 / op201 /
+  op259 parameter 2). A level 10+ spell is stopped only by a protection of its own level.
+- HLA choice 1c ("Epic Spell Slot"): `IEXHLA.2DA` rows `EPIC_MAGE` / `EPIC_PRIEST` name the HLA resrefs that add one
+  slot of wizard 10 / priest 8 per pick (`GA_IEXEPSW` / `GA_IEXEPSP` in LU*.2DA). A mod adding a full caster's HLA
+  table after IEX can add the same `GA_` row (NUM_ALLOWED 5).
 - Slots: the MXSPL* column named after the level (`10` in MXSPLWIZ, `8` in MXSPLPRS...). Highest level shown:
   IEXSPLVL.2DA, columns `MAX_PRIEST` / `MAX_MAGE`, one row per mod.
 - op42 / op62 work on these levels: bit 9 of parameter 2 = level 10; `0x80000200` = wizard level 10 alone (a plain

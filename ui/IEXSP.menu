@@ -74,4 +74,27 @@ menu
 		}
 		name 'IEXSP_TEMPLATE_PriestLabel'
 	}
+-- LeUI: its right page button on the book's side (GUIPRC sequence 1), past the engine's last page.
+	template
+	{
+		button
+		{
+			bam GUIPRC
+			sequence 1
+			enabled "IEXSP_SideShown('mage')"
+			action "IEXSP_Go('mage', 1)"
+		}
+		name 'IEXSP_TEMPLATE_MageSide'
+	}
+	template
+	{
+		button
+		{
+			bam GUIPRC
+			sequence 1
+			enabled "IEXSP_SideShown('priest')"
+			action "IEXSP_Go('priest', 1)"
+		}
+		name 'IEXSP_TEMPLATE_PriestSide'
+	}
 }

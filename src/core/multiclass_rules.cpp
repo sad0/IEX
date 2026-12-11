@@ -687,6 +687,139 @@ void DeleteList(Word list)
 #endif
 }
 
+std::vector<Word> ListEntries(Word list)
+{
+    std::vector<Word> out;
+    const int size = list ? Read<std::int32_t>(list + kListSize) : 0;
+    for (int i = 0; i < size; ++i)
+        out.push_back(ListAt(list, i));
+    return out;
+}
+
+bool HasAbility(const std::vector<Word>& entries, const char* name)
+{
+    for (const Word e : entries)
+        if (SameAbility(Read<const char*>(e + kAbilityName), name))
+            return true;
+    return false;
+}
+
+// The engine's list of part `sub` alone (m_liveTypeAI's class = the part) with CRE kit `kit`; 0 for no table.
+Word PartAbilities(const void* rules, void* sprite, int level, Word classAt, std::uint8_t cls, std::uint8_t sub,
+                   std::uint32_t kit)
+{
+    CreKitScope scope(sprite, kit);
+    Write<std::uint8_t>(classAt, sub);
+    const Word list = reinterpret_cast<Word>(Engine<AbilitiesFn>(g_getLevelUpAbilities)(rules, sprite, level));
+    Write<std::uint8_t>(classAt, cls);
+    return list;
+}
+
+// One of the engine's multiclasses (FIGHTER_MAGE, MAGE_THIEF...; KitPartsOf) reads one table of its own (LUABBR row
+// of the class name: LUFM0, LUMT0...) whatever its kits: GetClassString(class, CRE kit) only names a kit whose KITLIST
+// CLASS is the whole class. With a kit per part (CRE kit, LOCALS IEXMCKIT2 / IEXMCKIT3), a part whose kit has a table
+// of its own (LUABBR: SHADOWDANCER Th4, SWASHBUCKLER Th1, a mod's kit) changes that list: the rows of the part's class
+// table that the kit's table lacks go (unless another part's table has them), the kit's own rows come in their place
+// (MultiAbilityMinLevel, as an IEX class's list). Parts without a kit, and kits whose table has the class table's rows
+// (Assassin: Th0), leave the engine's list as it is; so do dual-classes (the engine reads the active class's table
+// with the CRE kit) and creatures without per-part kits (the game's NPCs: PartKit names the CRE kit for its own class
+// only, where the engine's table already had it the same).
+void KitPartsAbilities(const void* rules, void* sprite, int level, Word list, Word classAt, std::uint8_t cls)
+{
+    using SetAtGrowFn = void (*)(Word, int, Word);
+    const auto setAtGrow = Helper<SetAtGrowFn>(kSetAtGrow);
+    const Row* kp = KitPartsOf(cls);
+    const void* game = GameRules();
+    if (!kp || !list || !setAtGrow || !game)
+        return;
+    std::uint8_t active = cls, inactive = cls;
+    ActiveInactive(reinterpret_cast<const void*>(classAt - kTypeClass), &active, &inactive);
+    if (active != cls || inactive != cls)
+        return;
+    const Word s = reinterpret_cast<Word>(sprite);
+    std::uint32_t kits[3] = {};
+    bool any = false;
+    for (int i = 0; i < kp->count; ++i) {
+        kits[i] = PartKit(s, game, kp->sub[i]);
+        any = any || kits[i] != kKitTrueClass;
+    }
+    if (!any)
+        return;
+    // own[i]: part i's list with its kit; base[i]: without (only for a part with a kit)
+    std::vector<Word> own[3], base[3];
+    Word lists[6] = {};
+    int nLists = 0;
+    for (int i = 0; i < kp->count; ++i) {
+        const Word o = PartAbilities(rules, sprite, level, classAt, cls, kp->sub[i], kits[i]);
+        lists[nLists++] = o;
+        own[i] = ListEntries(o);
+        if (kits[i] != kKitTrueClass) {
+            const Word b = PartAbilities(rules, sprite, level, classAt, cls, kp->sub[i], kKitTrueClass);
+            lists[nLists++] = b;
+            base[i] = ListEntries(b);
+        }
+    }
+    std::vector<const char*> removed;
+    std::vector<Word> added;
+    for (int i = 0; i < kp->count; ++i) {
+        if (kits[i] == kKitTrueClass)
+            continue;
+        for (const Word b : base[i]) {
+            const char* name = Read<const char*>(b + kAbilityName);
+            bool kept = false;
+            for (int j = 0; j < kp->count && !kept; ++j)
+                kept = HasAbility(own[j], name);
+            if (!kept)
+                removed.push_back(name);
+        }
+        for (const Word o : own[i]) {
+            const char* name = Read<const char*>(o + kAbilityName);
+            if (HasAbility(base[i], name) || HasAbility(added, name))
+                continue;
+            Write<std::int32_t>(o + kAbilityMinLevel,
+                                MultiAbilityMinLevel(kp->sub[i], name, Read<std::int32_t>(o + kAbilityMinLevel)));
+            added.push_back(o);
+        }
+    }
+    const std::vector<Word> before = ListEntries(list);
+    std::vector<Word> after;
+    bool placed = false;
+    for (const Word e : before) {
+        const char* name = Read<const char*>(e + kAbilityName);
+        bool drop = false;
+        for (const char* r : removed)
+            drop = drop || SameAbility(r, name);
+        if (drop) {
+            if (!placed) {
+                for (const Word a : added)
+                    if (!HasAbility(before, Read<const char*>(a + kAbilityName)))
+                        after.push_back(a);
+                placed = true;
+            }
+            continue;
+        }
+        after.push_back(e);
+    }
+    if (!placed)
+        for (const Word a : added)
+            if (!HasAbility(before, Read<const char*>(a + kAbilityName)))
+                after.push_back(a);
+    // the entries are left to the engine's way (never freed); the part lists themselves are deleted
+    for (int i = 0; i < nLists; ++i)
+        if (lists[i])
+            DeleteList(lists[i]);
+    const Word data = Read<Word>(list + kListData);
+    const int had = static_cast<int>(before.size());
+    for (int i = 0; i < static_cast<int>(after.size()); ++i) {
+        if (i < had)
+            Write<Word>(data + static_cast<Word>(i) * sizeof(Word), after[static_cast<std::size_t>(i)]);
+        else
+            setAtGrow(list, i, after[static_cast<std::size_t>(i)]);
+    }
+    if (static_cast<int>(after.size()) < had)
+        Write<std::int32_t>(list + kListSize, static_cast<std::int32_t>(after.size()));
+}
+
 void* HookGetLevelUpAbilities(const void* rules, void* sprite, int level)
 {
     CareerScope career(nullptr, sprite, kCareerHLA);  // the HLA table row of a career (career.cpp)
@@ -701,8 +834,12 @@ void* HookGetLevelUpAbilities(const void* rules, void* sprite, int level)
     const Word s = reinterpret_cast<Word>(sprite);
     const Word classAt = s && live ? s + live + kTypeClass : 0;
     const Row* r = classAt ? Find(Read<std::uint8_t>(classAt)) : nullptr;
-    if (!r || !setAtGrow)
-        return engine(rules, sprite, level);
+    if (!r || !setAtGrow) {
+        void* list = engine(rules, sprite, level);
+        if (classAt && KitPartsOf(Read<std::uint8_t>(classAt)))
+            KitPartsAbilities(rules, sprite, level, reinterpret_cast<Word>(list), classAt, Read<std::uint8_t>(classAt));
+        return list;
+    }
     const std::uint8_t cls = Read<std::uint8_t>(classAt);
     Word merged = 0;
     for (int i = 0; i < r->count; ++i) {

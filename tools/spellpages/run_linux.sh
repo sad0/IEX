@@ -9,6 +9,7 @@
 # SP_MODE=hlaoff (option 0) SP_SEEDSAVE=<that folder>: loads it, HLAs back on pages 9 / 7, no arrows.
 # Also used by tools/spelllevels/run_linux.sh: SP_PROBE=<probe body>, SP_OPTKEY=<Baldur.lua [IEX] key of the option>,
 # SP_COPY=<game copy name>, SP_KEEPSAVE=<name>: the quick save copied to <outdir>/<name>.
+# UI mods: SP_BASE=<installed copy with the UI mod> SP_UIMOD=1 [SP_WINSIZE="1920 1080"] (tools/spelllevels/run_ui.sh).
 . "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -46,8 +47,14 @@ mkdir -p "$OUTD"
 cd "$COPY" || exit 1
 [ -f steam_appid.txt ] && mv -f steam_appid.txt steam_appid.txt.disabled
 mkdir -p override override_off IEX/engine
+# SP_UIMOD=1 (a copy with a UI mod installed: LeUI, Infinity UI++): their own M_*.lua stay, only earlier test probes
+# go; otherwise every M_*.lua but ours.
 for f in override/M_*.lua; do
-    case "$f" in override/M_SP.lua) ;; *) [ -f "$f" ] && mv -f "$f" override_off/ ;; esac
+    case "$f" in
+        override/M_SP.lua) ;;
+        override/M_IEXTST.lua|override/M_LTEST.lua) [ -f "$f" ] && mv -f "$f" override_off/ ;;
+        *) [ -z "${SP_UIMOD:-}" ] && [ -f "$f" ] && mv -f "$f" override_off/ ;;
+    esac
 done
 cp "$SRC/weidu/IEX/multiclass/iexmulti.2da" override/IEXMULTI.2DA
 # SP_OVERRIDE=<folder>: its files go to override/ for this run only (the previous run's extra files are removed first,
@@ -106,7 +113,11 @@ while [ $(( $(date +%s) - t0 )) -lt $TIMEOUT ]; do
     kill -0 $PID 2>/dev/null || { result="exited ($(status))"; break; }
     mute_check
     w=$(xdotool search --pid $PID 2>/dev/null | tail -1)
-    if [ -n "$w" ] && [ "$w" != "$win" ]; then win=$w; xdotool windowmove "$win" 0 0 2>/dev/null; fi
+    if [ -n "$w" ] && [ "$w" != "$win" ]; then
+        win=$w; xdotool windowmove "$win" 0 0 2>/dev/null
+        # SP_WINSIZE="1920 1080": larger window (Infinity UI++ books need 1280 px wide)
+        [ -n "${SP_WINSIZE:-}" ] && xdotool windowsize "$win" $SP_WINSIZE 2>/dev/null
+    fi
     [ -z "$win" ] && continue
     st=$(status)
     # A status other than KEY re-arms the key sender, so the same KEY status twice in a row (two steps) is sent twice.

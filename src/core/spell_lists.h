@@ -20,9 +20,16 @@
 // Lists: IEX_SpellList_Add / Remove / Get / Clear (Lua), filled from IEXSPLST.2DA by lua/IEX_SpellLists.lua.
 // The engine's getters are not modified (only the call instructions), so spellSlots99 keeps working, on or off.
 
+#include <string>
+#include <vector>
+
 struct lua_State;
 
 namespace iex {
+
+// Entries of the IEX list of a type (1 priest, 2 wizard) and level 1-99, in list order (Extra Spell Levels reads
+// levels past the engine's: IEXSPLST.2DA rows / IEX_SpellList_Add with LEVEL 8+ / 10+).
+std::vector<std::string> SpellListEntries(int splType, int level);
 
 // Registers the "spellLists" installer.
 void InstallSpellListHooks();

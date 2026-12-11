@@ -9,19 +9,37 @@ New:
   records past the engine's arrays). IEX adds no spells: the levels are there for mods. The books show them and can
   memorize / unmemorize; rest re-arms them; their spells are cast from the action bar like the others (sorcerer /
   shaman rule kept). Slots come from the MXSPL* column named after the level (`10` in MXSPLWIZ, `8` in MXSPLPRS...);
-  IEXSPLVL.2DA (`MAX_PRIEST` / `MAX_MAGE`) sets the highest level shown. Saves using them need IEX. Idea from
-  twicetested.444. See docs/SPELL_LEVELS.md.
+  IEXSPLVL.2DA (`MAX_PRIEST` / `MAX_MAGE`) sets the highest level shown. Once a save uses them, avoid going back
+  (option off, IEX removed). Idea from twicetested.444. See docs/SPELL_LEVELS.md.
+- **Extra spell levels with LeUI and Infinity UI++**: LeUI's side page button goes on to wizard 10 / priest 8;
+  Infinity UI++ keeps its own book (its < > go past 9 / 7, its Memorized pane gets rows for the extra levels, memorize
+  / unmemorize from its lists; no IEX arrows over its portraits).
 - **Spell Book Arrows** (option, off by default): the spell book's level tabs give way to a centered
   "Spell level X" label between left / right arrows, so a book can show any number of levels.
 - **WeiDU group "HLA spells: level and slots"** (not installed by default = as the game): HLA spells picked at level
   up go to wizard level 10 / priest level 8. 1a: the slots continue the class tables (MXSPLWIZ / MXSPLSRC / MXSPLDD
-  column 10, MXSPLPRS / MXSPLDRU / MXSPLSHM column 8, written by the installer); 1b: one slot per HLA spell picked.
-  HLA spells picked before the install stay on 9 / 7.
+  column 10, MXSPLPRS / MXSPLDRU / MXSPLSHM column 8, written by the installer); 1b: one slot per HLA spell picked;
+  1c: a new repeatable HLA "Epic Spell Slot" (up to 5 picks, full casters and their multiclasses) gives one slot of
+  wizard 10 / priest 8 per pick, on top of the class tables' own slots there (idea: twicetested.444). HLA spells picked before the install stay on 9 / 7.
 - **Opcodes 42 / 62 on levels 10+ / 8+** (with Extra Spell Levels): the engine's rules carried on; bit 9 of
   parameter 2 = level 10, `0x80000200` = wizard level 10 alone (`0x200` alone already means "double one level").
-- **Spell level protections and levels 10+** (with Extra Spell Levels): op102 / op199 / op200 / op201 / op259 check a
-  spell of SPL level 10+ as level 9 (before, it went through all of them). Spell numbers: SPELL.IDS cannot hold level
-  10, so cast and test these spells by resref (`SpellRES`, `ForceSpellRES`, `HaveSpellRES`...): docs/MODDERS.md.
+- **Learning spells of level 10+ / 8+** (with Extra Spell Levels): opcode 147 (scrolls), `AddSpecialAbility` and
+  WeiDU `ADD_KNOWN_SPELL` put a wizard SPL of level 10+ / priest SPL of level 8+ on its own level (before: written
+  past the engine's lists). Past the IEXSPLVL.2DA maximum: refused.
+- **HLA spells on their own level**: the install also writes level 10 (wizard) / 8 (priest) in the HLA spells' SPL
+  header, so they are real spells of that level.
+- **Spell slot progression** (new install component, not installed by default): full casters' slot tables (wizard,
+  sorcerer, dragon disciple, cleric, druid, shaman) go on past wizard 9 / priest 7, each new level following the
+  table's own pace; choose the table maximum, 10, 12, 15, 20 or type a level. Turns Extra Spell Levels on. WeiDU
+  helper `IEX_EXTEND_SPELL_TABLE` for mods.
+- **Class spells of levels 10+ / 8+** (with Extra Spell Levels): priests learn their extra-level class spells on their
+  own; sorcerers / shamans pick them at level up from SPLSRCKN / SPLSHMKN columns 10+ / 8+, capped to the spells that
+  exist (none: no pick screen). Lists: `SPWI10nn` / `SPPR8nn` files or IEXSPLST.2DA rows. Stock UI, LeUI, UI++.
+- **Spell level protections and levels 10+** (with Extra Spell Levels): a spell of SPL level 10+ is stopped by the
+  protections of its own level: op102 / op199 parameter 1, op200 / op201 / op259 parameter 2 = 10 or more (the engine
+  ignored those); turning, deflection and trap use up that many levels. Protections of levels 1-9 let it through.
+- **Spell numbers for levels 10+** (with Extra Spell Levels): SPWI / SPPR spells of level 10+ get numbers of their
+  own (SPWI1001 = 21001, SPPR1203 = 11203) for SPELL.IDS, `Spell()`, `HaveSpell()` and the cast triggers.
 - **Remove XP Cap** (Windows + Linux, off by default): option on the Engine Fixes tab (Baldur.lua [IEX]
   'Remove XP Cap', `IEX_REMOVE_XP_CAP`). On: no class has an experience cap, multiclasses included, as with Tweaks
   Anthology's "Remove XP cap", without rewriting any table. Levels still stop at XPLEVEL.2DA's last level (40)
@@ -69,6 +87,11 @@ Fixed:
   now only changes item checks. A Shadowdancer kit on another class part than the one stored in the creature now
   lets the character hide while seen, and each part's kit now gives its own backstab multiplier, sneak attack dice and
   crippling strike (an Assassin part's better backstab, a Shadowdancer part's slower one). Reported by Crack Baby.
+- **High level abilities of a kit in a game multiclass** (Mage/Thief, Fighter/Thief, Fighter/Mage/Thief... with one
+  kit per class part): a Shadowdancer thief part got the plain thief's traps instead of Shadow Twin, Shadow Maze and
+  Shadow Form, since the game reads the multiclass's own list (LUMT0...) whatever the kits. A part whose kit has a list
+  of its own now swaps the class's rows for the kit's (Shadowdancer, Swashbuckler, a mod's kit). IEX multiclasses
+  (Cleric/Mage/Thief...) already read each part's kit list. Reported by Crack Baby.
 - **IEX multiclass action bar**: classes with more class buttons than slots (Cleric/Mage/Thief, Thief/Bard,
   Paladin/Thief... 26 classes) no longer lose one: Stealth was missing on the Cleric/Mage/Thief bar. As on the vanilla
   Cleric/Thief bar, Thieving gives way and goes to quick item slot 3. Reported by Crack Baby.

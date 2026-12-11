@@ -8,7 +8,7 @@ SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 OUTD="$1"; MODE="$2"; OPT="$3"
 BUILD="${4:-${IEX_BUILD_ROOT:-/mnt/e/Dev/IEX-data/linux-build}/spelllevels}"
 SEED="${5:-}"
-export SP_PROBE="$SRC/tools/spelllevels/probe/sl_body.lua" SP_OPTKEY='Extra Spell Levels' SP_COPY=spelllevels \
+export SP_PROBE="$SRC/tools/spelllevels/probe/sl_body.lua" SP_OPTKEY='Extra Spell Levels' SP_COPY="${SL_COPY:-spelllevels}" \
     SP_MODE="$MODE" SP_KEEPSAVE=save SP_EXTRA_INI="${SL_EXTRA_INI:-}"
 if [ -n "$SEED" ]; then export SP_SEEDSAVE="$SEED" SP_SAVEKEY="$(basename "$SEED" | sed 's/^[0-9]*-//')"; fi
 bash "$SRC/tools/spellpages/run_linux.sh" "$OUTD" "$OPT" "$BUILD"

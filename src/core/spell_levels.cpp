@@ -10,12 +10,16 @@
 #include "lua_objects.h"
 #include "lua_resources.h"
 #include "reg_hook.h"
+#include "spell_lists.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -135,7 +139,7 @@ std::uint32_t FieldOff(const char* type, const char* field);
 // sprite each time the stored slot counts are used: the engine rebuilds its own counts from the same lists on each
 // effect pass, so the extra levels follow the same effects without a hook (sl::ApplySlotEffects).
 struct EffectOffsets {
-    std::uint32_t equipped = 0, timed = 0, head = 0, next = 0, data = 0, id = 0, amount = 0, flags = 0;
+    std::uint32_t equipped = 0, timed = 0, head = 0, next = 0, data = 0, id = 0, amount = 0, flags = 0, res = 0;
     bool ok = false;
 } g_eo;
 unsigned long long g_slotEffects = 0;  // opcode 42 / 62 effects seen on an extra level (status)
@@ -148,6 +152,7 @@ void LoadEffectOffsets()
     g_eo.id = FieldOff("CGameEffect", "m_effectId");
     g_eo.amount = FieldOff("CGameEffect", "m_effectAmount");
     g_eo.flags = FieldOff("CGameEffect", "m_dWFlags");
+    g_eo.res = FieldOff("CGameEffect", "m_res");
     g_eo.next = 0;  // CPtrList::CNode {next, prev, data}
     g_eo.data = 2 * sizeof(Word);
     g_eo.ok = g_eo.equipped && g_eo.timed && g_eo.head && g_eo.id && g_eo.amount && g_eo.flags;
@@ -176,6 +181,25 @@ std::vector<sl::SlotEffect> SlotEffectsOf(Word sprite)
         }
     }
     return out;
+}
+
+// Times the HLA <res> was picked: the engine's permanent HLA markers (opcode 313, resource = the ability's resref) in the
+// timed effects, added by CompleteCharacterHighLevelAbilities for every pick and saved with
+// the creature; the HLA screen counts NUM_ALLOWED from the same markers.
+int HlaMarkerCount(Word sprite, const std::string& res)
+{
+    if (!g_eo.ok || !g_eo.res || !sprite || res.empty())
+        return 0;
+    int n = 0;
+    Word node = *reinterpret_cast<const Word*>(sprite + g_eo.timed + g_eo.head);
+    for (int guard = 0; node && guard < 100000; ++guard) {
+        const Word effect = *reinterpret_cast<const Word*>(node + g_eo.data);
+        if (effect && *reinterpret_cast<const std::uint32_t*>(effect + g_eo.id) == 313 &&
+            sl::ResUpper(reinterpret_cast<const std::uint8_t*>(effect + g_eo.res)) == res)
+            ++n;
+        node = *reinterpret_cast<const Word*>(node + g_eo.next);
+    }
+    return n;
 }
 
 // The slot counts of a stored level with the creature's opcode 42 / 62 effects applied.
@@ -285,45 +309,208 @@ int HookAllSites(const char* fn, Word& next, const void* hook, std::string& why)
     return n;
 }
 
-// ---- Spell level protections (John's choice A, 2026-12-10) ------------------------------------------------------
+// ---- Spell level protections (item 3, 2026-12-10: real protections for levels 10+) ----------------------------
 //
 // CGameEffect::CheckAdd (the gate of CGameSprite::AddEffect) checks the effect's spell level against the level
 // protections only for levels 0..9 (level reflection op199, Spell Turning op200, Spell Deflection op201, Spell Trap
-// op259, level immunity op102; 865): a spell whose SPL level is 10 or more went through all
-// of them. With the option on, such an effect is checked as level 9 (and a turned or trapped copy keeps level 9, so
-// it uses up 9 levels of the protection); the effect's level is put back once CheckAdd returns.
+// op259, level immunity op102), and those opcodes only fill levels 0..9. For an effect
+// of level 10..99 IEX reads the target's protections of that very level from its effects (sl::ProtectionsAt), shows
+// them to CheckAdd in the level 9 entries of the active stat block, runs CheckAdd with the effect's level set to 9, then
+// puts back the level 9 entries and the level, and gives the copies CheckAdd made (turned, reflected, trapped: new
+// entries and effects of the target's bounce list) their real level, so a turning or trap uses up that many levels
+// and a reflected spell keeps its level for the caster's protections. Level 9 protections no longer stop level 10+.
 using CheckAddFn = int (*)(Word effect, Word sprite, Word r0, Word r1, Word r2, Word r3, Word r4, Word r5, Word r6);
 Word g_checkAddNext = 0;
 int g_checkAddSites = 0;
-unsigned long long g_protClamped = 0;
-std::uint32_t g_effLevel = 0;  // CGameEffect.m_spellLevel (u32)
+unsigned long long g_protClamped = 0;  // effects of level 10+ checked (status "protectionClamped")
+unsigned long long g_protStopped = 0;  // of those, stopped by a protection of their level (status "protectionStopped")
+std::uint32_t g_effLevel = 0;          // CGameEffect.m_spellLevel (u32)
+struct ProtOffsets {
+    std::uint32_t derived = 0, temp = 0, allow = 0, bounce = 0, count = 0, tail = 0, timing = 0, projEffects = 0;
+    std::uint32_t immune = 0, reflect = 0, turn = 0, deflect = 0, trap = 0;
+    bool ok = false;
+} g_po;
 constexpr const char* kCheckAdd = "_ZN11CGameEffect8CheckAddEP11CGameSpriteRhS2_S2_S2_S2_S2_S2_";
+
+std::vector<sl::ProtEffect> ProtEffectsOf(Word sprite)
+{
+    std::vector<sl::ProtEffect> out;
+    if (!g_eo.ok || !sprite)
+        return out;
+    for (const std::uint32_t list : {g_eo.equipped, g_eo.timed}) {
+        Word node = *reinterpret_cast<const Word*>(sprite + list + g_eo.head);
+        for (int guard = 0; node && guard < 100000; ++guard) {
+            const Word effect = *reinterpret_cast<const Word*>(node + g_eo.data);
+            if (effect) {
+                const auto id = *reinterpret_cast<const std::uint32_t*>(effect + g_eo.id);
+                if (id == 102 || id == 199 || id == 200 || id == 201 || id == 259) {
+                    sl::ProtEffect e;
+                    e.id = id;
+                    e.amount = *reinterpret_cast<const std::int32_t*>(effect + g_eo.amount);
+                    e.flags = *reinterpret_cast<const std::uint32_t*>(effect + g_eo.flags);
+                    e.timing = *reinterpret_cast<const std::uint32_t*>(effect + g_po.timing);
+                    out.push_back(e);
+                }
+            }
+            node = *reinterpret_cast<const Word*>(node + g_eo.next);
+        }
+    }
+    return out;
+}
+
+// The effects and records of the target's bounce list (CPtrList of CBounceEntry {level, opcode, projectile, ...}; the
+// projectile's m_effectList holds the stopped copies).
+void BounceState(Word sprite, std::vector<Word>& entries, std::vector<Word>& effects)
+{
+    const Word list = sprite + g_po.bounce;
+    for (Word node = *reinterpret_cast<const Word*>(list + g_eo.head); node; node = *reinterpret_cast<const Word*>(node + g_eo.next)) {
+        const Word entry = *reinterpret_cast<const Word*>(node + g_eo.data);
+        if (!entry)
+            continue;
+        entries.push_back(entry);
+        const Word projectile = *reinterpret_cast<const Word*>(entry + 8);
+        if (!projectile)
+            continue;
+        for (Word en = *reinterpret_cast<const Word*>(projectile + g_po.projEffects + g_eo.head); en;
+             en = *reinterpret_cast<const Word*>(en + g_eo.next))
+            if (const Word e = *reinterpret_cast<const Word*>(en + g_eo.data))
+                effects.push_back(e);
+    }
+}
 
 int HookCheckAdd(Word effect, Word sprite, Word r0, Word r1, Word r2, Word r3, Word r4, Word r5, Word r6)
 {
     const auto next = reinterpret_cast<CheckAddFn>(g_checkAddNext);
     std::uint32_t* level = effect ? reinterpret_cast<std::uint32_t*>(effect + g_effLevel) : nullptr;
     const std::uint32_t was = level ? *level : 0;
-    if (!sl::ProtectionLevelClamped(was))
+    if (!sl::ProtectionLevelClamped(was) || !sprite || !g_po.ok)
         return next(effect, sprite, r0, r1, r2, r3, r4, r5, r6);
-    *level = sl::kProtectionMaxLevel;
     ++g_protClamped;
+    const sl::LevelProtections p = sl::ProtectionsAt(ProtEffectsOf(sprite), was);
+    const Word stats = sprite + (*reinterpret_cast<const std::int32_t*>(sprite + g_po.allow) ? g_po.derived : g_po.temp);
+    auto i32 = [&](std::uint32_t off) { return reinterpret_cast<std::int32_t*>(stats + off); };
+    // level 9 entries: immunity int, reflection int, then {active, count} for turning / deflection / trap
+    std::int32_t* cells[] = {i32(g_po.immune + 9 * 4), i32(g_po.reflect + 9 * 4), i32(g_po.turn + 9 * 8), i32(g_po.turn + 9 * 8 + 4),
+                             i32(g_po.deflect + 9 * 8), i32(g_po.deflect + 9 * 8 + 4), i32(g_po.trap + 9 * 8), i32(g_po.trap + 9 * 8 + 4)};
+    const std::int32_t shown[] = {p.immune, p.reflect, p.turn, p.turnCount, p.deflect, p.deflectCount, p.trap, p.trapCount};
+    std::int32_t saved[8];
+    for (int i = 0; i < 8; ++i)
+        saved[i] = *cells[i], *cells[i] = shown[i];
+    std::vector<Word> entriesBefore, effectsBefore;
+    if (p.Any())
+        BounceState(sprite, entriesBefore, effectsBefore);
+    *level = sl::kProtectionMaxLevel;
     const int r = next(effect, sprite, r0, r1, r2, r3, r4, r5, r6);
     *level = was;
+    for (int i = 0; i < 8; ++i)
+        *cells[i] = saved[i];
+    if (p.Any()) {
+        std::vector<Word> entriesAfter, effectsAfter;
+        BounceState(sprite, entriesAfter, effectsAfter);
+        for (const Word entry : entriesAfter)
+            if (std::find(entriesBefore.begin(), entriesBefore.end(), entry) == entriesBefore.end()) {
+                auto* entryLevel = reinterpret_cast<std::int32_t*>(entry);
+                if (*entryLevel == static_cast<std::int32_t>(sl::kProtectionMaxLevel))
+                    *entryLevel = static_cast<std::int32_t>(was);
+            }
+        for (const Word e : effectsAfter)
+            if (std::find(effectsBefore.begin(), effectsBefore.end(), e) == effectsBefore.end()) {
+                auto* copyLevel = reinterpret_cast<std::uint32_t*>(e + g_effLevel);
+                if (*copyLevel == sl::kProtectionMaxLevel)
+                    *copyLevel = was;
+            }
+        if (!r)
+            ++g_protStopped;
+    }
     return r;
 }
 
 bool HookProtectionSites(std::string& why)
 {
     g_effLevel = FieldOff("CGameEffect", "m_spellLevel");
-    if (!g_effLevel) {
-        why = "CGameEffect.m_spellLevel missing in the engine description";
+    g_po.timing = FieldOff("CGameEffect", "m_durationType");
+    g_po.derived = FieldOff("CGameSprite", "m_derivedStats");
+    g_po.temp = FieldOff("CGameSprite", "m_tempStats");
+    g_po.allow = FieldOff("CGameSprite", "m_bAllowEffectListCall");
+    g_po.bounce = FieldOff("CGameSprite", "m_bounceList");
+    g_po.projEffects = FieldOff("CProjectile", "m_effectList");
+    g_po.immune = FieldOff("CDerivedStats", "m_spellLevelImmunity");
+    g_po.reflect = FieldOff("CDerivedStats", "m_bounceLevel");
+    g_po.turn = FieldOff("CDerivedStats", "m_bounceLevelDecrement");
+    g_po.deflect = FieldOff("CDerivedStats", "m_immunityLevelDecrement");
+    g_po.trap = FieldOff("CDerivedStats", "m_trapLevel");
+    g_po.ok = g_effLevel && g_po.timing && g_po.derived && g_po.temp && g_po.allow && g_po.bounce && g_po.projEffects &&
+              g_po.immune && g_po.reflect && g_po.turn && g_po.deflect && g_po.trap && g_eo.ok;
+    if (!g_po.ok) {
+        why = "level protection fields missing in the engine description (CGameSprite / CDerivedStats / CProjectile)";
         return false;
     }
     Word next = 0;
     g_checkAddSites = HookAllSites(kCheckAdd, next, reinterpret_cast<const void*>(&HookCheckAdd), why);
     g_checkAddNext = next;
     return g_checkAddSites > 0;
+}
+
+// ---- Spell numbers past the engine's levels (item 4, 2026-12-10) -------------------------------------------------
+//
+// CGameAIBase::EncodeSpell(resref, SPL level) / DecodeSpell(number, resref) at every call
+// (Linux 10 / 15, Windows 10 / 14 sites, `callsite` lines): SPPR / SPWI spells of level 10+ get IEX numbers
+// (sl::ExtraSpellNumber: 1xxxx priest, 2xxxx wizard), and those numbers decode back to the resref. So SPELL.IDS lines,
+// Spell() / HaveSpell() / SpellCast() by number and wild surge 65 work for them. Other spells: the engine's rules.
+using EncodeFn = int (*)(Word self, Word str, int level);
+using DecodeFn = void (*)(Word self, int id, Word str);
+using AssignFn = void* (*)(Word str, const char* text);
+EncodeFn g_encodeNext = nullptr;
+DecodeFn g_decodeNext = nullptr;
+AssignFn g_stringAssign = nullptr;
+int g_numberSites = 0;
+unsigned long long g_numbersEncoded = 0, g_numbersDecoded = 0;
+int g_lastNumber = 0;
+constexpr const char* kEncodeSpell = "_ZN11CGameAIBase11EncodeSpellER7CStringi";
+constexpr const char* kDecodeSpell = "_ZN11CGameAIBase11DecodeSpellEiR7CString";
+constexpr const char* kCStringAssign = "_ZN7CStringaSEPKc";
+
+int HookEncodeSpell(Word self, Word str, int level)
+{
+    if (str && level >= 10) {
+        const char* text = *reinterpret_cast<const char* const*>(str);
+        if (const int n = sl::ExtraSpellNumber(text, level)) {
+            ++g_numbersEncoded;
+            g_lastNumber = n;
+            return n;
+        }
+    }
+    return g_encodeNext(self, str, level);
+}
+
+void HookDecodeSpell(Word self, int id, Word str)
+{
+    const std::string res = sl::ExtraSpellResref(id);
+    if (res.empty() || !str) {
+        g_decodeNext(self, id, str);
+        return;
+    }
+    ++g_numbersDecoded;
+    g_stringAssign(str, res.c_str());
+}
+
+bool HookNumberSites(std::string& why)
+{
+    g_stringAssign = reinterpret_cast<AssignFn>(Sym(kCStringAssign));
+    if (!g_stringAssign) {
+        why = "CString::operator=(const char*) missing in the engine description";
+        return false;
+    }
+    Word next = 0;
+    const int enc = HookAllSites(kEncodeSpell, next, reinterpret_cast<const void*>(&HookEncodeSpell), why);
+    g_encodeNext = reinterpret_cast<EncodeFn>(next);
+    if (!enc)
+        return false;
+    next = 0;
+    const int dec = HookAllSites(kDecodeSpell, next, reinterpret_cast<const void*>(&HookDecodeSpell), why);
+    g_decodeNext = reinterpret_cast<DecodeFn>(next);
+    g_numberSites = enc + dec;
+    return dec > 0;
 }
 
 bool HookRestSites(std::string& why)
@@ -642,9 +829,11 @@ bool HookCastSites(std::string& why)
 // columns MAX_PRIEST / MAX_MAGE, the highest value wins (same file the books read).
 struct Config {
     int hlaMode = 0, hlaSlots = 0;
+    std::string epicMage, epicPriest;  // IEXHLA.2DA EPIC_MAGE / EPIC_PRIEST: the "Epic Spell Slot" HLA (choice 1c)
+    bool progression = false;  // IEXSPLVL.2DA row IEX_PROGRESSION (install component "Spell slot progression")
     int maxPriest = 7, maxMage = 9;  // spell levels (1-based)
 } g_cfg;
-int g_hlaSites = 0, g_hlaPicked = 0, g_slotRefreshes = 0;
+int g_hlaSites = 0, g_hlaPicked = 0, g_hlaEpic = 0, g_slotRefreshes = 0;
 
 std::string Text2da(const char* res)
 {
@@ -660,8 +849,14 @@ void ReadConfig()
     const sl::Table2da hla = sl::Parse2da(Text2da("IEXHLA"));
     g_cfg.hlaMode = sl::CellInt(hla.At("MODE", "VALUE"));
     g_cfg.hlaSlots = sl::CellInt(hla.At("SLOTS", "VALUE"));
+    const std::string* em = hla.At("EPIC_MAGE", "VALUE");
+    const std::string* ep = hla.At("EPIC_PRIEST", "VALUE");
+    g_cfg.epicMage = em && *em != "*" ? *em : std::string();
+    g_cfg.epicPriest = ep && *ep != "*" ? *ep : std::string();
     const sl::Table2da lv = sl::Parse2da(Text2da("IEXSPLVL"));
     for (const auto& r : lv.rows) {
+        if (r.first == "IEX_PROGRESSION")
+            g_cfg.progression = true;
         g_cfg.maxPriest = std::max(g_cfg.maxPriest, sl::CellInt(lv.At(r.first, "MAX_PRIEST")));
         g_cfg.maxMage = std::max(g_cfg.maxMage, sl::CellInt(lv.At(r.first, "MAX_MAGE")));
     }
@@ -742,17 +937,26 @@ void RefreshSlots(Word sprite)
     const std::uint32_t kit = (static_cast<std::uint32_t>(At<std::uint16_t>(sprite + g_so.base + g_so.kitHigh)) << 16) |
                               At<std::uint16_t>(sprite + g_so.base + g_so.kitLow);
     std::vector<std::pair<std::uint16_t, std::pair<std::uint16_t, int>>> todo;  // type, (level index, slots)
+    // choice 1c (SLOTS 2): wizard 10 / priest 8 = the table's slots (spell slot progression component) + one per
+    // "Epic Spell Slot" pick
+    const bool epic = g_cfg.hlaMode == 1 && g_cfg.hlaSlots == 2;
     for (int level = 10; level <= g_cfg.maxMage; ++level) {
         if (g_cfg.hlaMode == 1 && g_cfg.hlaSlots == 1 && level == 10)
             continue;
-        todo.push_back({sl::kWizard, {static_cast<std::uint16_t>(level - 1), g_so.mage(rules, type, stats, kit, level)}});
+        int slots = g_so.mage(rules, type, stats, kit, level);
+        if (epic && level == 10)
+            slots = (slots > 0 ? slots : 0) + HlaMarkerCount(sprite, g_cfg.epicMage);
+        todo.push_back({sl::kWizard, {static_cast<std::uint16_t>(level - 1), slots}});
     }
     for (int level = 8; level <= g_cfg.maxPriest; ++level) {
         if (g_cfg.hlaMode == 1 && g_cfg.hlaSlots == 1 && level == 8)
             continue;
         int wis = 0;
-        const int slots = g_so.priest(rules, type, stats, level, &wis);
-        todo.push_back({sl::kPriest, {static_cast<std::uint16_t>(level - 1), slots > 0 ? slots + wis : 0}});
+        const int table = g_so.priest(rules, type, stats, level, &wis);
+        int slots = table > 0 ? table + wis : 0;
+        if (epic && level == 8)
+            slots += HlaMarkerCount(sprite, g_cfg.epicPriest);
+        todo.push_back({sl::kPriest, {static_cast<std::uint16_t>(level - 1), slots}});
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_blocks.find(sprite);
@@ -782,6 +986,25 @@ AddAbilityFn g_addAbility = nullptr;
 void HookHlaAdd(Word sprite, Word resRef, int feedback)
 {
     const std::string res = resRef ? sl::ResUpper(reinterpret_cast<const std::uint8_t*>(resRef)) : std::string();
+    // choice 1c: the "Epic Spell Slot" HLA (repeatable) = one more stored slot on wizard 10 / priest 8, no ability
+    if (sprite && g_cfg.hlaMode == 1 && !res.empty() && (res == g_cfg.epicMage || res == g_cfg.epicPriest)) {
+        const std::uint16_t type = res == g_cfg.epicMage ? sl::kWizard : sl::kPriest;
+        const std::uint16_t levelIndex = type == sl::kWizard ? 9 : 7;
+        // the table's slots + the earlier picks (their markers), then this pick (its marker comes after this call)
+        RefreshSlots(sprite);
+        int now = 0;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            sl::Extras& ex = g_blocks[sprite];
+            sl::Level* lv = sl::FindLevel(ex, type, levelIndex);
+            now = (lv ? lv->BaseCount() : 0) + 1;
+            SetLevelSlots(ex, type, levelIndex, now, true);
+            ++g_hlaEpic;
+        }
+        Log("Extra spell levels: HLA %s picked: %s level %d now has %d slot(s)", res.c_str(), type == sl::kWizard ? "wizard" : "priest",
+            levelIndex + 1, now);
+        return;
+    }
     const std::uint8_t* spl = nullptr;
     std::uint32_t size = 0;
     std::uint16_t type = 0, levelIndex = 0;
@@ -806,7 +1029,7 @@ void HookHlaAdd(Word sprite, Word resRef, int feedback)
     }
     Log("Extra spell levels: HLA %s picked: %s level %d (IEX storage)", res.c_str(), type == sl::kWizard ? "wizard" : "priest",
         levelIndex + 1);
-    if (g_cfg.hlaSlots != 1)
+    if (g_cfg.hlaSlots != 1 && g_cfg.hlaSlots != 2)
         RefreshSlots(sprite);
 }
 
@@ -826,6 +1049,405 @@ bool HookHlaSites(std::string& why)
     for (Word site : sites)
         g_hlaSites += HookCallSite(site, fn, reinterpret_cast<const void*>(&HookHlaAdd)) ? 1 : 0;
     return g_hlaSites > 0;
+}
+
+// ---- Learning (opcode 147, AddSpecialAbility, cheats) ------------------------------------------------------------
+//
+// Every known spell the engine adds goes through CGameSprite::AddKnownSpell(res, level, list, type) (CGameSprite20.cpp
+// :1209), directly or through AddKnownSpellPriest / AddKnownSpellMage (&m_knownSpells*[level] computed without a bound
+// check). Opcode 147 and AddSpecialAbility pass the SPL's level - 1. A level past the engine's lists goes to the IEX
+// storage instead (LearnTarget): the engine never gets it. Call sites: consts IEX.spelllevels.learn.site.N (generic,
+// both builds; Unmarshal excluded: the load path strips extra records itself), .learnpriest.site.N /
+// .learnmage.site.N (Linux: the wrappers tail-jump to AddKnownSpell, so their callers are hooked; Windows: the
+// wrappers call it, the generic sites cover them).
+using AddKnownFn = Word (*)(Word sprite, Word res, Word level, Word list, Word type);
+using AddKnownBookFn = Word (*)(Word sprite, Word res, Word level);
+constexpr const char* kAddKnown = "_ZN11CGameSprite13AddKnownSpellERK7CResRefiP13CTypedPtrListI8CPtrListP23CCreatureFileKnownSpellEh";
+constexpr const char* kAddKnownPriest = "_ZN11CGameSprite19AddKnownSpellPriestERK7CResRefi";
+constexpr const char* kAddKnownMage = "_ZN11CGameSprite17AddKnownSpellMageERK7CResRefi";
+AddKnownFn g_addKnown = nullptr;
+AddKnownBookFn g_addKnownPriest = nullptr, g_addKnownMage = nullptr;
+int g_learnSites = 0, g_learned = 0, g_learnRefused = 0;
+
+// 1 = learned, 0 = already known / missing / refused (the engine's BOOL)
+Word LearnStored(Word sprite, Word resRef, std::uint16_t type, int levelIndex, sl::Learn what)
+{
+    const std::string res = resRef ? sl::ResUpper(reinterpret_cast<const std::uint8_t*>(resRef)) : std::string();
+    const std::uint8_t* spl = nullptr;
+    std::uint32_t size = 0;
+    if (what == sl::Learn::Refuse || !sprite || res.empty() || !ResourceBytes(res.c_str(), 0x3EE, spl, size)) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        ++g_learnRefused;
+        Log("Extra spell levels: %s not learned at %s level %d (past the configured maximum or missing)", res.c_str(),
+            type == sl::kWizard ? "wizard" : "priest", levelIndex + 1);
+        return 0;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        sl::Extras& ex = g_blocks[sprite];
+        for (const sl::Known& k : ex.known)
+            if (k.Type() == type && k.Level() == levelIndex && ResOf(k.raw) == res)
+                return 0;
+        ex.known.push_back(sl::MakeKnown(res.c_str(), type, static_cast<std::uint16_t>(levelIndex)));
+        ++g_learned;
+    }
+    Log("Extra spell levels: %s learned at %s level %d (IEX storage)", res.c_str(), type == sl::kWizard ? "wizard" : "priest",
+        levelIndex + 1);
+    RefreshSlots(sprite);
+    return 1;
+}
+
+int MaxLevel(std::uint16_t type) { return type == sl::kWizard ? g_cfg.maxMage : g_cfg.maxPriest; }
+
+Word HookAddKnown(Word sprite, Word res, Word level, Word list, Word type)
+{
+    const auto t = static_cast<std::uint16_t>(type & 0xff);
+    const int lv = static_cast<int>(static_cast<std::int32_t>(level));
+    const sl::Learn what = sl::LearnTarget(t, lv, MaxLevel(t));
+    if (what == sl::Learn::Engine)
+        return g_addKnown(sprite, res, level, list, type);
+    return LearnStored(sprite, res, t, lv, what);
+}
+Word HookAddKnownPriest(Word sprite, Word res, Word level)
+{
+    const int lv = static_cast<int>(static_cast<std::int32_t>(level));
+    const sl::Learn what = sl::LearnTarget(sl::kPriest, lv, g_cfg.maxPriest);
+    return what == sl::Learn::Engine ? g_addKnownPriest(sprite, res, level) : LearnStored(sprite, res, sl::kPriest, lv, what);
+}
+Word HookAddKnownMage(Word sprite, Word res, Word level)
+{
+    const int lv = static_cast<int>(static_cast<std::int32_t>(level));
+    const sl::Learn what = sl::LearnTarget(sl::kWizard, lv, g_cfg.maxMage);
+    return what == sl::Learn::Engine ? g_addKnownMage(sprite, res, level) : LearnStored(sprite, res, sl::kWizard, lv, what);
+}
+
+bool HookLearnSites(std::string& why)
+{
+    const Word gen = Sym(kAddKnown);
+    if (!gen) {
+        why = "CGameSprite::AddKnownSpell missing in the engine description";
+        return false;
+    }
+    std::vector<Word> sites;
+    if (!Sites("IEX.spelllevels.learn.site.", gen, sites, why))
+        return false;
+    g_addKnown = reinterpret_cast<AddKnownFn>(gen);
+    int want = static_cast<int>(sites.size());
+    for (Word site : sites)
+        g_learnSites += HookCallSite(site, gen, reinterpret_cast<const void*>(&HookAddKnown)) ? 1 : 0;
+    const std::pair<const char*, const char*> books[] = {{kAddKnownPriest, "IEX.spelllevels.learnpriest.site."},
+                                                         {kAddKnownMage, "IEX.spelllevels.learnmage.site."}};
+    for (const auto& b : books) {
+        std::uint64_t first = 0;
+        if (!engineTypes.Const((std::string(b.second) + "0").c_str(), first))
+            continue;  // Windows: none
+        const Word fn = Sym(b.first);
+        std::vector<Word> bs;
+        std::string w;
+        if (!fn || !Sites(b.second, fn, bs, w)) {
+            why = fn ? w : std::string(b.first) + " missing in the engine description";
+            return false;
+        }
+        (b.first == kAddKnownPriest ? g_addKnownPriest : g_addKnownMage) = reinterpret_cast<AddKnownBookFn>(fn);
+        const void* hook = b.first == kAddKnownPriest ? reinterpret_cast<const void*>(&HookAddKnownPriest)
+                                                      : reinterpret_cast<const void*>(&HookAddKnownMage);
+        want += static_cast<int>(bs.size());
+        for (Word site : bs)
+            g_learnSites += HookCallSite(site, fn, hook) ? 1 : 0;
+    }
+    if (g_learnSites != want)
+        Log("Extra spell levels: %d of %d learning call sites hooked", g_learnSites, want);
+    return g_learnSites > 0;
+}
+
+// ---- Class spells past the engine's levels (item 2) -----------------------------------------------------------
+//
+// IEX adds no spells: a mod adds them. The class list of an extra level (wizard 10+, priest 8+) is, like the engine's
+// SPWI<level><nn> lists, every SPL named SPWI<level><nn> / SPPR<level><nn> (nn 01-99) plus the IEX list of that type
+// and level (IEXSPLST.2DA rows, IEX_SpellList_Add; spell_lists.cpp), kept when the file exists, its header type and
+// level match, and HIDESPL.2DA does not hide it. Used by:
+//   - the priests' automatic spells: after CGameSprite::AddNewSpellsPriest (level up, dual-class, chargen; call sites
+//     IEX.spelllevels.autopriest.site.N), a cleric / druid / ranger / paladin with slots at an extra priest level
+//     learns that level's spells it can use (the engine's rules);
+//   - the sorcerer / shaman level-up picks: CScreenCreateChar::ShowNextSpellScreen (sites .nextspell.site.N) opens
+//     the engine's pick screen (CHARGEN_CHOOSE_SPELLS) for an extra level when SPLSRCKN / SPLSHMKN grew there, the
+//     picks capped to the spells that exist and the character can still learn: no spell, no screen. The chosen
+//     spells go through AddChosenSpellsToKnown -> AddKnownSpellMage / Priest -> the learning hook above.
+//   - CScreenCreateChar::CancelMemorizeSpells (sites .cancelspell.site.N) indexes a 10-byte sprite array with the
+//     panel's spell level: on an extra level it runs as if on level 9 with nothing pending.
+// The spell list getters never see an extra level (spell_lists.cpp Original(): "SPWI10nn" does not fit their
+// buffer); the spellLists switch is turned on before a pick screen opens, so that the specialist check of the
+// Done button (MageSchoolSpellsAvailable, inlined on Windows) gets an empty list instead.
+using SpriteFn = void (*)(Word sprite);
+using ScreenSpriteFn = void (*)(Word screen, Word sprite);
+using ScreenFn = void (*)(Word screen);
+using UiPushFn = void (*)(const char* name);
+constexpr const char* kAddNewSpellsPriest = "_ZN11CGameSprite18AddNewSpellsPriestEv";
+constexpr const char* kShowNextSpellScreen = "_ZN17CScreenCreateChar19ShowNextSpellScreenEP11CGameSprite";
+constexpr const char* kCancelMemorize = "_ZN17CScreenCreateChar20CancelMemorizeSpellsEv";
+constexpr const char* kUiPush = "_Z6uiPushPKc";
+// CScreenCreateChar fields (same offsets on both builds, checked in ShowNextSpellScreen / CancelMemorizeSpells)
+constexpr std::uint32_t kCcStep = 0x768, kCcPicks = 0x77c, kCcPending = 0x8cc, kCcSpellLevel = 0x8e4,
+                        kCcLastSpellLevel = 0x8e5, kCcSchoolPicks = 0x8f6, kCcPrevLevel = 0x9d8;
+constexpr int kPanelChooseSpells = 11;
+SpriteFn g_addNewPriest = nullptr;
+ScreenSpriteFn g_nextSpell = nullptr;
+ScreenFn g_cancelMemorize = nullptr;
+UiPushFn g_uiPush = nullptr;
+std::uint32_t g_offClass = 0, g_offAlign = 0, g_offLevel1 = 0;
+int g_classSites = 0, g_autoLearned = 0, g_picksOpened = 0;
+
+std::set<std::string> HiddenSpells()
+{
+    std::set<std::string> out;
+    const sl::Table2da t = sl::Parse2da(Text2da("HIDESPL"));
+    for (const auto& r : t.rows) {
+        std::string name = r.first;
+        for (char& c : name)
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (sl::CellInt(t.At(r.first, "IS_HIDDEN")) != 0)
+            out.insert(name);
+    }
+    return out;
+}
+
+struct ClassSpell {
+    std::string res;
+    sl::SplInfo info;
+};
+
+// The class list of an extra level (see above), in order: numbered names, then the IEX list.
+std::vector<ClassSpell> ClassSpells(std::uint16_t type, int level)
+{
+    std::vector<ClassSpell> out;
+    std::vector<std::string> names = sl::NumberedNames(type, level);
+    for (std::string& r : SpellListEntries(type == sl::kPriest ? 1 : 2, level))
+        names.push_back(r);
+    const std::set<std::string> hidden = HiddenSpells();
+    std::set<std::string> seen;
+    for (const std::string& res : names) {
+        if (!seen.insert(res).second || hidden.count(res))
+            continue;
+        const std::uint8_t* spl = nullptr;
+        std::uint32_t size = 0;
+        ClassSpell c{res, {}};
+        if (!ResourceBytes(res.c_str(), 0x3EE, spl, size) || !sl::ParseSpl(spl, size, c.info))
+            continue;
+        if (c.info.type != sl::SplTypeOf(type) || c.info.level != static_cast<std::uint32_t>(level))
+            continue;
+        out.push_back(c);
+    }
+    return out;
+}
+
+bool StoredKnown(Word sprite, std::uint16_t type, int levelIndex, const std::string& res)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_blocks.find(sprite);
+    if (it == g_blocks.end())
+        return false;
+    for (const sl::Known& k : it->second.known)
+        if (k.Type() == type && k.Level() == levelIndex && ResOf(k.raw) == res)
+            return true;
+    return false;
+}
+
+int StoredSlots(Word sprite, std::uint16_t type, int levelIndex)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_blocks.find(sprite);
+    if (it == g_blocks.end())
+        return 0;
+    const sl::Level* lv = sl::FindLevel(it->second, type, static_cast<std::uint16_t>(levelIndex));
+    return lv ? lv->BaseCount() : 0;
+}
+
+void AutoLearnPriest(Word sprite)
+{
+    if (!sprite || g_cfg.maxPriest <= 7 || !g_so.ok || !g_offClass)
+        return;
+    RefreshSlots(sprite);
+    const std::uint8_t cls = At<std::uint8_t>(sprite + g_so.startType + g_offClass);
+    const std::uint8_t al = At<std::uint8_t>(sprite + g_so.startType + g_offAlign);
+    if (!sl::ClericClass(cls) && !sl::DruidClass(cls))
+        return;
+    int learned = 0;
+    for (int level = 8; level <= g_cfg.maxPriest; ++level) {
+        if (StoredSlots(sprite, sl::kPriest, level - 1) <= 0)
+            continue;
+        for (const ClassSpell& c : ClassSpells(sl::kPriest, level)) {
+            if (!sl::PriestAutoUsable(c.info, cls, al) || StoredKnown(sprite, sl::kPriest, level - 1, c.res))
+                continue;
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_blocks[sprite].known.push_back(sl::MakeKnown(c.res.c_str(), sl::kPriest, static_cast<std::uint16_t>(level - 1)));
+            ++learned;
+        }
+    }
+    if (learned) {
+        g_autoLearned += learned;
+        Log("Extra spell levels: %d priest spell(s) of level 8+ learned automatically", learned);
+    }
+}
+
+void HookAddNewPriest(Word sprite)
+{
+    g_addNewPriest(sprite);
+    AutoLearnPriest(sprite);
+}
+
+// Opens the pick screen of an extra level; false when nothing can be picked there.
+bool OpenPicks(Word screen, Word sprite, bool shaman, int level, int picks)
+{
+    const std::uint16_t type = shaman ? sl::kPriest : sl::kWizard;
+    const std::uint8_t al = At<std::uint8_t>(sprite + g_so.startType + g_offAlign);
+    std::vector<ClassSpell> list;
+    int unknown = 0;
+    for (ClassSpell& c : ClassSpells(type, level)) {
+        if (!sl::PickUsable(c.info, shaman, al))
+            continue;
+        if (!StoredKnown(sprite, type, level - 1, c.res))
+            ++unknown;
+        list.push_back(c);
+    }
+    const int n = std::min(picks, unknown);
+    if (n <= 0) {
+        Log("Extra spell levels: %s level %d: %d new pick(s), no spell to learn: no screen", shaman ? "shaman" : "sorcerer",
+            level, picks);
+        return false;
+    }
+    std::string why;
+    if (!hp::Installed(hp::kSpellLists) && !hp::Install(hp::kSpellLists, 0, 0, why)) {
+        Log("Extra spell levels: spellLists switch unavailable (%s): no pick screen past the engine's levels", why.c_str());
+        return false;
+    }
+    lua_State* L = hp::State();
+    if (!L || !g_uiPush)
+        return false;
+    const int top = lua.gettop(L);
+    lua.getglobal(L, "IEXSL_OpenPicks");
+    if (lua.type(L, -1) != LUA_TFUNCTION) {
+        lua.settop(L, top);
+        return false;
+    }
+    lua.pushinteger(L, level);
+    lua.pushboolean(L, shaman ? 1 : 0);
+    lua.pushinteger(L, n);
+    lua.createtable(L, static_cast<int>(list.size()), 0);
+    int i = 0;
+    for (const ClassSpell& c : list) {
+        lua.createtable(L, 0, 5);
+        lua.pushstring(L, c.res.c_str());
+        lua.setfield(L, -2, "resref");
+        lua.pushinteger(L, static_cast<lua_Integer>(c.info.name));
+        lua.setfield(L, -2, "name");
+        lua.pushinteger(L, static_cast<lua_Integer>(c.info.desc));
+        lua.setfield(L, -2, "desc");
+        lua.pushstring(L, c.info.icon.c_str());
+        lua.setfield(L, -2, "icon");
+        lua.pushboolean(L, StoredKnown(sprite, type, level - 1, c.res) ? 1 : 0);
+        lua.setfield(L, -2, "known");
+        lua.rawseti(L, -2, ++i);
+    }
+    const bool ok = lua.pcallk(L, 4, 1, 0, 0, nullptr) == 0 && lua.toboolean(L, -1);
+    if (!ok) {
+        const char* err = lua.type(L, -1) == LUA_TSTRING ? lua.tolstring(L, -1, nullptr) : "false";
+        Log("Extra spell levels: IEXSL_OpenPicks failed: %s", err ? err : "?");
+    }
+    lua.settop(L, top);
+    if (!ok)
+        return false;
+    At<std::uint8_t>(screen + kCcSpellLevel) = static_cast<std::uint8_t>(level);
+    At<std::uint8_t>(screen + kCcLastSpellLevel) = static_cast<std::uint8_t>(level);
+    At<std::int32_t>(screen + kCcPicks) = n;
+    At<std::uint16_t>(screen + kCcSchoolPicks) = 0;
+    At<std::int32_t>(screen + kCcStep) = kPanelChooseSpells;
+    g_uiPush("CHARGEN_CHOOSE_SPELLS");
+    ++g_picksOpened;
+    Log("Extra spell levels: %s level %d: %d pick(s) of %d spell(s)", shaman ? "shaman" : "sorcerer", level, n,
+        static_cast<int>(list.size()));
+    return true;
+}
+
+void HookNextSpell(Word screen, Word sprite)
+{
+    if (!screen || !sprite || !g_so.ok || !g_offClass) {
+        g_nextSpell(screen, sprite);
+        return;
+    }
+    const std::uint8_t cls = At<std::uint8_t>(sprite + g_so.startType + g_offClass);
+    const bool shaman = cls == 21;
+    const int engineMax = shaman ? 7 : 9, cfgMax = shaman ? g_cfg.maxPriest : g_cfg.maxMage;
+    if ((cls != 19 && !shaman) || cfgMax <= engineMax) {
+        g_nextSpell(screen, sprite);
+        return;
+    }
+    const sl::Table2da known = sl::Parse2da(Text2da(shaman ? "SPLSHMKN" : "SPLSRCKN"));
+    const int now = At<std::uint16_t>(sprite + g_so.derived + g_offLevel1);
+    const int before = At<std::int32_t>(screen + kCcPrevLevel);
+    const int from = At<std::uint8_t>(screen + kCcSpellLevel);
+    // the engine's own levels first: it finds them itself
+    for (int level = std::max(from, 1); level <= engineMax; ++level)
+        if (sl::NewPicks(known, level, now, before) > 0) {
+            g_nextSpell(screen, sprite);
+            return;
+        }
+    for (int level = std::max(from, engineMax + 1); level <= cfgMax; ++level) {
+        const int picks = sl::NewPicks(known, level, now, before);
+        if (picks > 0 && OpenPicks(screen, sprite, shaman, level, picks))
+            return;
+    }
+    g_nextSpell(screen, sprite);  // nothing left: the engine ends the sequence
+}
+
+void HookCancelMemorize(Word screen)
+{
+    if (screen && At<std::uint8_t>(screen + kCcSpellLevel) > 9) {
+        At<std::uint8_t>(screen + kCcSpellLevel) = 9;
+        At<std::int32_t>(screen + kCcPending) = 0;
+    }
+    g_cancelMemorize(screen);
+}
+
+bool HookClassSites(std::string& why)
+{
+    g_offClass = FieldOff("CAIObjectType", "m_Class");
+    g_offAlign = FieldOff("CAIObjectType", "m_Alignment");
+    g_offLevel1 = FieldOff("CDerivedStats", "m_nLevel1");
+    g_uiPush = reinterpret_cast<UiPushFn>(Sym(kUiPush));
+    if (!g_offClass || !g_offAlign || !g_offLevel1 || !g_uiPush || !g_so.ok) {
+        why = "class / level fields, uiPush or slot rules missing in the engine description";
+        return false;
+    }
+    struct One {
+        const char* fn;
+        const char* prefix;
+        const void* hook;
+        Word* original;
+    };
+    Word a = 0, b = 0, c = 0;
+    const One all[] = {{kAddNewSpellsPriest, "IEX.spelllevels.autopriest.site.", reinterpret_cast<const void*>(&HookAddNewPriest), &a},
+                       {kShowNextSpellScreen, "IEX.spelllevels.nextspell.site.", reinterpret_cast<const void*>(&HookNextSpell), &b},
+                       {kCancelMemorize, "IEX.spelllevels.cancelspell.site.", reinterpret_cast<const void*>(&HookCancelMemorize), &c}};
+    std::vector<std::pair<Word, const One*>> todo;
+    for (const One& o : all) {
+        const Word fn = Sym(o.fn);
+        std::vector<Word> sites;
+        if (!fn || !Sites(o.prefix, fn, sites, why)) {
+            if (!fn)
+                why = std::string(o.fn) + " missing in the engine description";
+            return false;
+        }
+        *o.original = fn;
+        for (Word s : sites)
+            todo.push_back({s, &o});
+    }
+    // all checked: patch (the cancel guard first, the screens last)
+    g_addNewPriest = reinterpret_cast<SpriteFn>(a);
+    g_nextSpell = reinterpret_cast<ScreenSpriteFn>(b);
+    g_cancelMemorize = reinterpret_cast<ScreenFn>(c);
+    for (auto it = todo.rbegin(); it != todo.rend(); ++it)
+        g_classSites += HookCallSite(it->first, *it->second->original, it->second->hook) ? 1 : 0;
+    return g_classSites == static_cast<int>(todo.size());
 }
 
 // One option: environment variable first, else Baldur.lua [IEX] (default 0).
@@ -892,14 +1514,24 @@ bool Install(std::string& why)
         Log("Extra spell levels: rest does not re-arm the stored levels: %s", restWhy.c_str());
     if (!HookCastSites(castWhy))
         Log("Extra spell levels: stored spells cannot be cast: %s", castWhy.c_str());
-    std::string protWhy;
-    if (!HookProtectionSites(protWhy))
-        Log("Extra spell levels: level 10+ spells keep going through level protections: %s", protWhy.c_str());
     LoadEffectOffsets();
     if (!g_eo.ok)
         Log("Extra spell levels: effect lists missing in the engine description: no opcode 42 / 62 on the extra levels");
+    std::string numberWhy;
+    if (!HookNumberSites(numberWhy))
+        Log("Extra spell levels: spell numbers of levels 10+ stay the engine's: %s", numberWhy.c_str());
+    std::string protWhy;
+    if (!HookProtectionSites(protWhy))
+        Log("Extra spell levels: level 10+ spells go through level protections: %s", protWhy.c_str());
     if (!LoadSlotOffsets())
         Log("Extra spell levels: slot rules missing in the engine description: no slots from the class tables");
+    std::string classWhy;
+    if (!HookClassSites(classWhy))
+        Log("Extra spell levels: no automatic priest spells / sorcerer and shaman picks past the engine's levels: %s",
+            classWhy.c_str());
+    std::string learnWhy;
+    if (!HookLearnSites(learnWhy))
+        Log("Extra spell levels: opcode 147 / AddSpecialAbility keep the engine's levels: %s", learnWhy.c_str());
     if (g_cfg.hlaMode == 1) {
         std::string hlaWhy;
         if (!HookHlaSites(hlaWhy))
@@ -917,6 +1549,10 @@ void StartNow()
         g_wanted = true;
         reason += "; on for IEXHLA.2DA MODE 1 (HLA spells on their own level, install choice)";
     }
+    if (!g_wanted && g_cfg.progression && !std::getenv("IEX_EXTRA_SPELL_LEVELS")) {
+        g_wanted = true;
+        reason += "; on for IEXSPLVL.2DA IEX_PROGRESSION (spell slot progression, install choice)";
+    }
     if (!g_wanted) {
         g_why = "off (" + reason + ")";
         Log("Extra spell levels: off (%s): the engine's 7 priest / 9 wizard levels only", reason.c_str());
@@ -928,10 +1564,11 @@ void StartNow()
     g_why = g_installed ? reason : why;
     if (g_installed)
         Log("Extra spell levels: on (%s): CRE records past priest level 7 / wizard level 9 kept by IEX (%d Unmarshal, "
-            "%d destructor, %d Rest, %d casting call sites). Levels: wizard %d, priest %d; HLA spells: %s (%d sites). Saves "
-            "of creatures using them need IEX.",
+            "%d destructor, %d Rest, %d casting call sites). Levels: wizard %d, priest %d; HLA spells: %s (%d sites). Once a save "
+            "uses them, avoid going back (option off, IEX removed).",
             reason.c_str(), g_unmarshalSites, g_dtorSites, g_restSites, g_castSites, g_cfg.maxMage, g_cfg.maxPriest,
             g_cfg.hlaMode != 1 ? "as the base game" : g_cfg.hlaSlots == 1 ? "wizard 10 / priest 8, one slot per pick"
+                                     : g_cfg.hlaSlots == 2 ? "wizard 10 / priest 8, slots from the Epic Spell Slot HLA"
                                                                          : "wizard 10 / priest 8, slots from the class tables",
             g_hlaSites);
     else
@@ -1011,13 +1648,22 @@ int LuaStatus(lua_State* L)
                                                 {"shownCalls", static_cast<int>(g_shownCalls)},
                                                 {"castUsed", static_cast<int>(g_castUsed)},
                                                 {"hlaMode", g_cfg.hlaMode}, {"hlaSlots", g_cfg.hlaSlots},
-                                                {"hlaSites", g_hlaSites}, {"hlaPicked", g_hlaPicked},
+                                                {"hlaSites", g_hlaSites}, {"hlaPicked", g_hlaPicked}, {"hlaEpic", g_hlaEpic},
                                                 {"maxPriest", g_cfg.maxPriest}, {"maxMage", g_cfg.maxMage},
                                                 {"slotRefreshes", g_slotRefreshes},
+                                                {"learnSites", g_learnSites}, {"learned", g_learned},
+                                                {"learnRefused", g_learnRefused},
+                                                {"classSites", g_classSites}, {"autoLearned", g_autoLearned},
+                                                {"picksOpened", g_picksOpened},
                                                 {"slotEffects", static_cast<int>(g_slotEffects)},
                                                 {"effectLists", g_eo.ok ? 1 : 0},
                                                 {"protectionSites", g_checkAddSites},
                                                 {"protectionClamped", static_cast<int>(g_protClamped)},
+                                                {"protectionStopped", static_cast<int>(g_protStopped)},
+                                                {"numberSites", g_numberSites},
+                                                {"numbersEncoded", static_cast<int>(g_numbersEncoded)},
+                                                {"numbersDecoded", static_cast<int>(g_numbersDecoded)},
+                                                {"lastNumber", g_lastNumber},
                                                 {"sites", g_unmarshalSites + g_dtorSites}};
     for (const auto& n : nums) {
         lua.pushinteger(L, n.second);
@@ -1260,6 +1906,61 @@ void SpellLevelsAfterMarshal(Word sprite, Word out, Word size)
 }
 
 // Baldur.lua is read once the engine's Lua state is ready, before any creature is loaded.
+// IEX_SpellLevels_ClassSpells(book, level) -> { resref, ... }: the class list of an extra level ("Class spells":
+// SPWI<level><nn> / SPPR<level><nn> files and the IEX list, header type / level checked, HIDESPL.2DA applied).
+int LuaClassSpells(lua_State* L)
+{
+    const int t = TypeArg(L, 1);
+    const int level = lua.type(L, 2) == LUA_TNUMBER ? static_cast<int>(lua.tointegerx(L, 2, nullptr)) : 0;
+    if ((t != sl::kPriest && t != sl::kWizard) || level < 1 || level > 99)
+        LuaError(L, "IEX_SpellLevels_ClassSpells: book 'priest' / 'mage' and a level 1-99 expected");
+    const std::vector<ClassSpell> list = ClassSpells(static_cast<std::uint16_t>(t), level);
+    lua.createtable(L, static_cast<int>(list.size()), 0);
+    int i = 0;
+    for (const ClassSpell& c : list) {
+        lua.pushstring(L, c.res.c_str());
+        lua.rawseti(L, -2, ++i);
+    }
+    return 1;
+}
+
+// IEX_SpellLevels_SpellNumber(resref, level) -> number: the spell number scripts use for it (IEX numbers for SPPR /
+// SPWI spells of level 10+, else the engine's formula). IEX_SpellLevels_SpellResref(number) -> resref or nil for a
+// number that is not an IEX one.
+int LuaSpellNumber(lua_State* L)
+{
+    const char* res = lua.type(L, 1) == LUA_TSTRING ? lua.tolstring(L, 1, nullptr) : nullptr;
+    const int level = lua.type(L, 2) == LUA_TNUMBER ? static_cast<int>(lua.tointegerx(L, 2, nullptr)) : -1;
+    if (!res || level < 0)
+        LuaError(L, "IEX_SpellLevels_SpellNumber: resref and SPL level expected");
+    int n = sl::ExtraSpellNumber(res, level);
+    if (!n) {
+        // the engine's formula (CGameAIBase::EncodeSpell)
+        std::string up(res);
+        for (char& c : up)
+            c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        int type = 4000;
+        if (up.size() >= 4 && up.compare(0, 2, "SP") == 0)
+            type = up.compare(2, 2, "PR") == 0 ? 1000 : up.compare(2, 2, "WI") == 0 ? 2000 : up.compare(2, 2, "IN") == 0 ? 3000 : 4000;
+        int nn = 0;
+        std::sscanf(up.size() >= 2 ? up.c_str() + up.size() - 2 : up.c_str(), "%d", &nn);
+        n = type + level * 100 + nn;
+    }
+    lua.pushinteger(L, n);
+    return 1;
+}
+
+int LuaSpellResref(lua_State* L)
+{
+    const int id = lua.type(L, 1) == LUA_TNUMBER ? static_cast<int>(lua.tointegerx(L, 1, nullptr)) : 0;
+    const std::string res = sl::ExtraSpellResref(id);
+    if (res.empty())
+        lua.pushnil(L);
+    else
+        lua.pushstring(L, res.c_str());
+    return 1;
+}
+
 void OpenLuaSpellLevels(lua_State* L)
 {
     static bool done = false;
@@ -1287,6 +1988,9 @@ void OpenLuaSpellLevels(lua_State* L)
         {"IEX_SpellLevels_Unmemorize", LuaUnmemorize},
         {"IEX_SpellLevels_Clear", LuaClear},
         {"IEX_SpellLevels_RefreshSlots", LuaRefreshSlots},
+        {"IEX_SpellLevels_ClassSpells", LuaClassSpells},
+        {"IEX_SpellLevels_SpellNumber", LuaSpellNumber},
+        {"IEX_SpellLevels_SpellResref", LuaSpellResref},
     };
     for (const auto& f : fns) {
         lua.pushcclosure(L, f.second, 0);

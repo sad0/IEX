@@ -389,6 +389,32 @@ PartKitScope::PartKitScope(void* sprite, std::uint8_t sub)
     Write<std::uint16_t>(cre + l.lower, static_cast<std::uint16_t>(kit & 0xffff));
 }
 
+CreKitScope::CreKitScope(void* sprite, std::uint32_t kit)
+{
+    const KitLayout& l = Layout();
+    if (!l.ok || !sprite)
+        return;
+    const auto self = reinterpret_cast<Word>(sprite);
+    const Word cre = self + l.baseStats;
+    upper_ = Read<std::uint16_t>(cre + l.upper);
+    lower_ = Read<std::uint16_t>(cre + l.lower);
+    if (kit == ((static_cast<std::uint32_t>(upper_) << 16) | lower_))
+        return;
+    sprite_ = self;
+    Write<std::uint16_t>(cre + l.upper, static_cast<std::uint16_t>(kit >> 16));
+    Write<std::uint16_t>(cre + l.lower, static_cast<std::uint16_t>(kit & 0xffff));
+}
+
+CreKitScope::~CreKitScope()
+{
+    if (!sprite_)
+        return;
+    const KitLayout& l = Layout();
+    const Word cre = sprite_ + l.baseStats;
+    Write<std::uint16_t>(cre + l.upper, upper_);
+    Write<std::uint16_t>(cre + l.lower, lower_);
+}
+
 PartKitScope::~PartKitScope()
 {
     if (!sprite_)

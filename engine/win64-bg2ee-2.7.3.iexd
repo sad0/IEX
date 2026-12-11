@@ -158,6 +158,11 @@ field m_slot 0xc i32
 field m_attackType 0x10 i32
 field m_bonus 0x18 i32
 type CDerivedStats 0xca8
+field m_spellLevelImmunity 0x398 array:10:i32
+field m_bounceLevel 0x548 array:10:i32
+field m_bounceLevelDecrement 0x570 array:20:i32
+field m_immunityLevelDecrement 0x5c0 array:20:i32
+field m_trapLevel 0x928 array:20:i32
 field m_memorizedSpellsLevelMage 0xa20 array:9:struct:CCreatureFileMemorizedSpellLevel
 field m_memorizedSpellsLevelPriest 0xab0 array:7:struct:CCreatureFileMemorizedSpellLevel
 field m_generalState 0x0 u32
@@ -388,6 +393,7 @@ type CGameObjectArrayEntry 0x10
 field m_objectId 0x0 i16
 field m_pObject 0x8 ptr:CGameObject
 type CGameSprite 0x5388 base=CGameAIBase@0x0
+field m_bounceList 0x4ec8 struct:CPtrList
 field m_nLastDamageTaken 0x52e4 i32
 field m_nCopyParent 0x5214 i32
 field m_resref 0x540 resref
@@ -923,6 +929,31 @@ symbol IEX_Site_CastTimeSpell 0x3b4f25
 symbol IEX_Site_CastTimeSpellPoint 0x3b6bc5
 callsite 0x1a6e16 _ZN11CGameEffect8CheckAddEP11CGameSpriteRhS2_S2_S2_S2_S2_S2_
 callsite 0x387406 _ZN11CGameEffect8CheckAddEP11CGameSpriteRhS2_S2_S2_S2_S2_S2_
+# spell numbers past wizard 9 / priest 7 (IEX spell levels item 4): every call of EncodeSpell / DecodeSpell
+callsite 0x165cab _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x16c5e5 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x16d760 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x395580 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x395e25 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3978a6 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b4316 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b4797 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b490f _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b6079 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b61e5 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b6484 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3b65f3 _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x3c013f _ZN11CGameAIBase11DecodeSpellEiR7CString
+callsite 0x16b5d8 _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x16b620 _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x16c1cc _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x16d2e3 _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x16d32b _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x16e2e6 _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x3b5b3c _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x3b5b88 _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x3b7673 _ZN11CGameAIBase11EncodeSpellER7CStringi
+callsite 0x3c0105 _ZN11CGameAIBase11EncodeSpellER7CStringi
 callsite 0x16ac99 _ZN11CGameSprite14GetCasterLevelEPK6CSpelli
 callsite 0x16b4a4 _ZN11CGameSprite14GetCasterLevelEPK6CSpelli
 callsite 0x16b4ca _ZN11CGameSprite14GetCasterLevelEPK6CSpelli
@@ -1674,6 +1705,7 @@ symbol _ZN11CChatBuffer17UpdateTextDisplayEv 0x14d410
 symbol _ZN11CDWordArray7SetSizeEii 0x425ed0
 symbol _ZN11CGameAIBase10ForceSpellEP11CGameSprite 0x16c510
 symbol _ZN11CGameAIBase11DecodeSpellEiR7CString 0x156260
+symbol _ZN11CGameAIBase11EncodeSpellER7CStringi 0x1565b0
 symbol _ZN11CGameAIBase11QuickDecodeER10CAITriggerRP11CGameSprite 0x1637c0
 symbol _ZN11CGameAIBase12ClearActionsEi 0x155f40
 symbol _ZN11CGameAIBase12InsertActionERK9CAIAction 0x162830
@@ -6205,6 +6237,32 @@ const IEX.spelllevels.dtor.site.0 0x1a463f
 symbol _ZNK11CRuleTables27GetMaxMemorizedSpellsPriestERK13CAIObjectTypeR13CDerivedStatsiRi 0x2421a0
 symbol _ZN11CGameSprite17AddSpecialAbilityERK7CResRefi 0x3499d0
 const IEX.spelllevels.hla.site.0 0x2b350e
+# Extra Spell Levels learning, 2026-12-10, raw E8 scan: CGameSprite::AddKnownSpell (0x3480f0, decompilation "win
+# 0x3480f0") is called by AddKnownSpellMage 0x348470 / AddKnownSpellPriest 0x3484a0 (13-byte wrappers, call not jmp),
+# AddNewSpellsPriest (x2) and AddSpecialAbility (x2); the Unmarshal call (0x37a8ef) is excluded.
+symbol _ZN11CGameSprite13AddKnownSpellERK7CResRefiP13CTypedPtrListI8CPtrListP23CCreatureFileKnownSpellEh 0x3480f0
+const IEX.spelllevels.learn.site.0 0x34848a
+const IEX.spelllevels.learn.site.1 0x3484ba
+const IEX.spelllevels.learn.site.2 0x348d90
+const IEX.spelllevels.learn.site.3 0x34901a
+const IEX.spelllevels.learn.site.4 0x349a80
+const IEX.spelllevels.learn.site.5 0x349ac8
+# Extra Spell Levels class spells, 2026-12-10, raw E8 scan: CGameSprite::AddNewSpellsPriest ("win 0x348a60") callers
+# (CScreenCharacter::LevelUp / OnErrorButtonClick, CScreenCreateChar::CompleteCharacterSkills / OnDoneButtonClick and two
+# more), CScreenCreateChar::ShowNextSpellScreen ("win 0x2c3720", OnDoneButtonClick x2), CancelMemorizeSpells ("win 0x2b2140",
+# OnCancelButtonClick). Field offsets 0x8e4 / 0x8e5 / 0x77c / 0x9d8 / 0x8cc checked in their code.
+symbol _ZN11CGameSprite18AddNewSpellsPriestEv 0x348a60
+symbol _ZN17CScreenCreateChar19ShowNextSpellScreenEP11CGameSprite 0x2c3720
+symbol _ZN17CScreenCreateChar20CancelMemorizeSpellsEv 0x2b2140
+const IEX.spelllevels.autopriest.site.0 0x2a96eb
+const IEX.spelllevels.autopriest.site.1 0x2aaaf6
+const IEX.spelllevels.autopriest.site.2 0x2b3827
+const IEX.spelllevels.autopriest.site.3 0x2b6faf
+const IEX.spelllevels.autopriest.site.4 0x2b7c8b
+const IEX.spelllevels.autopriest.site.5 0x2b9604
+const IEX.spelllevels.nextspell.site.0 0x2b98d8
+const IEX.spelllevels.nextspell.site.1 0x2ba98a
+const IEX.spelllevels.cancelspell.site.0 0x2b8b4e
 # Extra Spell Levels casting (src/core/spell_levels.cpp "Casting"), 2026-12-10: the E8 call sites of
 # CGameSprite::GetQuickButtons (action bar lists, quick spell choices, Lua method callers excluded); Spell / SpellPoint /
 # HaveSpell call sites are listed above (metamagic).

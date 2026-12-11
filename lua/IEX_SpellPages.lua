@@ -475,6 +475,12 @@ local function wrap(book)
 	if not S['wrappedSet_' .. book] or S['wrappedSet_' .. book] ~= set then
 		local origSet = set
 		local newSet = function(num, ...)
+			-- a UI mod's own page buttons (LeUI's book sides, Infinity UI++'s < >, its memorized pane) call this with
+			-- any page: past the engine's levels it is ours (the screen's SetSpellLevel only knows the engine's)
+			if type(num) == 'number' and num > ENGINE[book] and num <= IEX_SpellPages_GetMax(book)
+				and (bookMode == nil or bookMode == 0) then
+				return IEXSP_SetLevel(book, num)
+			end
 			S.virtual[book] = false -- a vanilla tab: an engine level
 			return origSet(num, ...)
 		end
@@ -485,7 +491,17 @@ local function wrap(book)
 		local origRefresh = refresh
 		local newRefresh = function(...)
 			ensure(book)
-			return origRefresh(...)
+			local page = currentSpellLevel
+			S.inRefresh = true
+			S.extraMem = {}
+			local r = table.pack(pcall(origRefresh, ...))
+			S.inRefresh = false
+			if S.ui == 'uipp' then
+				local ok, err = pcall(S.uippAfterRefresh, book, page)
+				if not ok then log('Infinity UI++ book: ' .. tostring(err)) end
+			end
+			if not r[1] then error(r[2], 0) end
+			return table.unpack(r, 2, r.n)
 		end
 		_G[b.refresh] = newRefresh
 		S['wrappedRefresh_' .. book] = newRefresh
@@ -498,27 +514,161 @@ local function wrap(book)
 		local newFilter = function(...)
 			if not S.virtual[book] then return origFilter(...) end
 			ensure(book)
-			S.extraMem = {} -- the indexes of the bottom row being built
-			local out, c = {}, character()
-			local list = c and c[b.spells] and c[b.spells][currentSpellLevel] or {}
-			for _, v in pairs(list) do
-				for i = (v.memorizedCount or 0), 1, -1 do
-					local spell = deepcopy and deepcopy(v) or {}
-					if not deepcopy then for k, x in pairs(v) do spell[k] = x end end
-					spell.castable = i <= (v.castableCount or 0) and 1 or 0
-					if v.iexStored then
-						S.extraMem[#S.extraMem + 1] = { book = book, level = currentSpellLevel, resref = v.resref,
-							castable = spell.castable }
-						spell.memorizedIndex = -#S.extraMem -- negative: never an engine index
-					end
-					out[#out + 1] = spell
-				end
-			end
-			return out
+			if not S.inRefresh then S.extraMem = {} end -- the indexes of the bottom row being built
+			return S.memorizedList(book, currentSpellLevel)
 		end
 		_G[b.filter] = newFilter
 		S['wrappedFilter_' .. book] = newFilter
 	end
+	return true
+end
+
+-- The memorized copies of page n (stock bottom row shape: one entry per copy, castable 0 / 1). Stored copies get a
+-- negative memorizedIndex (S.extraMem), never an engine index.
+function S.memorizedList(book, n)
+	local out, c = {}, character()
+	local list = c and c[BOOK[book].spells] and c[BOOK[book].spells][n] or {}
+	for _, v in pairs(list) do
+		for i = (v.memorizedCount or 0), 1, -1 do
+			local spell = deepcopy and deepcopy(v) or {}
+			if not deepcopy then for k, x in pairs(v) do spell[k] = x end end
+			spell.castable = i <= (v.castableCount or 0) and 1 or 0
+			if v.iexStored then
+				S.extraMem[#S.extraMem + 1] = { book = book, level = n, resref = v.resref, castable = spell.castable }
+				spell.memorizedIndex = -#S.extraMem
+			end
+			out[#out + 1] = spell
+		end
+	end
+	return out
+end
+
+-----------------------------------------------------------------------------------------------------------------------
+-- UI mods. LeUI keeps the stock books (functions, 864x710 book, level tabs at the stock places): the arrows work as
+-- is; its big page buttons on the book's sides (52x132) stop at maxMagePage / maxPriestPage, so past the engine's
+-- last page the right one is hidden and an IEX one with the same art takes its place.
+-- Infinity UI++ has its own books: "Known: Level n" with its own < > (rgIncrement* / rgDecrement*), a known spells
+-- grid (rgBookSpells, 3 per row) and a memorized pane listing every level (rgBottomSpells rows = { copies, slots,
+-- level, first slot }). No IEX arrows there (they would cover its portraits): its < > go past the engine's levels,
+-- the extra levels get rows in the memorized pane, and its unmemorize functions handle them.
+-----------------------------------------------------------------------------------------------------------------------
+local function detectUI()
+	if type(rgIncrementMageBookLevel) == 'function' or type(rgIncrementPriestBookLevel) == 'function' then return 'uipp' end
+	if type(LeUI_uiStrings) == 'table' then return 'leui' end -- as IEXRC_LeUI (IEX_MulticlassUI.lua)
+	return nil
+end
+
+local UIPP = {
+	mage = { inc = 'rgIncrementMageBookLevel', dec = 'rgDecrementMageBookLevel', unmem = 'unmemorizeMageSpell',
+		screen = function() return mageScreen end, known = 'bookSpells' },
+	priest = { inc = 'rgIncrementPriestBookLevel', dec = 'rgDecrementPriestBookLevel', unmem = 'unmemorizePriestSpell',
+		screen = function() return priestScreen end, known = 'rgBookPriestSpells' },
+}
+S.uippRows = S.uippRows or { mage = {}, priest = {} }
+
+-- After the UI's refresh: the page it clamped (priest: 7) is put back, the known grid and the bottom row rebuilt for a
+-- page past the engine's, and the memorized pane gets one row (two past 13 slots) per extra level with slots.
+function S.uippAfterRefresh(book, page)
+	if bookMode ~= nil and bookMode ~= 0 then return end
+	local c = character()
+	if not c then return end
+	local b = BOOK[book]
+	S.uippRows[book] = {}
+	if S.virtual[book] and type(page) == 'number' and page > ENGINE[book] then
+		currentSpellLevel = page
+		local known = c[b.spells] and c[b.spells][page] or {}
+		_G[UIPP[book].known] = known
+		bookSpells = known
+		local rows = {}
+		for i = 1, #known, 3 do rows[#rows + 1] = { known[i], known[i + 1], known[i + 2] } end
+		rgBookSpells = rows
+		bottomSpells = S.memorizedList(book, page)
+		local d = c[b.details] and c[b.details][page]
+		bottomSpellsPlaceHolder = makeBlankTable and makeBlankTable(d and d.maxMemorized or 0) or {}
+	end
+	if type(rgBottomSpells) ~= 'table' then return end
+	for n = ENGINE[book] + 1, IEX_SpellPages_GetMax(book) do
+		local d = c[b.details] and c[b.details][n]
+		local slots = d and d.maxMemorized or 0
+		local copies = S.memorizedList(book, n)
+		if slots > 0 or #copies > 0 then
+			slots = math.max(slots, #copies)
+			S.uippRows[book][n] = copies
+			table.insert(rgBottomSpells, { copies, slots, n, 1 })
+			if slots > 13 then table.insert(rgBottomSpells, { copies, slots, n, 14 }) end
+		end
+	end
+end
+
+local function wrapUIPP(book)
+	local u = UIPP[book]
+	local inc, dec, unmem = _G[u.inc], _G[u.dec], _G[u.unmem]
+	if type(inc) == 'function' and S['uippInc_' .. book] ~= inc then
+		local f = function(level, ...)
+			if type(level) == 'number' and level >= ENGINE[book] and bookMode == 0 then
+				if level + 1 <= IEX_SpellPages_GetMax(book) then IEXSP_SetLevel(book, level + 1) end
+				return
+			end
+			return inc(level, ...)
+		end
+		_G[u.inc] = f
+		S['uippInc_' .. book] = f
+	end
+	if type(dec) == 'function' and S['uippDec_' .. book] ~= dec then
+		local f = function(level, ...)
+			if type(level) == 'number' and level > ENGINE[book] then return IEXSP_SetLevel(book, level - 1) end
+			return dec(level, ...)
+		end
+		_G[u.dec] = f
+		S['uippDec_' .. book] = f
+	end
+	if type(unmem) == 'function' and S['uippUnmem_' .. book] ~= unmem then
+		local f = function(level, slot, ...)
+			if type(level) == 'number' and level > ENGINE[book] then
+				local copy = S.uippRows[book][level] and S.uippRows[book][level][slot]
+				local scr = u.screen()
+				if copy and scr then
+					scr:UnmemorizeSpell(copy.level, copy.memorizedIndex)
+					pcall(Infinity_PlaySound, 'GAM_44')
+				end
+				return
+			end
+			return unmem(level, slot, ...)
+		end
+		_G[u.unmem] = f
+		S['uippUnmem_' .. book] = f
+	end
+end
+
+-- LeUI: the right page button of the book's side (52x132, x past the middle) is hidden past the engine's last page;
+-- IEXSP_TEMPLATE_<Book>Side (same art) is shown there instead and goes on through the IEX pages.
+S.wrappedSide = S.wrappedSide or setmetatable({}, { __mode = 'k' })
+function IEXSP_SideShown(book)
+	return IEXSP_Shown(book) and (currentSpellLevel or 1) >= engineMax(book) and IEXSP_CanGo(book, 1)
+end
+local function leuiSide(book)
+	local menu = EEex_Menu_Find(BOOK[book].menu)
+	if not menu then return false end
+	local found
+	IEX_MenuEachItem(menu, function(item)
+		local a = item.area
+		if a and a.w == 52 and a.h == 132 and a.x > 432 and item.type == uiItemType.ITEM_BUTTON then found = item return true end
+	end)
+	if not found then return false end
+	local ref = found.reference_enabled
+	local orig = EEex_Menu_GetItemFunction(ref)
+	if not S.wrappedSide[orig or false] then
+		local wrapped = function(...)
+			if IEXSP_SideShown(book) then return false end
+			if orig then return orig(...) end
+			return true
+		end
+		S.wrappedSide[wrapped] = true
+		EEex_Menu_SetItemFunction(ref, wrapped)
+	end
+	local a = found.area
+	local cap = book == 'mage' and 'Mage' or 'Priest'
+	EEex_Menu_InjectTemplateInstance(BOOK[book].menu, 'IEXSP_TEMPLATE_' .. cap .. 'Side', 0, a.x, a.y, a.w, a.h)
 	return true
 end
 
@@ -528,8 +678,14 @@ local function inject()
 		styles.iexsp_arrow = { color = '1', font = 'REALMS', point = 32, valign = 'center', halign = 'center', useFontZoom = 0 }
 	end
 	if not (IEX_MenuLoadFile and IEX_MenuLoadFile('IEXSP')) then log('IEXSP.MENU not found: no arrows') return end
+	S.ui = detectUI()
+	if S.ui then log('UI mod: ' .. (S.ui == 'uipp' and 'Infinity UI++' or 'LeUI')) end
 	for book, b in pairs(BOOK) do
-		if wrap(book) and EEex_Menu_Find(b.menu) then
+		if S.ui == 'uipp' and wrap(book) then
+			-- its own page buttons and label; no IEX arrows
+			wrapUIPP(book)
+			pcall(wrapScreen, book)
+		elseif wrap(book) and EEex_Menu_Find(b.menu) then
 			local cap = book == 'mage' and 'Mage' or 'Priest'
 			for _, part in ipairs({ 'prev', 'next', 'label' }) do
 				local a = AREA[part]
@@ -538,6 +694,10 @@ local function inject()
 				if not ok then log(b.menu .. ' ' .. part .. ': ' .. tostring(err)) end
 			end
 			pcall(wrapScreen, book)
+			if S.ui == 'leui' then
+				local ok, r = pcall(leuiSide, book)
+				if not ok or not r then log(b.menu .. ': LeUI side page button not found (' .. tostring(r) .. ')') end
+			end
 			local ok, n = pcall(hideTabs, book)
 			if not ok then log(b.menu .. ' tabs: ' .. tostring(n))
 			elseif n ~= ENGINE[book] then log(('%s: %d level tabs found (stock UI: %d)'):format(b.menu, n, ENGINE[book])) end

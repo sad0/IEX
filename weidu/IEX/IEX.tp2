@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.4~
+VERSION ~v0.6.5~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -306,15 +306,139 @@ LogFile=
   // SLOTS 0 = the slots of those levels come from new class table columns (written here: each continues the table's
   // last column), SLOTS 1 = one slot per HLA spell picked. Not installed = as the base game (default). HLA spells picked
   // before the install stay where they are. Saves using these levels need IEX.
+  // SLOTS 2 (choice 1c): no slot from the tables or the picks; the "Epic Spell Slot" HLA (EPIC_MAGE / EPIC_PRIEST, made by
+  // IEX_HLA_EPIC_SLOTS) gives one more stored slot of wizard 10 / priest 8 per pick.
   DEFINE_ACTION_FUNCTION ~IEX_HLA_TABLE~ INT_VAR slots = 0 BEGIN
+    ACTION_IF (slots = 2) BEGIN
+      OUTER_SPRINT iex_epic_rows ~EPIC_MAGE    IEXEPSW%WNL%EPIC_PRIEST  IEXEPSP~
+    END ELSE BEGIN
+      OUTER_SPRINT iex_epic_rows ~~
+    END
     <<<<<<<< .../iex-inlined/iexhla.2da
 2DA V1.0
 0
-        VALUE
-MODE    1
-SLOTS   %slots%
+             VALUE
+MODE         1
+SLOTS        %slots%
+%iex_epic_rows%
 >>>>>>>>
     COPY ~.../iex-inlined/iexhla.2da~ ~override/IEXHLA.2DA~ EVALUATE_BUFFER
+  END
+
+  // The HLA spells' own SPL header goes to their new level (item 5, 2026-12-10): every "GA_" spell of the HLA tables
+  // (LU*.2DA) that is a wizard spell of level 9 becomes level 10, a priest spell of level 7 level 8, so the game sees
+  // them as spells of that level everywhere (scrolls, protections, the IEX book). Other spells are left alone.
+  DEFINE_ACTION_FUNCTION ~IEX_HLA_SPELL_LEVELS~ RET count BEGIN
+    OUTER_SET count = 0
+    COPY_EXISTING_REGEXP GLOB ~^LU.+\.2DA$~ ~override~
+      REPLACE_EVALUATE CASE_INSENSITIVE ~GA_\([A-Za-z0-9_#!-]+\)~ BEGIN
+        TO_UPPER MATCH1
+        SET $iex_hla_spell(~%MATCH1%~) = 1
+      END ~%MATCH0%~
+      BUT_ONLY
+    ACTION_PHP_EACH iex_hla_spell AS iex_res => iex_v BEGIN
+      ACTION_IF FILE_EXISTS_IN_GAME ~%iex_res%.spl~ BEGIN
+        COPY_EXISTING ~%iex_res%.spl~ ~override~
+          READ_SHORT 0x1c iex_type
+          READ_LONG 0x34 iex_level
+          PATCH_IF (iex_type = 1 AND iex_level = 9) BEGIN
+            WRITE_LONG 0x34 10
+            SET count += 1
+          END ELSE PATCH_IF (iex_type = 2 AND iex_level = 7) BEGIN
+            WRITE_LONG 0x34 8
+            SET count += 1
+          END
+          BUT_ONLY
+      END
+    END
+    PRINT ~HLA spells moved to wizard level 10 / priest level 8 in their SPL header: %count%~
+  END
+
+  // Choice 1c (idea: twicetested.444): the HLA "Epic Spell Slot", up to 5 picks, in the HLA tables (LU*.2DA) of the
+  // classes that have wizard 10 / priest 8 HLA spells (mages, specialists, sorcerers, dragon disciples, clerics, druids,
+  // shamans and their multiclasses: the tables are found by their GA_ spells, after IEX_HLA_SPELL_LEVELS). Two SPL
+  // files (IEXEPSW wizard, IEXEPSP priest) give the name, description and icon; the IEX core turns each pick into one
+  // more stored slot (IEXHLA.2DA EPIC_MAGE / EPIC_PRIEST). RET tables = number of tables changed.
+  DEFINE_ACTION_FUNCTION ~IEX_HLA_EPIC_SLOTS~ RET tables BEGIN
+    OUTER_SET tables = 0
+    LOAD_TRA ~IEX/lang/english/hla.tra~
+    ACTION_FOR_EACH iex_e IN ~W~ ~P~ BEGIN
+      ACTION_IF (~%iex_e%~ STRING_EQUAL ~W~) BEGIN
+        OUTER_SPRINT iex_from ~SPWI922~
+      END ELSE BEGIN
+        OUTER_SPRINT iex_from ~SPPR726~
+      END
+      OUTER_SPRINT iex_icon ~~
+      ACTION_IF FILE_EXISTS_IN_GAME ~%iex_from%.spl~ BEGIN
+        COPY_EXISTING ~%iex_from%.spl~ ~override~
+          READ_ASCII 0x3a iex_icon (8) NULL
+          BUT_ONLY
+      END
+      CREATE ~SPL~ ~IEXEPS%iex_e%~
+        SAY 0x08 @1
+        SAY 0x50 @2
+        WRITE_SHORT 0x1c 4
+        WRITE_LONG 0x34 1
+        WRITE_ASCIIE 0x3a ~%iex_icon%~ #8
+        // one ability (0x28 bytes, no effect): innate, self, the icon
+        READ_LONG 0x64 iex_ab_off
+        INSERT_BYTES iex_ab_off 0x28
+        WRITE_SHORT 0x68 1
+        WRITE_LONG 0x6a (iex_ab_off + 0x28)
+        WRITE_SHORT (iex_ab_off + 0x00) 1
+        WRITE_SHORT (iex_ab_off + 0x02) 4
+        WRITE_ASCIIE (iex_ab_off + 0x04) ~%iex_icon%~ #8
+        WRITE_BYTE (iex_ab_off + 0x0c) 5
+        WRITE_SHORT (iex_ab_off + 0x0e) 1
+        WRITE_SHORT (iex_ab_off + 0x10) 1
+        WRITE_SHORT (iex_ab_off + 0x12) 1
+    END
+    COPY_EXISTING_REGEXP GLOB ~^LU.+\.2DA$~ ~override~
+      SET iex_w = 0
+      SET iex_p = 0
+      SET iex_has = 0
+      REPLACE_EVALUATE CASE_INSENSITIVE ~GA_\([A-Za-z0-9_#!-]+\)~ BEGIN
+        TO_UPPER MATCH1
+        PATCH_IF (~%MATCH1%~ STRING_EQUAL ~IEXEPSW~ OR ~%MATCH1%~ STRING_EQUAL ~IEXEPSP~) BEGIN
+          SET iex_has = 1
+        END ELSE PATCH_IF FILE_EXISTS_IN_GAME ~%MATCH1%.spl~ BEGIN
+          INNER_ACTION BEGIN
+            COPY_EXISTING ~%MATCH1%.spl~ ~override~
+              READ_SHORT 0x1c iex_t
+              READ_LONG 0x34 iex_l
+              BUT_ONLY
+          END
+          PATCH_IF (iex_t = 1 AND (iex_l = 9 OR iex_l = 10)) BEGIN SET iex_w = 1 END
+          PATCH_IF (iex_t = 2 AND (iex_l = 7 OR iex_l = 8)) BEGIN SET iex_p = 1 END
+        END
+      END ~%MATCH0%~
+      PATCH_IF ((iex_w OR iex_p) AND NOT iex_has) BEGIN
+        COUNT_2DA_COLS iex_cols
+        COUNT_2DA_ROWS iex_cols iex_rows
+        FOR (iex_k = 0; iex_k < 2; ++iex_k) BEGIN
+          PATCH_IF ((iex_k = 0 AND iex_w) OR (iex_k = 1 AND iex_p)) BEGIN
+            SET iex_free = 0 - 1
+            FOR (r = 0; r < iex_rows AND iex_free < 0; ++r) BEGIN
+              READ_2DA_ENTRY r 1 iex_cols iex_ab
+              PATCH_IF (~%iex_ab%~ STRING_EQUAL ~*~) BEGIN SET iex_free = r END
+            END
+            PATCH_IF (iex_k = 0) BEGIN TEXT_SPRINT iex_ab ~GA_IEXEPSW~ END ELSE BEGIN TEXT_SPRINT iex_ab ~GA_IEXEPSP~ END
+            PATCH_IF (iex_free >= 0) BEGIN
+              SET_2DA_ENTRY iex_free 1 iex_cols ~%iex_ab%~
+              SET_2DA_ENTRY iex_free 4 iex_cols ~1~
+              SET_2DA_ENTRY iex_free 5 iex_cols ~99~
+              SET_2DA_ENTRY iex_free 6 iex_cols ~5~
+            END ELSE BEGIN
+              SET iex_n = iex_rows + 1
+              INSERT_2DA_ROW iex_rows iex_cols ~%iex_n% %iex_ab% * * 1 99 5 * * *~
+              SET iex_rows += 1
+            END
+          END
+        END
+        SET tables += 1
+      END
+      BUT_ONLY
+    PRINT ~Epic Spell Slot HLA added to %tables% HLA tables~
   END
 
   // New column <new> (the level after the table's last one) of a slot table: the last column moved down by the gap
@@ -361,6 +485,100 @@ SLOTS   %slots%
       COPY_EXISTING ~%table%.2da~ ~override~
         PRETTY_PRINT_2DA
     END
+  END
+
+  // Helper for mods (docs/MODDERS.md "Extra spell levels"): extends a spell table past its last spell level, the way
+  // the table already goes. Each new column N+1 is column N moved down by the gap the table uses between its last two
+  // columns (MXSPLWIZ: level 9 starts 2 character levels after 8, so 10 starts 2 after 9, 11 2 after 10...). Works on
+  // slot tables (MXSPLWIZ, MXSPLPRS, MXSPLSRC...) and known-spell tables (SPLSRCKN, SPLSHMKN). upto = last spell level
+  // to reach, 0 = no limit; it always stops before a column that would have no slot on any row.
+  // Columns must be named after their spell level; a table that is missing or whose last column is not a number is
+  // left alone. RET max_level = the table's last spell level afterwards (0 when skipped).
+  DEFINE_ACTION_FUNCTION ~IEX_EXTEND_SPELL_TABLE~ INT_VAR upto = 0 limit = 99 STR_VAR table = ~~ RET max_level BEGIN
+    OUTER_SET max_level = 0
+    ACTION_IF FILE_EXISTS_IN_GAME ~%table%.2da~ BEGIN
+      OUTER_SET iex_es_more = 1
+      OUTER_WHILE iex_es_more BEGIN
+        OUTER_SET iex_es_more = 0
+        OUTER_SET iex_es_add = 0
+        COPY_EXISTING ~%table%.2da~ ~override~
+          COUNT_2DA_COLS cols
+          READ_2DA_ENTRY 0 (cols - 2) (cols - 1) header
+          PATCH_IF IS_AN_INT header BEGIN
+            SET max_level = header
+            PATCH_IF ((upto = 0 OR header < upto) AND header < limit AND cols > 2) BEGIN
+              COUNT_2DA_ROWS cols rows
+              SET first_before = 0 - 1
+              SET first_last = 0 - 1
+              FOR (r = 0; r < rows; ++r) BEGIN
+                READ_2DA_ENTRY r (cols - 2) cols v_before
+                READ_2DA_ENTRY r (cols - 1) cols v_last
+                PATCH_IF (first_before < 0 AND IS_AN_INT v_before) BEGIN
+                  PATCH_IF (v_before > 0) BEGIN SET first_before = r END
+                END
+                PATCH_IF (first_last < 0 AND IS_AN_INT v_last) BEGIN
+                  PATCH_IF (v_last > 0) BEGIN SET first_last = r END
+                END
+              END
+              SET gap = 1
+              PATCH_IF (first_before >= 0 AND first_last > first_before) BEGIN SET gap = first_last - first_before END
+              SET new = header + 1
+              SET any = 0
+              TEXT_SPRINT iex_es_column ~$ $ %new%~
+              FOR (r = 0; r < rows; ++r) BEGIN
+                SET v = 0
+                PATCH_IF (r >= gap) BEGIN
+                  READ_2DA_ENTRY (r - gap) (cols - 1) cols v
+                  PATCH_IF NOT IS_AN_INT v BEGIN SET v = 0 END
+                END
+                PATCH_IF (v > 0) BEGIN SET any = 1 END
+                TEXT_SPRINT iex_es_column ~%iex_es_column% %v%~
+              END
+              PATCH_IF any BEGIN
+                SET iex_es_add = 1
+                SET max_level = new
+              END
+            END
+          END
+          BUT_ONLY
+        ACTION_IF iex_es_add BEGIN
+          APPEND_COL ~%table%.2da~ ~%iex_es_column%~
+          OUTER_SET iex_es_more = 1
+        END
+      END
+      COPY_EXISTING ~%table%.2da~ ~override~
+        PRETTY_PRINT_2DA
+        BUT_ONLY
+    END
+  END
+
+  // Install component "Spell slot progression" (John's choice, 2026-12-10): the full casters' tables go on past wizard
+  // 9 / priest 7 (IEX_EXTEND_SPELL_TABLE): wizard MXSPLWIZ (mages and specialists, multiclass mages), MXSPLSRC +
+  // SPLSRCKN (sorcerers), MXSPLDD (dragon disciples); priest MXSPLPRS (clerics, multiclass clerics), MXSPLDRU (druids),
+  // MXSPLSHM + SPLSHMKN (shamans). Bards, paladins and rangers keep their tables. wizard / priest = last spell level,
+  // 0 = as far as each table goes. IEXSPLVL.2DA row IEX_PROGRESSION: the highest levels reached; that row also turns
+  // Extra Spell Levels on (the core reads it).
+  DEFINE_ACTION_FUNCTION ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 0 priest = 0 BEGIN
+    OUTER_SET iex_sp_mage = 9
+    OUTER_SET iex_sp_priest = 7
+    ACTION_FOR_EACH iex_t IN ~MXSPLWIZ~ ~MXSPLSRC~ ~SPLSRCKN~ ~MXSPLDD~ BEGIN
+      LAF ~IEX_EXTEND_SPELL_TABLE~ INT_VAR upto = wizard STR_VAR table = EVAL ~%iex_t%~ RET iex_sp_got = max_level END
+      ACTION_IF (iex_sp_got > iex_sp_mage) BEGIN OUTER_SET iex_sp_mage = iex_sp_got END
+    END
+    ACTION_FOR_EACH iex_t IN ~MXSPLPRS~ ~MXSPLDRU~ ~MXSPLSHM~ ~SPLSHMKN~ BEGIN
+      LAF ~IEX_EXTEND_SPELL_TABLE~ INT_VAR upto = priest STR_VAR table = EVAL ~%iex_t%~ RET iex_sp_got = max_level END
+      ACTION_IF (iex_sp_got > iex_sp_priest) BEGIN OUTER_SET iex_sp_priest = iex_sp_got END
+    END
+    ACTION_IF NOT FILE_EXISTS_IN_GAME ~iexsplvl.2da~ BEGIN
+      <<<<<<<< .../iex-inlined/iexsplvl.2da
+2DA V1.0
+0
+                 MAX_PRIEST  MAX_MAGE
+>>>>>>>>
+      COPY ~.../iex-inlined/iexsplvl.2da~ ~override/IEXSPLVL.2DA~
+    END
+    APPEND ~iexsplvl.2da~ ~IEX_PROGRESSION  %iex_sp_priest%  %iex_sp_mage%~ UNLESS ~^IEX_PROGRESSION[ %TAB%]~
+    PRINT ~Spell slot progression: wizard levels up to %iex_sp_mage%, priest levels up to %iex_sp_priest%.~
   END
 
 END
@@ -464,6 +682,7 @@ SUBCOMPONENT ~HLA spells: level and slots~
 LABEL ~IEX-HLA-OwnLevel-Tables~
 REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 LAF ~IEX_HLA_TABLE~ INT_VAR slots = 0 END
+LAF ~IEX_HLA_SPELL_LEVELS~ END
 ACTION_FOR_EACH iex_t IN ~MXSPLWIZ~ ~MXSPLSRC~ ~MXSPLDD~ BEGIN
   LAF ~IEX_CONTINUE_SLOTS~ STR_VAR table = EVAL ~%iex_t%~ last = ~9~ new = ~10~ END
 END
@@ -477,3 +696,70 @@ SUBCOMPONENT ~HLA spells: level and slots~
 LABEL ~IEX-HLA-OwnLevel-PerPick~
 REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 LAF ~IEX_HLA_TABLE~ INT_VAR slots = 1 END
+LAF ~IEX_HLA_SPELL_LEVELS~ END
+
+// Spell slot progression past wizard 9 / priest 7 (function IEX_SLOT_PROGRESSION above): one choice. "Typed" asks for
+// the wizard level (priest = that level - 2) when installed by hand; an empty or wrong answer = as far as the tables go.
+BEGIN ~Spell slot progression past wizard 9 / priest 7: as far as the class tables go~
+DESIGNATED 9
+SUBCOMPONENT ~Spell slot progression (full casters)~
+LABEL ~IEX-SlotProgression-TableMax~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 0 priest = 0 END
+
+BEGIN ~Spell slot progression past wizard 9 / priest 7: up to wizard 10 / priest 8~
+DESIGNATED 10
+SUBCOMPONENT ~Spell slot progression (full casters)~
+LABEL ~IEX-SlotProgression-10~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 10 priest = 8 END
+
+BEGIN ~Spell slot progression past wizard 9 / priest 7: up to wizard 12 / priest 10~
+DESIGNATED 11
+SUBCOMPONENT ~Spell slot progression (full casters)~
+LABEL ~IEX-SlotProgression-12~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 12 priest = 10 END
+
+BEGIN ~Spell slot progression past wizard 9 / priest 7: up to wizard 15 / priest 13~
+DESIGNATED 12
+SUBCOMPONENT ~Spell slot progression (full casters)~
+LABEL ~IEX-SlotProgression-15~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 15 priest = 13 END
+
+BEGIN ~Spell slot progression past wizard 9 / priest 7: up to wizard 20 / priest 18~
+DESIGNATED 13
+SUBCOMPONENT ~Spell slot progression (full casters)~
+LABEL ~IEX-SlotProgression-20~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 20 priest = 18 END
+
+BEGIN ~Spell slot progression past wizard 9 / priest 7: type the highest wizard level (manual install)~
+DESIGNATED 14
+SUBCOMPONENT ~Spell slot progression (full casters)~
+LABEL ~IEX-SlotProgression-Typed~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+PRINT ~Highest wizard spell level (10-99; priests get that level - 2). Empty = as far as the class tables go:~
+ACTION_READLN ~iex_sp_typed~
+ACTION_IF (IS_AN_INT ~iex_sp_typed~) BEGIN
+  ACTION_IF (iex_sp_typed >= 10 AND iex_sp_typed <= 99) BEGIN
+    LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = iex_sp_typed priest = iex_sp_typed - 2 END
+  END ELSE BEGIN
+    PRINT ~%iex_sp_typed% is not a level from 10 to 99: as far as the class tables go.~
+    LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 0 priest = 0 END
+  END
+END ELSE BEGIN
+  LAF ~IEX_SLOT_PROGRESSION~ INT_VAR wizard = 0 priest = 0 END
+END
+
+// Choice 1c of the HLA group (idea: twicetested.444): HLA spells on wizard 10 / priest 8, their slots come from a new
+// repeatable HLA "Epic Spell Slot" (up to 5 picks, one slot each).
+BEGIN ~HLA spells on a level of their own (wizard 10 / priest 8), slots from the Epic Spell Slot HLA (up to 5)~
+DESIGNATED 15
+SUBCOMPONENT ~HLA spells: level and slots~
+LABEL ~IEX-HLA-OwnLevel-EpicSlots~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+LAF ~IEX_HLA_TABLE~ INT_VAR slots = 2 END
+LAF ~IEX_HLA_SPELL_LEVELS~ END
+LAF ~IEX_HLA_EPIC_SLOTS~ END

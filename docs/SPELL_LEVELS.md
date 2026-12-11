@@ -6,12 +6,14 @@ ee-decomp `docs/limits/spells.md` (sections 1, 4, 10, 11). Clean room: no EEex c
 ## What John decided (2026-12-10)
 - Real engine levels, generic N levels set by mods (2DA + Lua API, the highest value wins).
 - **IEX adds no spell.** The extra levels are a tool for modders: off and unused by default.
-- Option off by default, with a warning: a save in which a creature uses the new levels needs IEX.
+- Option off by default. Once a save uses the new levels, going back (option off, IEX removed) is to be avoided
+  (John, 2026-12-10: no hard warning; nobody loads a save with a different mod set).
 - HLA handling = a WeiDU install choice with 4 options:
   1. HLA spells on a level of their own: 10 (wizard) / 8 (priest). Slots, two sub-choices at install:
      a. a logical continuation of the existing progression (new column 10 / 8 in MXSPLWIZ, MXSPLPRS... written by the
         installer);
      b. one slot granted each time an HLA spell is picked.
+     c. a repeatable HLA "Epic Spell Slot" (up to 5 picks), one slot each (idea: twicetested.444).
   2. HLA spells stay on 9 / 7, with one reserved extra slot per HLA spell picked.
   3. HLA spells become innate abilities, 1 use per day per pick.
   4. As the base game (**default**).
@@ -90,7 +92,8 @@ The books show and memorize them (phase 2a), rest re-arms them (2b), the action 
   | `load` of that save, option on: Player1's extras back exactly; save again | 3/3 PASS, spell sections byte-identical | 3/3 PASS, byte-identical |
   | `plain`, option off vs option on (no extra level): party CREs | same size; only differences = 1 byte per effect record (+0x64), the same bytes that differ between two option-off runs | same |
 - Not run: a save with extra records loaded with the option off or without IEX (expected to corrupt: the engine
-  indexes past its arrays; that is the save warning), `CGameSprite::Copy`, multiplayer, character export / import.
+  indexes past its arrays; the option text says to avoid going back), `CGameSprite::Copy`, multiplayer, character
+  export / import.
 
 ## Phase 2a: the books (done, tested on Linux and Windows)
 `lua/IEX_SpellPages.lua`, when `IEX_Features.extraSpellLevels`:
@@ -196,7 +199,31 @@ others. `spell_levels.cpp` "Casting":
 - Tests: host 12 checks (order of +N and doubling included); in game (mode `hla`, after the HLA picks, 5 slots):
   op42 amount 2 flags 0x80000200 -> 7 (stored 5), then op42 amount 10 flags 0x200 -> 14; the book shows Memorized 0/14.
 
-## Phase 2f: spell level protections (John's choice A, done)
+## Real spell level protections for levels 10+ (item 3, 2026-12-10; replaces choice A below)
+- A spell of level 10..99 is stopped only by a protection of its own level, as levels 1-9 are with the engine. The
+  protections use the engine's own opcodes with the level past 9: op102 (immunity) and op199 (reflection) parameter 1
+  = level; op200 (Spell Turning), op201 (Spell Deflection), op259 (Spell Trap) parameter 2 = level, parameter 1 = levels
+  left. The engine ignores those levels; IEX reads them from the target's effects (equipped then timed lists, delayed
+  timings 3-8 not yet active; `sl::ProtectionsAt`).
+- How: the two `CheckAdd` call sites (as before). For an effect of level 10+, IEX shows the protections of its level
+  in the level 9 entries of the target's active stat block (CDerivedStats m_spellLevelImmunity +0x398,
+  m_bounceLevel +0x548, m_bounceLevelDecrement +0x570, m_immunityLevelDecrement +0x5c0, m_trapLevel +0x920 Linux /
+  +0x928 Windows; m_bAllowEffectListCall picks m_derivedStats or m_tempStats), runs CheckAdd with level 9, then puts
+  everything back. New bounce list records (sprite m_bounceList +0x4eb0 / +0x4ec8) and the copies in their projectiles
+  get the real level: a turning / deflection / trap uses up that many levels (`CBounceList::Process` subtracts the
+  record's level from every effect of that opcode), a reflected spell keeps its level for the caster's protections.
+  So the engine's own code does the rest (feedback, projectile back to the caster, op261 restore: clamped to 9 by the
+  engine).
+- Vanilla protections (globes, Spell Immunity, Spell Turning...) cover 1-9 only: a level 10+ spell goes through them.
+- Not done: the portrait icons of op200 / 201 / 259 past level 9 (the engine's ApplyEffect skips them); an op261
+  restore of a trapped level 10+ spell restores a level 9 one (engine clamp).
+- `IEX_SpellLevels()`: `protectionClamped` (effects of level 10+ checked), `protectionStopped` (of those, stopped).
+- Tests: host 4 checks (`ProtectionsAt`). Mode `prot`, option on: op102 level 9 stops 9, not 10; op102 level 10 stops
+  10, not 11; op199 level 11 reflects 11 (the copy raises Player1's STR); op200 / 201 / 259 at level 12 / 13 / 14 with
+  exactly 12 / 13 / 14 levels stop one spell of that level and let the second through (used up by the real level).
+  Linux 15/15, Wine 15/15; option off 4/4 (engine as before). Regression: save 9/9, plain 1/1, classlv 22/22, cast 19/19.
+
+## Phase 2f: spell level protections (John's choice A, replaced by item 3)
 - `CGameEffect::CheckAdd` (the gate of `CGameSprite::AddEffect`) compares the effect's spell level with the level
   protections only for levels 0..9: level reflection (op199), Spell Turning (op200), Spell Deflection (op201),
   Spell Trap (op259) and level immunity (op102). A spell whose SPL level is 10+
@@ -209,7 +236,25 @@ others. `spell_levels.cpp` "Casting":
 - HLA spells moved to wizard 10 / priest 8 are not concerned: their SPL files stay level 9 / 7.
 - `IEX_SpellLevels()`: `protectionSites` (2), `protectionClamped` (effects checked as level 9).
 
-## Spell numbers (John's choice A: no IEX numbering)
+## IEX spell numbers for levels 10+ (item 4, 2026-12-10; replaces choice A below)
+- With Extra Spell Levels on, SPPR / SPWI spells of SPL level 10..99 get IEX numbers: priest `10000 + level * 100 +
+  nn` (11000-19999), wizard `20000 + level * 100 + nn` (21000-29999); nn = the last two characters, read as the
+  engine does. SPWI1001 = 21001, SPPR1203 = 11203. Those numbers decode back to SPWI<level><nn> / SPPR<level><nn>.
+  Priest levels 8 / 9 keep the engine's numbers (18nn / 19nn already decode right). Other names (no SPPR / SPWI) keep
+  the engine's formula.
+- How: every call of `CGameAIBase::EncodeSpell` / `DecodeSpell` is hooked (Linux 10 + 15, Windows 10 + 14 sites,
+  `callsite` lines; Windows `EncodeSpell` symbol 0x1565b0 added); the result string goes through the engine's
+  `CString::operator=`. So SPELL.IDS lines (`21001 WIZARD_MY_SPELL`), `Spell()` / `SpellNoDec()` / `HaveSpell()` by
+  number, `SpellCast()` / `SpellCastOn()` trigger numbers and wild surge 65 (a random spell of the same hundred) work.
+- Lua: `IEX_SpellLevels_SpellNumber(resref, level)`, `IEX_SpellLevels_SpellResref(number)`. Status: `numberSites`,
+  `numbersEncoded`, `numbersDecoded`, `lastNumber`.
+- Without the option (or without IEX) a script number of 21001 decodes to the engine's "MARW001": use the resref
+  forms in mods that must also run without it.
+- Tests: host 7 checks. Mode `ids` (`ids/ovr`: SPWI1001 = SPWI902 with level 10): Lua numbers, SPWI1001 memorized on
+  wizard 10, `Spell(Player2, 21001)` casts it (copy used up), the cast's SpellCast trigger numbered 21001. Linux 7/7,
+  Wine 7/7. Regression: cast 19/19, save 9/9, prot 15/15.
+
+## Spell numbers (John's choice A: no IEX numbering; replaced by item 4)
 - Spell numbers (SPELL.IDS, `Spell(Myself, WIZARD_X)`) are `type * 1000 + level * 100 + last two digits`:
   `EncodeSpell` takes the level from the SPL header, `DecodeSpell` maps 1xxx SPPR, 2xxx SPWI, 3xxx SPIN, 4xxx SPCL,
   anything else MARW (ee-decomp `docs/limits/spells.md` 2.1). The level digit is a single digit: a level 10 wizard
@@ -219,6 +264,95 @@ others. `spell_levels.cpp` "Casting":
   reads the resref (string1) first in all of them, and IEX's casting from the stored levels uses it too.
 - Scripts that match a trigger by number (`SpellCast(..., n)`) see the encoded value above for such spells.
 - HLA spells moved to wizard 10 / priest 8 keep SPL level 9 / 7, so their numbers do not change.
+
+## Native learning (item 1 of "real spell levels", 2026-12-10)
+- Every known spell the engine adds goes through `CGameSprite::AddKnownSpell(res, level, list, type)`, directly or
+  through `AddKnownSpellPriest` / `AddKnownSpellMage` (list = `&m_knownSpells*[level]`, no bound check). Opcode 147
+  and `AddSpecialAbility` pass SPL level - 1, so a level 10 SPL wrote past the engine's arrays before.
+- Hook (`spell_levels.cpp` "Learning", pure rule `LearnTarget` in `spell_levels_logic.h`): priest / wizard level past
+  the engine's lists and below the configured maximum -> IEX storage (known record, then the slots are refreshed);
+  past the maximum or negative -> refused (engine BOOL 0, no engine call); else the engine.
+- Call sites: `IEX.spelllevels.learn.site.N` (AddKnownSpell callers: AddNewSpellsPriest, AddSpecialAbility and its
+  constprop clone on Linux; on Windows also the two book wrappers, which call it), plus on Linux
+  `.learnpriest.site.N` / `.learnmage.site.N` (the wrappers tail-jump, so their callers: opcode 147, both
+  MakeDualClass, AddChosenSpellsToKnown, AutoPickMageSpells, Cheat_GiveAllSpells, ProcessAI). Unmarshal is excluded
+  (the load path already keeps extra records out). Linux 24 sites, Windows 6.
+- WeiDU `ADD_KNOWN_SPELL` writes CRE records; extra-level ones were already kept by the storage at load.
+- Opcode 147 XP: XPBONUS.2DA `LEARN_SPELL` column = level (40 columns, 0 past 9 in the base game).
+- Tests (`sl_body.lua` modes `learn` / `learnload`, test SPLs in `SP_OVERRIDE`): op147 x6 on priest 5 / 8 / 10, wizard
+  10 / 12 (max 11), `AddSpecialAbility("XLWI11")`; priest 5 lands in the engine list, 8 / 10 / wizard 10 / 11 in the
+  storage, wizard 12 refused; save then load: same. Linux 6/6 + 1/1, Wine 6/6 + 1/1.
+
+## Class spells: priests' automatic spells, sorcerer / shaman picks (item 2, 2026-12-10)
+- John's rules: IEX adds no spells; extra levels behave like the base game (priests know their class list, sorcerers /
+  shamans pick at level up, wizards scribe); never ask for a pick that cannot be made.
+- Class list of an extra level (`ClassSpells`, Lua `IEX_SpellLevels_ClassSpells(book, level)`): `SPWI<level><nn>` /
+  `SPPR<level><nn>` files (nn 01-99; `SPWI1001` still fits 8 characters) then the IEX list of that type and level
+  (IEXSPLST.2DA rows with LEVEL 8+ / 10+, `IEX_SpellList_Add`; spell_lists.cpp now keeps levels 1-99, and only levels
+  the engine has turn its call-site switch on). Kept: file present, header type and level match, not hidden in
+  HIDESPL.2DA.
+- Priests: after `CGameSprite::AddNewSpellsPriest` (6 call sites each build: level up, dual-class, chargen), a
+  cleric / druid / ranger / paladin (and multiclass parts) with slots at an extra priest level learns that level's
+  spells it can use: cleric bit 0x40000000 / druid bit 0x80000000, alignment bits (`PriestAutoUsable`).
+- Sorcerers / shamans: `CScreenCreateChar::ShowNextSpellScreen` (2 sites): when the engine has nothing left on its own
+  levels, the first extra level whose SPLSRCKN / SPLSHMKN column grew opens the engine's `CHARGEN_CHOOSE_SPELLS` menu
+  (Lua tables filled by `lua/IEX_SpellLevelPicks.lua`), picks = growth capped to the spells the character can still
+  learn there (sorcerer: not 0x4000; shaman: not bit 31, alignment). No spell: no screen. Done goes through
+  `AddChosenSpellsToKnown` -> the learning hook (item 1). Known rows are listed but cannot be picked (as the engine).
+- Guards: `CancelMemorizeSpells` (1 site) runs on an extra level as on level 9 with nothing pending (it indexes a
+  10-byte sprite array with the level); the spell list getters answer an empty resref for a level past the engine's
+  (spell_lists.cpp `Original`: "SPWI10nn" overflows their 8-byte buffer), and the spellLists switch is turned on
+  before an extra pick screen opens, for the Done button's specialist check (inlined on Windows).
+- Not done (rare): high-level chargen straight to wizard 10 / priest 8 (ToB start XP stops below), wizard level-up
+  picks (the base game has none: wizards scribe, item 1).
+- Tests (`sl_body.lua` mode `classlv`, overrides `class/ovr` in IEX-data): real level-ups through the record screen.
+  Cleric 16->17: priest 8 = SPPR801 + XLPRLS8 (SPPR802 no clerics, SPPR803 no good, SPPR804 hidden, SPPR805 level
+  7: left out). Druid: SPPR801 / 802 / 803 / XLPRLS8. Sorcerer 19->20 (no wizard 10 spell: no screen), 20->21 (1
+  usable spell for 2 picks: one pick; XW10X 0x4000 left out), 21->22 (2 picks among 3 new). Shaman 17->18 (2 picks),
+  18->19 (1). Linux, Wine, LeUI, Infinity UI++: 22/22 each.
+
+## Spell slot progression install component and WeiDU helper (item 6, 2026-12-10)
+- John's choice: an IEX component, not installed by default, one choice in the group "Spell slot progression (full
+  casters)": as far as the class tables go (component 9), up to wizard 10 / 12 / 15 / 20 (priest 8 / 10 / 13 / 18;
+  components 10-13), or a typed wizard level (component 14, ACTION_READLN; priest = level - 2; empty or not 10-99 =
+  as far as the tables go; WeiDU keeps the answer for reinstalls).
+- Formula (John): level N+1 takes level N's column, moved down by the gap the table uses between its last two columns
+  (MXSPLWIZ: 9 starts 2 character levels after 8, so 10 starts 2 after 9). It stops before a column that would have no
+  slot on any row of the table.
+- Tables: MXSPLWIZ (mages, specialists, multiclass mages), MXSPLSRC + SPLSRCKN (sorcerers), MXSPLDD (dragon
+  disciples); MXSPLPRS (clerics, multiclass clerics), MXSPLDRU (druids), MXSPLSHM + SPLSHMKN (shamans). Bards
+  (MXSPLBRD), paladins (MXSPLPAL) and rangers (MXSPLRAN) are not touched.
+- IEXSPLVL.2DA gets a row `IEX_PROGRESSION <priest> <wizard>` (highest levels reached); the core turns Extra Spell
+  Levels on when that row is there (as IEXHLA.2DA MODE 1), unless `IEX_EXTRA_SPELL_LEVELS` says otherwise.
+- Helper for mods: `IEX_EXTEND_SPELL_TABLE` (INT_VAR `upto`, STR_VAR `table`, RET `max_level`), docs/MODDERS.md.
+- With vanilla BG2EE tables, "as far as they go" = wizard 20 (MXSPLWIZ, MXSPLSRC, SPLSRCKN), priest 16 (MXSPLPRS) /
+  20 (MXSPLSHM, SPLSHMKN). No spell on a level: slots stay empty, no pick screen, priests learn nothing.
+- Tests: WeiDU (Linux build) on the vanilla tables, all 6 choices (typed 11 / empty / "abc" / 5). In game (mode
+  `prog`, option left at 0, tables from the WeiDU run, `prog/ovr` in IEX-data): mage 19->20 (no spell at 10: no
+  screen, 1 slot), cleric 19->20 (priest 9 XLPR9A learned, 1 slot), sorcerer 21->22 (one pick at 10 among 4, one at
+  11 = XW11A, 3 slots at 11). Linux 12/12, Wine 12/12.
+
+## Bards, paladins, rangers past their tables (2026-12-10)
+- Not touched by the progression component (John), but a mod can extend MXSPLBRD / MXSPLPAL / MXSPLRAN itself, with
+  `IEX_EXTEND_SPELL_TABLE` or by hand: new engine levels (bard 7-9, paladin / ranger up to 7) use the engine's slots,
+  levels past 9 / 7 the IEX storage, as any class. With the vanilla tables and `upto = 0`: bard up to wizard 14 (7 from
+  level 19, 10 from 28), paladin priest 16 (5 from 17, 8 from 23), ranger priest 17 (5 from 16, 8 from 22). Paladins
+  learn the cleric list, rangers the druid list (priests' automatic spells); bards scribe like mages.
+- Test mode `hybrid` (`hyb/ovr`: the three tables from WeiDU, IEXSPLVL `IEX_PROGRESSION 17 14`, SPWI1001, SPPR801;
+  option left at 0): real level-ups bard 27->28, paladin 22->23, ranger 21->22: engine slots on bard 7 / priest 5 (3
+  each), 1 slot on wizard 10 / priest 8, paladin and ranger know SPPR801 on priest 8, no pick screen; then memorize,
+  book page 10 / 8 (screenshots), `SpellRES` cast from the extra level. Linux 20/20, Wine 20/20.
+
+## HLA spells: SPL header on the new level (item 5, 2026-12-10)
+- Both HLA install choices (components 7 / 8) now also run `IEX_HLA_SPELL_LEVELS`: every "GA_" spell of the HLA
+  tables (LU*.2DA) that is a wizard SPL of level 9 gets level 10 in its header, a priest SPL of level 7 level 8
+  (vanilla BG2EE: 17 files, SPWI920-925, SPPR721-730, SPPR751). Scrolls, op147 and the IEX book then see them as
+  spells of their real level. `HlaTarget` takes both the old and the new header level (mods installed after IEX keep
+  their own HLA spells on 9 / 7 headers).
+- HLA spells picked before the install stay on the engine's level 9 / 7 with a level 10 / 8 header: they still cast;
+  level protections see them as level 9 until item 3.
+- Tests: WeiDU (Linux) on vanilla tables: 17 files; mode `hla` with the install's output (`hla5-0` / `hla5-1` in
+  IEX-data): Linux 12/12 and Wine 12/12 for each choice.
 
 ## Still to do
 - Level drain, dual-class and chargen recomputing the extra levels at once (today: at the next rest / book opening).
@@ -252,3 +386,66 @@ others. `spell_levels.cpp` "Casting":
   mage book page 10 lists them with Memorized 0/5; the save keeps them. Linux 10/10 and Wine 10/10 for each choice.
   Results in /mnt/e/Dev/IEX-data/spelllevels-test-2026-12-10/{hla-a,hla-b,wine-hla-a,wine-hla-b}, shots in hla/.
   Host tests: `Parse2da`, `HlaTarget`, `ContinueColumn` (53 checks).
+
+## HLA choice 1c: the "Epic Spell Slot" HLA (2026-12-10, idea: twicetested.444)
+- WeiDU DESIGNATED 15, third choice of the group "HLA spells: level and slots" (label `IEX-HLA-OwnLevel-EpicSlots`):
+  `IEXHLA.2DA` MODE 1 SLOTS 2 plus rows `EPIC_MAGE IEXEPSW` / `EPIC_PRIEST IEXEPSP`; HLA spells on wizard 10 / priest 8
+  (`IEX_HLA_SPELL_LEVELS`, as 1a / 1b); no column written in the slot tables.
+- `IEX_HLA_EPIC_SLOTS` creates two SPLs (name / description from `weidu/IEX/lang/english/hla.tra`, icons of SPWI922 /
+  SPPR726, one innate self ability, no effect) and adds `GA_IEXEPSW` / `GA_IEXEPSP` (MIN 1, MAX 99, NUM_ALLOWED 5) in
+  the first free row of every LU*.2DA that holds wizard 9/10 / priest 7/8 "GA_" spells. Stock game: 30 tables (mages,
+  specialists, sorcerer, dragon disciple, cleric kits, druid kits, shaman and their multiclasses); bard, paladin,
+  ranger tables untouched. Mods' tables with such spells get it too.
+- Core: wizard 10 / priest 8 slots = the class table's own slots (none in the stock tables; some with the spell slot
+  progression component, plus the engine's +1 for specialist kits and the wisdom bonus for priests) + one per pick.
+  The picks are counted from the engine's own HLA markers (opcode 313, resource IEXEPSW / IEXEPSP, one per pick, added
+  by `CompleteCharacterHighLevelAbilities` and saved with the creature; the HLA screen counts NUM_ALLOWED from them),
+  in `RefreshSlots` (`HlaMarkerCount`). A pick in `HookHlaAdd` (same `AddSpecialAbility` call site) grants nothing
+  and adds its slot at once. Picked HLA spells give no slot. Counter `hlaEpic` in `IEX_SpellLevels()`.
+  First version (69545f7) kept the picks in the stored count only and skipped that level in `RefreshSlots`: with the
+  progression component the table's slots of wizard 10 / priest 8 were lost (found by the end-to-end test).
+- Why not opcode 42 / 62 in the SPL (first plan): their "+N on level X" mask form only adds to a level that already
+  has a slot (engine rule kept for 10+ / 8+); with no slot from the tables the first pick would do nothing. Stored
+  slots also survive saves without any effect on the creature. Opcode 42 / 62 effects still apply on top.
+- Sorcerers / shamans: casts per day of each known spell = slots (copies rebuilt at rest), as for their other levels.
+- Tests (sl_body.lua modes `epic` mage, `epicsorc`, `epiccler`, `epicload`; install files in
+  IEX-data/spelllevels-native-2026-12-10/hla5-c): the HLA list shows "Epic Spell Slot" (canAdd, count 0); mage picks 2:
+  wizard 10 2/2 stored, 5 HLA spells known there, op42 checks as mode `hla`, book page 10, save; reload: 2 stored
+  slots back; sorcerer picks 2: after rest 10 castable copies for 5 known spells; cleric picks 5 (all its HLA picks
+  but the spells): priest 8 5/5, book page 8. Linux 13/13, 14/14, 11/11, 1/1; Wine the same. The test's
+  thief-made-sorcerer stops on a level 3 spell screen with no enabled spell: the same with IEX off.
+- End-to-end test (2026-12-11): private copies of the 2.7.3 test game (Linux and Windows), IEX installed from the
+  branch package with WeiDU 251: core + spell slot progression (table max: wizard 20 / priest 20) + choice 1c. Modes
+  `epic` / `epiccler` / `epicsorc` / `epicshm` (Imoen made a mage / cleric / sorcerer / shaman, real level up, HLA
+  screen shows "Epic Spell Slot" by name, picks), a self-target HLA spell cast (SPWI920 / SPPR721) from the action bar
+  (sorcerer: SpellRES, the spell is past the list's first page), save; `epicload` on each save: slots kept, cast.
+  Results in IEX-data/spelllevels-native-2026-12-10/e2e, shots in sad0/bg-docs assets/iex-spell-levels/e2e.
+
+## UI mods: LeUI and Infinity UI++ (study, 2026-12-10)
+Branch `feature/spell-levels-ui`. Test: `tools/spelllevels/run_ui.sh <leui|uipp> <out> <book|cast> <build> <seed>`
+(private copies of `$IEX_GAMES/leui` = LeUI 4.9.1, `$IEX_GAMES/uipp` = Infinity UI++ 1.4; their own M_*.lua kept,
+window 1920x1080). Code of main e1108d4, no change; screenshots in IEX-data/spelllevels-ui-2026-12-10/.
+- Action bar casting (`cast`): native, same result with both UIs (19/19 each): the list shows priest 8 / wizard 10.
+- LeUI (`book` 19/19): keeps the stock function names, the 864x710 book and the level tabs at the stock places, so the
+  arrows, the label, the stored pages, memorize / unmemorize all work as in the stock UI. Only gap: its own big
+  page-turn buttons on the book's sides stop at `maxMagePage` / `maxPriestPage` (9 / 7).
+- Infinity UI++ (`book` 17/19): its own layout (1280 px wide, "Known: Level n" with its own < > buttons, a memorized
+  pane listing every level). Gaps: (1) IEX's arrows and label are injected at stock positions, on top of its
+  portraits; (2) its < > stop at 9 (`rgIncrementMageBookLevel`) / 7; (3) `refreshPriestBook` clamps
+  `currentSpellLevel` to 7, so priest page 8 shows level 7; (4) the memorized pane (`rgBottomSpells`, rows built for
+  levels 1-9 / 1-7) has no row for the extra levels; (5) `unmemorizeMageSpell(level, slot)` / priest only know
+  levels 1-9 / 1-7. Wizard page 10 known list and memorize already work (screen methods wrapped by IEX).
+- Done on this branch (lua/IEX_SpellPages.lua, ui/IEXSP.menu): the UI mod is detected at menu load (Infinity UI++:
+  `rgIncrementMageBookLevel`; LeUI: `LeUI_uiStrings`, as IEXRC_LeUI). Any UI: the wrapped `setMageBookLevel` /
+  `setPriestBookLevel` send a page past the engine's (up to the book's last, book mode 0) to `IEXSP_SetLevel`.
+  LeUI: past the engine's last page its right side button is hidden (its `enabled` wrapped) and
+  `IEXSP_TEMPLATE_<Book>Side` (same GUIPRC art) steps through the IEX pages. Infinity UI++: no IEX arrows / label;
+  its < > go past 9 / 7; after its refresh the clamped page is put back, the known grid (`rgBookSpells`) and bottom
+  row rebuilt, one memorized pane row per extra level with slots (two past 13); `unmemorizeMageSpell` /
+  `unmemorizePriestSpell` handle those rows. Memorized lists of extra pages: `IEX_SpellPages.memorizedList`.
+- Test `run_ui.sh <ui> <out> uibook <build> <save of the 'save' run>`: LeUI 14/14 (side button taken over on 9 / 7,
+  page 10 / 8, unmemorize, memorize SPWI902), Infinity UI++ 20/20 (its < > to 10 / 8, grid, row 10 / row 8 contents,
+  unmemorize through its functions, memorize from its grid, back to 9 / 7). Stock regression: book 19/19, pages 47/47.
+- Not done: Infinity UI++'s other spell views (memorized spells popup lists `rgPriestMemorizedSpellsMenuList*`,
+  sorting by time), contingency / sequencer pages, Dragonspear UI++; mouse clicks are not simulated (the probe calls
+  the buttons' functions).

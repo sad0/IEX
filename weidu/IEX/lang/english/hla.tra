@@ -1,0 +1,7 @@
+// HLA spells on a level of their own, choice 1c: the "Epic Spell Slot" HLA (idea: twicetested.444).
+@1 = ~Epic Spell Slot~
+@2 = ~Epic Spell Slot
+
+The caster gains one more spell slot of the highest spell level: wizard level 10 for arcane casters, priest level 8 for divine casters. The high level abilities of these levels are memorized in it.
+
+This ability can be taken up to 5 times.~

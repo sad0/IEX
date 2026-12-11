@@ -761,7 +761,7 @@ local function registerOwn()
 			{ nil, 'Multiclass', 'Classes 22 and up listed in IEXMULTI.2DA (Fighter/Sorcerer, Bard/Cleric...) get their sub-classes, levels and XP split from IEX. Off: such classes behave as unknown classes, as without IEX.', 'Multiclass' },
 			{ nil, 'Unlimited Summons', 'Party summons (monster summoning, animate dead, conjure elemental...) are no longer limited by SUMMLIMT.2DA (5 at a time in the game). The one deva / planetar limit has its own option (Unlimited Celestial Summons). Off: "You cannot summon any more creatures." past the limit, as without IEX.', 'Unlimited Summons', 0 },
 			{ nil, 'Unlimited Celestial Summons', 'Party members can summon more than one deva or planetar at a time (SUMMLIMT.2DA CELESTIAL row). Other summons still follow Unlimited Summons. Off: one celestial at a time, as without IEX.', 'Unlimited Celestial Summons', 0 },
-			{ nil, 'Extra Spell Levels', 'For mods: creatures can keep priest spells of level 8+ and wizard spells of level 10+ (IEX adds no spell; only mods use these levels). WARNING: a save in which a creature uses these levels needs IEX to load. Restart the game after changing it. Off: the 7 priest / 9 wizard levels of the game, as without IEX.', 'Extra Spell Levels', 0 },
+			{ nil, 'Extra Spell Levels', 'For mods: creatures can keep priest spells of level 8+ and wizard spells of level 10+ (IEX adds no spell; only mods use these levels). Once a save uses these levels, avoid going back (turning the option off or removing IEX). Restart the game after changing it. Off: the 7 priest / 9 wizard levels of the game, as without IEX.', 'Extra Spell Levels', 0 },
 		}
 		local entries = {}
 		for i, f in ipairs(fixes) do

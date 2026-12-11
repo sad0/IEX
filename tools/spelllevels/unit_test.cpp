@@ -361,6 +361,14 @@ void SlotsAndHla()
     sl::Wr16(spl, 0x1c, 2);
     sl::Wr32(spl, 0x34, 7);
     Check("HLA priest 7 -> priest 8", sl::HlaTarget(spl, sizeof(spl), type, idx) && type == sl::kPriest && idx == 7);
+    sl::Wr32(spl, 0x34, 8);
+    Check("HLA priest header 8 -> priest 8", sl::HlaTarget(spl, sizeof(spl), type, idx) && type == sl::kPriest && idx == 7);
+    sl::Wr16(spl, 0x1c, 1);
+    sl::Wr32(spl, 0x34, 10);
+    Check("HLA wizard header 10 -> wizard 10", sl::HlaTarget(spl, sizeof(spl), type, idx) && type == sl::kWizard && idx == 9);
+    sl::Wr32(spl, 0x34, 11);
+    Check("wizard 11 stays", !sl::HlaTarget(spl, sizeof(spl), type, idx));
+    sl::Wr16(spl, 0x1c, 2);
     sl::Wr32(spl, 0x34, 6);
     Check("priest 6 stays", !sl::HlaTarget(spl, sizeof(spl), type, idx));
     sl::Wr16(spl, 0x1c, 4);
@@ -380,6 +388,29 @@ void SlotBonuses()
     Check("protections: 9 kept, 10 and 99 clamped, 0 / 100 / 255 kept", !sl::ProtectionLevelClamped(9) &&
         sl::ProtectionLevelClamped(10) && sl::ProtectionLevelClamped(99) && !sl::ProtectionLevelClamped(0) &&
         !sl::ProtectionLevelClamped(100) && !sl::ProtectionLevelClamped(255));
+    {
+        using E = sl::ProtEffect;
+        const std::vector<E> fx = {{102, 10, 0, 0}, {199, 11, 0, 1}, {200, 12, 10, 0}, {201, 0, 10, 0}, {201, 5, 12, 0},
+                                   {259, 30, 12, 9}, {102, 12, 0, 4}, {200, 4, 9, 0}};
+        const sl::LevelProtections p10 = sl::ProtectionsAt(fx, 10);
+        Check("prot 10: immune, turning 12 levels, deflection used up", p10.immune && !p10.reflect && p10.turn &&
+            p10.turnCount == 12 && !p10.deflect && !p10.trap);
+        const sl::LevelProtections p11 = sl::ProtectionsAt(fx, 11);
+        Check("prot 11: reflection only", p11.reflect && !p11.immune && !p11.turn && p11.Any());
+        const sl::LevelProtections p12 = sl::ProtectionsAt(fx, 12);
+        Check("prot 12: deflection 5, trap 30, delayed immunity not yet", p12.deflect && p12.deflectCount == 5 && p12.trap &&
+            p12.trapCount == 30 && !p12.immune);
+        Check("prot 13: none", !sl::ProtectionsAt(fx, 13).Any());
+    }
+    Check("number SPWI1001 level 10 -> 21001", sl::ExtraSpellNumber("spwi1001", 10) == 21001);
+    Check("number SPPR1203 level 12 -> 11203", sl::ExtraSpellNumber("SPPR1203", 12) == 11203);
+    Check("number priest 8 / wizard 9 / innate / mod name: engine", sl::ExtraSpellNumber("SPPR801", 8) == 0 &&
+        sl::ExtraSpellNumber("SPWI901", 9) == 0 && sl::ExtraSpellNumber("SPIN1001", 10) == 0 && sl::ExtraSpellNumber("XW10A", 10) == 0);
+    Check("number with a letter in the last two, as the engine (SPWI10A1 -> 0)", sl::ExtraSpellNumber("SPWI10A1", 10) == 21000);
+    Check("decode 21001 / 11203", sl::ExtraSpellResref(21001) == "SPWI1001" && sl::ExtraSpellResref(11203) == "SPPR1203");
+    Check("decode engine numbers: none", sl::ExtraSpellResref(2101).empty() && sl::ExtraSpellResref(1801).empty() &&
+        sl::ExtraSpellResref(20999).empty() && sl::ExtraSpellResref(30000).empty() && sl::ExtraSpellResref(10500).empty());
+    Check("round trip SPWI2599", sl::ExtraSpellResref(sl::ExtraSpellNumber("SPWI2599", 25)) == "SPWI2599");
     using E = sl::SlotEffect;
     auto run = [](std::uint16_t type, int idx, std::vector<E> fx, int base, int count) {
         sl::ApplySlotEffects(type, idx, fx, base, count);
@@ -402,8 +433,63 @@ void SlotBonuses()
 
 } // namespace
 
+void Learning()
+{
+    using L = sl::Learn;
+    Check("learn priest 7 (index 6) engine", sl::LearnTarget(sl::kPriest, 6, 10) == L::Engine);
+    Check("learn priest 8 (index 7) stored", sl::LearnTarget(sl::kPriest, 7, 10) == L::Store);
+    Check("learn priest 10 (index 9) stored", sl::LearnTarget(sl::kPriest, 9, 10) == L::Store);
+    Check("learn priest 11 past max refused", sl::LearnTarget(sl::kPriest, 10, 10) == L::Refuse);
+    Check("learn wizard 9 (index 8) engine", sl::LearnTarget(sl::kWizard, 8, 10) == L::Engine);
+    Check("learn wizard 10 (index 9) stored", sl::LearnTarget(sl::kWizard, 9, 10) == L::Store);
+    Check("learn wizard 10, max 9: refused", sl::LearnTarget(sl::kWizard, 9, 9) == L::Refuse);
+    Check("learn negative level refused", sl::LearnTarget(sl::kWizard, -1, 10) == L::Refuse);
+    Check("learn innate engine", sl::LearnTarget(sl::kInnate, 5, 10) == L::Engine);
+    Check("learn huge level refused", sl::LearnTarget(sl::kPriest, 1 << 20, 99) == L::Refuse);
+}
+
+void ClassLists()
+{
+    Check("alignment: evil-excluded spell, LG ok", sl::UsableByAlignment(0x02, 0x11));
+    Check("alignment: evil-excluded spell, CE refused", !sl::UsableByAlignment(0x02, 0x33));
+    Check("alignment: lawful-excluded spell, LN refused", !sl::UsableByAlignment(0x10, 0x12));
+    Check("alignment: LC-neutral excluded, TN refused", !sl::UsableByAlignment(0x20, 0x22));
+    sl::SplInfo s;
+    s.notUsable = 0x80000000u;  // no druids
+    Check("cleric learns a cleric-only spell", sl::PriestAutoUsable(s, 3, 0x11));
+    Check("druid does not", !sl::PriestAutoUsable(s, 11, 0x22));
+    Check("cleric/ranger does (cleric part)", sl::PriestAutoUsable(s, 18, 0x22));
+    Check("mage does not", !sl::PriestAutoUsable(s, 1, 0x22));
+    s.notUsable = 0x40000000u;  // no clerics
+    Check("ranger learns a druid spell", sl::PriestAutoUsable(s, 12, 0x22));
+    Check("sorcerer pick: plain spell", sl::PickUsable(s, false, 0x22));
+    s.notUsable = 0x4000u;
+    Check("sorcerer pick: 0x4000 spell refused", !sl::PickUsable(s, false, 0x22));
+    s.notUsable = 0x80000000u;
+    Check("shaman pick: druid-excluded spell refused", !sl::PickUsable(s, true, 0x22));
+    const std::vector<std::string> n10 = sl::NumberedNames(sl::kWizard, 10);
+    Check("numbered names wizard 10", n10.size() == 99 && n10.front() == "SPWI1001" && n10.back() == "SPWI1099");
+    Check("numbered names priest 8", sl::NumberedNames(sl::kPriest, 8).front() == "SPPR801");
+    Check("numbered names refuse 100", sl::NumberedNames(sl::kWizard, 100).empty());
+    const sl::Table2da kn = sl::Parse2da("2DA V1.0\n0\n   1 9 10\n19 5 4 0\n20 5 4 2\n21 5 5 3\n");
+    Check("picks: level 10 at 19->20", sl::NewPicks(kn, 10, 20, 19) == 2);
+    Check("picks: level 9 at 20->21", sl::NewPicks(kn, 9, 21, 20) == 1);
+    Check("picks: missing column 11", sl::NewPicks(kn, 11, 21, 20) == 0);
+    Check("picks: missing row 40", sl::NewPicks(kn, 10, 40, 21) == -3);
+    std::vector<std::uint8_t> spl(0x72, 0);
+    std::memcpy(spl.data(), "SPL V1  ", 8);
+    sl::Wr16(spl.data(), 0x1c, 1);
+    sl::Wr32(spl.data(), 0x34, 10);
+    std::memcpy(spl.data() + 0x3a, "xwi10c\0\0", 8);
+    sl::SplInfo got;
+    Check("SPL header parsed", sl::ParseSpl(spl.data(), spl.size(), got) && got.type == 1 && got.level == 10 && got.icon == "XWI10C");
+    Check("short SPL refused", !sl::ParseSpl(spl.data(), 0x40, got));
+}
+
 int main(int argc, char** argv)
 {
+    Learning();
+    ClassLists();
     Synthetic();
     Casting();
     SlotsAndHla();

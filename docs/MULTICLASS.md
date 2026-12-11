@@ -157,7 +157,9 @@ sorcerer part's kit goes in the creature (specialist schools read it). The engin
 level for any creature kit other than none (`CRuleTables::GetMaxMemorizedSpellsMage`), so with a wizard part that has
 no kit the creature keeps no kit; without a wizard part, the first part's kit goes there. The other kits go in LOCALS
 `IEXMCKIT2` / `IEXMCKIT3` (KITLIST rows). Class abilities (CLAB), item and kit usability (`GetKitMask`) and the record
-screen lines read each part's kit. A game multiclass without those LOCALS (the game's NPCs) gets the engine's answers
+screen lines read each part's kit. So do high level abilities: a game multiclass reads its own LU table (LUMT0...)
+whatever its kits, and a part whose kit has a table of its own (LUABBR: SHADOWDANCER Th4, SWASHBUCKLER Th1) swaps the
+rows of its class's table for the kit's (`KitPartsAbilities`, src/core/multiclass_rules.cpp). A game multiclass without those LOCALS (the game's NPCs) gets the engine's answers
 unchanged. Weapon proficiencies of a game multiclass stay the engine's (its WEAPPROF multiclass column).
 
 Kits of a whole game multiclass (none in the game; mods add them to the multiclass's KITTABLE row, such as Artisan's

@@ -31,13 +31,16 @@ constexpr int kMaxLevel[3] = {0, 7, 9};
 // A resref as the engine stores it (CResRef: 8 upper-case chars, zero padded; all zero = empty).
 using Res = std::uint64_t;
 
-std::vector<Res> g_lists[3][10];  // [type][level]
+// Lists go past the engine's levels (1-99): Extra Spell Levels reads them for wizard 10+ / priest 8+
+// (spell_levels.cpp "Class spells"); the engine itself only ever asks levels 1-9 / 1-7.
+constexpr int kListMax = 99;
+std::vector<Res> g_lists[3][kListMax + 1];  // [type][level]
 
 std::vector<Res>* List(int type, int level)
 {
     if (type != kPriest && type != kWizard)
         return nullptr;
-    if (level < 1 || level > kMaxLevel[type])
+    if (level < 1 || level > kListMax)
         return nullptr;
     return &g_lists[type][level];
 }
@@ -88,7 +91,9 @@ NumFn g_numPriest = nullptr;
 // whatever their bound is.
 Res Original(int type, const void* rules, int level, int index)
 {
-    if (index < 0 || index > 98)
+    // A level past the engine's books (a caller asking about an extra spell level) would format
+    // "SPWI10nn" + NUL, 9 bytes, into the getter's 8-byte buffer: never asked, empty.
+    if (index < 0 || index > 98 || level < 1 || level > kMaxLevel[type])
         return 0;
 #if defined(_WIN32)
     Res r = 0;
@@ -380,7 +385,7 @@ std::vector<Res>* ArgList(lua_State* L, const char* fn)
 {
     std::vector<Res>* list = List(ArgInt(L, 1), ArgInt(L, 2));
     if (!list)
-        LuaError(L, "%s: type 1 (priest, levels 1-7) or 2 (wizard, levels 1-9) and a level expected", fn);
+        LuaError(L, "%s: type 1 (priest) or 2 (wizard) and a level 1-99 expected", fn);
     return list;
 }
 
@@ -450,7 +455,7 @@ int LuaClear(lua_State* L)
 {
     const int type = ArgInt(L, 1), level = ArgInt(L, 2);
     for (int t = kPriest; t <= kWizard; ++t)
-        for (int l = 1; l <= kMaxLevel[t]; ++l)
+        for (int l = 1; l <= kListMax; ++l)
             if ((type == 0 || type == t) && (level == 0 || level == l))
                 g_lists[t][l].clear();
     return 0;
@@ -463,6 +468,15 @@ void Register(lua_State* L, const char* name, lua_CFunction fn)
 }
 
 } // namespace
+
+std::vector<std::string> SpellListEntries(int splType, int level)
+{
+    std::vector<std::string> out;
+    if (const std::vector<Res>* list = List(splType, level))
+        for (Res r : *list)
+            out.push_back(ResText(r));
+    return out;
+}
 
 void InstallSpellListHooks()
 {

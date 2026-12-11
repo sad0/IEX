@@ -432,8 +432,109 @@ inline int CellInt(const std::string* cell, int fallback = 0)
     return end && end != cell->c_str() ? static_cast<int>(v) : fallback;
 }
 
-// Where an HLA spell goes with install option 1 (IEXHLA.2DA MODE 1): a wizard SPL of level 9 -> wizard level 10, a
-// priest SPL of level 7 -> priest level 8 (level indexes 9 / 7); anything else stays with the engine. SPL header: type
+// A spell learned through the engine (CGameSprite::AddKnownSpell / AddKnownSpellPriest / AddKnownSpellMage: opcode
+// 147, AddSpecialAbility, cheats) at a 0-based level the engine has no list for goes to the IEX storage, up to the
+// configured maximum (1-based, IEXSPLVL.2DA / HLA install). Engine magic types: 0 priest, 1 wizard. A negative level
+// or one past the maximum is refused (no engine call either: the engine would index past its arrays).
+enum class Learn { Engine, Store, Refuse };
+inline Learn LearnTarget(std::uint16_t type, int levelIndex, int maxLevel)
+{
+    if (type != kPriest && type != kWizard)
+        return Learn::Engine;
+    if (levelIndex < 0)
+        return Learn::Refuse;
+    if (!IsExtra(type, static_cast<std::uint16_t>(levelIndex > 0xffff ? 0xffff : levelIndex)))
+        return Learn::Engine;
+    return levelIndex < maxLevel ? Learn::Store : Learn::Refuse;
+}
+
+// ---- Class spells past the engine's levels (item 2: priests' automatic spells, sorcerer / shaman picks) ----------
+// SPL V1 header fields the class lists need.
+struct SplInfo {
+    std::uint16_t type = 0;        // 0x1c: 1 wizard, 2 priest
+    std::uint32_t level = 0;       // 0x34
+    std::uint32_t notUsable = 0;   // 0x1e: exclusion flags (alignment bits 0x01-0x20, 0x4000 generalist / true class,
+                                   //       0x40000000 cleric, 0x80000000 druid)
+    std::uint32_t name = 0, desc = 0;  // 0x08, 0x50 strrefs
+    std::string icon;              // 0x3a spellbook icon
+};
+inline bool ParseSpl(const std::uint8_t* spl, std::size_t size, SplInfo& out)
+{
+    if (!spl || size < 0x72 || std::memcmp(spl, "SPL ", 4) != 0)
+        return false;
+    out.type = Rd16(spl, 0x1c);
+    out.level = Rd32(spl, 0x34);
+    out.notUsable = Rd32(spl, 0x1e);
+    out.name = Rd32(spl, 0x08);
+    out.desc = Rd32(spl, 0x50);
+    out.icon = ResUpper(spl + 0x3a);
+    return true;
+}
+// Storage type (0 priest, 1 wizard) <-> SPL header type (2 priest, 1 wizard).
+inline std::uint16_t SplTypeOf(std::uint16_t type) { return type == kPriest ? 2 : 1; }
+
+// CRuleTables::IsUsableByAlignment: alignment byte 0x11 LG .. 0x33 CE.
+inline bool UsableByAlignment(std::uint32_t flags, std::uint8_t al)
+{
+    const int lc = al >> 4, ge = al & 0xf;  // 1 lawful / good, 2 neutral, 3 chaotic / evil
+    if ((flags & 0x04) && ge == 1) return false;
+    if ((flags & 0x08) && ge == 2) return false;
+    if ((flags & 0x02) && ge == 3) return false;
+    if ((flags & 0x10) && lc == 1) return false;
+    if ((flags & 0x20) && lc == 2) return false;
+    if ((flags & 0x01) && lc == 3) return false;
+    return true;
+}
+
+// Who gets which list. CGameSprite::AddNewSpellsPriest: cleric spells for clerics (and
+// paladins), druid spells for druids and rangers, by the SPL's cleric / druid exclusion bits and alignment.
+// UpdateChooseMagePanel: a sorcerer is only barred by the 0x4000 bit; a shaman by bit
+// 31 and alignment. Class ids: CLASS.IDS.
+enum class Caster { None, PriestAuto, Sorcerer, Shaman };
+inline bool ClericClass(std::uint8_t c) { return c == 3 || c == 6 || c == 8 || c == 14 || c == 15 || c == 17 || c == 18; }
+inline bool DruidClass(std::uint8_t c) { return c == 11 || c == 12 || c == 16 || c == 18; }
+inline bool PriestAutoUsable(const SplInfo& s, std::uint8_t cls, std::uint8_t al)
+{
+    if (!UsableByAlignment(s.notUsable, al))
+        return false;
+    return (ClericClass(cls) && !(s.notUsable & 0x40000000u)) || (DruidClass(cls) && !(s.notUsable & 0x80000000u));
+}
+inline bool PickUsable(const SplInfo& s, bool shaman, std::uint8_t al)
+{
+    if (shaman)
+        return !(s.notUsable & 0x80000000u) && UsableByAlignment(s.notUsable, al);
+    return !(s.notUsable & 0x4000u);
+}
+
+// Candidate names of the class list of a type and level: <prefix><level><nn>, nn 01-99 (SPWI1001... still fit the
+// 8 characters of a resref up to level 99), as the engine's SPWI<level><nn> for its own levels.
+inline std::vector<std::string> NumberedNames(std::uint16_t type, int level)
+{
+    std::vector<std::string> out;
+    if (level < 1 || level > 99)
+        return out;
+    char buf[16];
+    for (int n = 1; n <= 99; ++n) {
+        std::snprintf(buf, sizeof(buf), "%s%d%02d", type == kPriest ? "SPPR" : "SPWI", level, n);
+        out.emplace_back(buf);
+    }
+    return out;
+}
+
+// New picks of a sorcerer / shaman at a spell level: the known-spells table (SPLSRCKN / SPLSHMKN: rows = caster
+// level, columns = spell level) at the new level minus at the previous one (CScreenCreateChar::ShowNextSpellScreen,
+// the engine's rule). A missing column or row counts 0.
+inline int NewPicks(const Table2da& known, int spellLevel, int casterNow, int casterBefore)
+{
+    const std::string col = std::to_string(spellLevel);
+    const int now = CellInt(known.At(std::to_string(casterNow), col));
+    const int before = casterBefore > 0 ? CellInt(known.At(std::to_string(casterBefore), col)) : 0;
+    return now - before;
+}
+
+// Where an HLA spell goes with install option 1 (IEXHLA.2DA MODE 1): a wizard SPL of level 9 or 10 (the install moves
+// the HLA spells' header to 10) -> wizard level 10, a priest SPL of level 7 or 8 -> priest level 8 (level indexes 9 /
+// 7); anything else stays with the engine. SPL header: type
 // WORD at 0x1c (1 wizard, 2 priest), level DWORD at 0x34.
 inline bool HlaTarget(const std::uint8_t* spl, std::size_t size, std::uint16_t& type, std::uint16_t& levelIndex)
 {
@@ -441,12 +542,12 @@ inline bool HlaTarget(const std::uint8_t* spl, std::size_t size, std::uint16_t& 
         return false;
     const std::uint16_t splType = Rd16(spl, 0x1c);
     const std::uint32_t level = Rd32(spl, 0x34);
-    if (splType == 1 && level == 9) {
+    if (splType == 1 && (level == 9 || level == 10)) {
         type = kWizard;
         levelIndex = 9;
         return true;
     }
-    if (splType == 2 && level == 7) {
+    if (splType == 2 && (level == 7 || level == 8)) {
         type = kPriest;
         levelIndex = 7;
         return true;
@@ -454,11 +555,108 @@ inline bool HlaTarget(const std::uint8_t* spl, std::size_t size, std::uint16_t& 
     return false;
 }
 
-// Spell level protections: the engine checks levels 0..9 only; with the option on a spell of level 10..kMaxSpellLevel
-// is checked as level 9. Larger values are not spell levels (left alone).
+// Spell level protections: the engine checks levels 0..9 only. A spell of level 10..kMaxSpellLevel is checked by IEX
+// against the protections of its own level (item 3). Larger values are not spell levels (left alone).
 constexpr std::uint32_t kProtectionMaxLevel = 9;
 constexpr std::uint32_t kMaxSpellLevel = 99;
 inline bool ProtectionLevelClamped(std::uint32_t level) { return level > kProtectionMaxLevel && level <= kMaxSpellLevel; }
+
+// Spell numbers past the engine's levels (item 4): the engine's number is type + SPL level * 100 + the last two
+// characters (EncodeSpell), so a wizard 10+ spell lands in the innate range and a priest 10+ one in the wizard range.
+// IEX numbers: SPPR spells of level 10..99 = 10000 + level * 100 + nn (11000..19999), SPWI spells of level 10..99 =
+// 20000 + level * 100 + nn (21000..29999); DecodeSpell gives back SPPR<level><nn> / SPWI<level><nn>. Priest levels 8
+// and 9 keep the engine's numbers (18nn / 19nn: SPPR8nn / SPPR9nn decode right). Anything else: the engine's rules.
+constexpr int kPriestNumberBase = 10000;
+constexpr int kWizardNumberBase = 20000;
+inline int ExtraSpellNumber(const char* res, int level)
+{
+    if (!res || level < 10 || level > 99)
+        return 0;
+    char up[9] = {};
+    std::size_t n = 0;
+    for (; n < 8 && res[n]; ++n)
+        up[n] = static_cast<char>(res[n] >= 'a' && res[n] <= 'z' ? res[n] - 'a' + 'A' : res[n]);
+    if (n < 4 || up[0] != 'S' || up[1] != 'P')
+        return 0;
+    int base = 0;
+    if (up[2] == 'P' && up[3] == 'R')
+        base = kPriestNumberBase;
+    else if (up[2] == 'W' && up[3] == 'I')
+        base = kWizardNumberBase;
+    else
+        return 0;
+    // the engine's sscanf("%d") of the last two characters
+    int nn = 0;
+    const char* last = n >= 2 ? up + n - 2 : up;
+    if (last[0] >= '0' && last[0] <= '9')
+        nn = last[1] >= '0' && last[1] <= '9' ? (last[0] - '0') * 10 + (last[1] - '0') : last[0] - '0';
+    else if ((last[0] == '-' || last[0] == '+') && last[1] >= '0' && last[1] <= '9')
+        nn = last[0] == '-' ? -(last[1] - '0') : last[1] - '0';
+    return base + level * 100 + nn;
+}
+// IEX number -> resref ("" = not an IEX number)
+inline std::string ExtraSpellResref(int id)
+{
+    const char* prefix = nullptr;
+    int rest = 0;
+    if (id >= kPriestNumberBase + 1000 && id < kPriestNumberBase + 10000)
+        prefix = "SPPR", rest = id - kPriestNumberBase;
+    else if (id >= kWizardNumberBase + 1000 && id < kWizardNumberBase + 10000)
+        prefix = "SPWI", rest = id - kWizardNumberBase;
+    if (!prefix)
+        return std::string();
+    return std::string(prefix) + std::to_string(rest);
+}
+
+// The level protections a creature has against one level 10+, from its active effects (the engine's own opcodes,
+// carried on past level 9): op102 parameter 1 = level (immunity), op199 parameter 1 = level (reflection), op200
+// (turning) / op201 (deflection) / op259 (trap): parameter 2 = level, parameter 1 = levels left (active from 1; the
+// last effect gives the count, as the engine's ApplyEffect order). Delayed effects (timing 3..8) are not active yet.
+struct ProtEffect {
+    std::uint32_t id = 0;
+    std::int32_t amount = 0;
+    std::uint32_t flags = 0;
+    std::uint32_t timing = 0;
+};
+struct LevelProtections {
+    bool immune = false, reflect = false;
+    bool turn = false, deflect = false, trap = false;
+    std::int32_t turnCount = 0, deflectCount = 0, trapCount = 0;
+    bool Any() const { return immune || reflect || turn || deflect || trap; }
+};
+inline LevelProtections ProtectionsAt(const std::vector<ProtEffect>& effects, std::uint32_t level)
+{
+    LevelProtections p;
+    for (const ProtEffect& e : effects) {
+        if (e.timing >= 3 && e.timing <= 8)
+            continue;
+        switch (e.id) {
+        case 102:
+            if (e.amount >= 0 && static_cast<std::uint32_t>(e.amount) == level)
+                p.immune = true;
+            break;
+        case 199:
+            if (e.amount >= 0 && static_cast<std::uint32_t>(e.amount) == level)
+                p.reflect = true;
+            break;
+        case 200:
+            if (e.flags == level && e.amount >= 1)
+                p.turn = true, p.turnCount = e.amount;
+            break;
+        case 201:
+            if (e.flags == level && e.amount >= 1)
+                p.deflect = true, p.deflectCount = e.amount;
+            break;
+        case 259:
+            if (e.flags == level && e.amount >= 1)
+                p.trap = true, p.trapCount = e.amount;
+            break;
+        default:
+            break;
+        }
+    }
+    return p;
+}
 
 // Opcodes 42 (wizard) / 62 (priest) on the extra levels, the engine's rules carried on past 9 / 7
 // (CGameEffectSpellMemorizationMage / Cleric::ApplyEffect, parameter 1 = amount, parameter 2 = flags):

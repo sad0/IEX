@@ -292,6 +292,20 @@ private:
 
 // While alive, the creature's CRE kit is the kit of its part `sub` (PartKit), so engine text built from the CRE kit
 // (CGameSprite::GetExperienceEntry -> CRuleTables::GetClassStringMixed) names that part's kit. Restored on exit.
+// While alive, the creature's CRE kit is `kit` (KIT_TRUECLASS | KITLIST row, or the engine's old mage bits). Restored
+// on exit.
+class CreKitScope {
+public:
+    CreKitScope(void* sprite, std::uint32_t kit);
+    ~CreKitScope();
+    CreKitScope(const CreKitScope&) = delete;
+    CreKitScope& operator=(const CreKitScope&) = delete;
+
+private:
+    Word sprite_ = 0;
+    std::uint16_t upper_ = 0, lower_ = 0;
+};
+
 class PartKitScope {
 public:
     PartKitScope(void* sprite, std::uint8_t sub);
