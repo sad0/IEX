@@ -3,6 +3,8 @@
 # the vanilla Linux BG2EE 2.7.3 test game with IEX files, IEXMULTI.2DA, the probe tools/actionbar/probe/ab_body.lua
 # and the "Chapter 1 Start" save as "ABAR". See docs/ACTIONBAR.md.
 #   bash tools/actionbar/run_linux.sh <outdir> [libiex build folder]
+# AB_PROBE=<file> runs another probe body (tools/actionbar/probe/qs_body.lua: quick spells + mods' listeners for parts).
+# AB_BASE / AB_COPY / AB_KEEP_MODS=1: a modded install instead (op214-uipp: Bubb's Spell Menu Extended + Infinity UI++).
 . "$(cd "$(dirname "$0")" && pwd)/../linux/env.sh"
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -10,7 +12,7 @@ OUTD="$1"
 BUILD="${2:-$IEX_BUILD_ROOT/actionbar}"
 BASE="${AB_BASE:-$IEX_DATA/testgame/bg2ee-linux-2.7.3}"
 SAVE="000000007-Chapter 1 Start"
-COPY="$IEX_GAMES/actionbar"
+COPY="${AB_COPY:-$IEX_GAMES/actionbar}"
 NAME="Baldur's Gate II - Enhanced Edition (IEX actionbar linux)"
 DOCS="$HOME/.local/share/$NAME"
 TIMEOUT="${AB_TIMEOUT:-600}"
@@ -37,14 +39,15 @@ mkdir -p "$OUTD"
 cd "$COPY" || exit 1
 [ -f steam_appid.txt ] && mv -f steam_appid.txt steam_appid.txt.disabled
 mkdir -p override override_off IEX/engine
-for f in override/M_*.lua; do
+# AB_KEEP_MODS=1 keeps the base game's mods' M_*.lua (AB_BASE = a modded install, AB_COPY = its own copy folder).
+[ "${AB_KEEP_MODS:-0}" = 1 ] || for f in override/M_*.lua; do
     case "$f" in override/M_AB.lua) ;; *) [ -f "$f" ] && mv -f "$f" override_off/ ;; esac
 done
 cp "$SRC/weidu/IEX/multiclass/iexmulti.2da" override/IEXMULTI.2DA
 cp "$BUILD/libiex.so" .
 cp "$SRC"/lua/*.lua IEX/ && cp "$SRC"/engine/*.iexd IEX/engine/ && cp "$SRC"/ui/*.menu override/
 cp "$SRC/tools/linux/iex-launch.sh" .
-python3 -I - "$SRC/tools/actionbar/probe/ab_body.lua" override/M_AB.lua <<'PY'
+python3 -I - "${AB_PROBE:-$SRC/tools/actionbar/probe/ab_body.lua}" override/M_AB.lua <<'PY'
 import sys
 body = open(sys.argv[1]).read()
 open(sys.argv[2], 'w').write("local src = [==========[\n" + body + "\n]==========]\n"

@@ -19,6 +19,23 @@ go to quick item slot 3, then quick item slot 2 (bar slots 10 and 9). The Use It
 
 Reported by Crack Baby (Discord, 2026-12-10): Cleric/Mage/Thief had no Stealth button.
 
+## Mods' class bar listeners (multiclass parts)
+
+Mods add buttons per class bar and kit with `EEex_Actionbar_AddListener` (Shadow Magic: Stealth in slot 5 of the mage
+bar, state 1, when `getActiveStats().m_nKit` is Shadow Adept / Shadow Disciple; Artisan's Kitpack, Tactics Remix...).
+Those tests never matched an IEX class (state 112) nor a part's kit kept outside the CRE header (LOCALS
+`IEXMCKIT2` / `IEXMCKIT3`). `lua/IEX_ActionbarParts.lua` runs the mods' listeners (not IEX's own) once per part, with
+that part's single class bar (state and button kinds) and its kit (`m_nKit` of both stat blocks, CRE kit words), then
+puts everything back; state changes a listener asks for meanwhile are ignored.
+
+- IEX class: every part. Buttons a listener adds count as class buttons (placed and overflowed as above); a class
+  button a listener takes away goes only when no other part's bar has it.
+- Engine multiclass: only the parts whose kit is not the CRE kit (IEX Free Kits); added buttons go to an empty class
+  slot, then quick item slots 3 and 2. The CRE-kit part already got the mods' listeners on the real bar.
+- `IEX_Multiclass_PartKits(sprite)` -> `{ {class, kit}, ... }` gives the part kits (format of `m_nKit`).
+
+Reported by twicetested.444 (Discord, 2026-12-12): no Hide button for a Shadow Adept (Shadow Magic) with IEX.
+
 ## Customizable action bar (option, off by default)
 
 Options > Multiclasses > **Customizable Action Bar** (Baldur.lua `[IEX] 'Custom Action Bar'`, 0 / 1, read at each

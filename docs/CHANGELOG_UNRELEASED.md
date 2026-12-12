@@ -89,6 +89,13 @@ New:
 
 Fixed:
 
+- **Quick spells chosen from Bubb's Spell Menu** (Windows + Linux): the slot stayed empty. The engine's tolua
+  registration replaced the global `CInfButtonArray` table, so `EEex_CInfButtonArray.SetQuickSlot` failed; IEX's
+  static engine functions are now put back after it (`IEX_RestoreMethodTables`). Reported by twicetested.444.
+- **Mods' action bar buttons for multiclasses** (Windows + Linux): kit buttons that mods add through EEex action bar
+  listeners (Shadow Magic's Hide / Move Silently for Shadow Adept and Shadow Disciple, Artisan's Kitpack, Tactics
+  Remix) now show on IEX classes and on a multiclass part whose kit is kept by IEX (each part's bar and kit are shown
+  to the mods' listeners). See docs/ACTIONBAR.md. Reported by twicetested.444.
 - **Extended stats (opcode 401) in script and dialogue checks**: `CheckStat`, `CheckStatGT` and `CheckStatLT` read 0
   for every X-STATS.2DA stat under IEX (EEex patches the engine's stat read, IEX only did it for SPLPROT.2DA rows), so
   any mod checking such a stat in a dialogue or script failed, whatever the class: Shadow Magic's

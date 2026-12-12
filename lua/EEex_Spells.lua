@@ -34,9 +34,15 @@ end
 
 -- Static functions of CInfButtonArray under their EEex table name.
 EEex_CInfButtonArray = EEex_CInfButtonArray or {}
+-- The engine's tolua registration replaces the global CInfButtonArray table after IEX bound its static records
+-- (IEX_RestoreMethodTables puts them back): the record is kept from load time too, so the call never depends on the
+-- global table (Bubb's Spell Menu quick spells left the slot empty under IEX 0.6.6).
+local nativeSetQuickSlot = type(CInfButtonArray) == 'table' and rawget(CInfButtonArray, 'SetQuickSlot') or nil
 -- SetQuickSlot(buttonData, slot, kind): kind 1 = quick weapon, 2 = quick spell, 3 = quick item (engine numbering).
 function EEex_CInfButtonArray.SetQuickSlot(data, slot, kind)
-	return CInfButtonArray.SetQuickSlot(data, slot, kind)
+	local fn = type(CInfButtonArray) == 'table' and rawget(CInfButtonArray, 'SetQuickSlot') or nativeSetQuickSlot
+	if not fn then error('EEex_CInfButtonArray.SetQuickSlot: CInfButtonArray::SetQuickSlot is not bound', 2) end
+	return fn(data, slot, kind)
 end
 
 -- Action bar button kinds under the engine class name (CButtonType.NONE...), same numbers as

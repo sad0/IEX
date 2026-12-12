@@ -1013,12 +1013,16 @@ local B = { SONG = 2, CAST = 3, FIND_TRAPS = 4, GUARD = 7, STEALTH = 11, THIEVIN
 	QUICK_WEAPON4 = 30, NONE = 100 }
 local STATE_CONTROLLED = 112
 
--- The 12 button kinds of an IEX class bar (index 0-11), from its parts (CLASS.IDS values).
-function IEXMC_BarButtons(parts)
+-- The 12 button kinds of an IEX class bar (index 0-11), from its parts (CLASS.IDS values). `changes` (optional,
+-- lua/IEX_ActionbarParts.lua): what mods' action bar listeners do to the parts' own bars, { add = {kinds},
+-- remove = {kind = true} }: added kinds count as class buttons (after the class's own), removed class buttons go.
+function IEXMC_BarButtons(parts, changes)
 	local has = {}
 	for _, p in ipairs(parts) do has[p] = true end
 	local special = {}
+	local removed = changes and changes.remove or {}
 	local function add(kind)
+		if removed[kind] then return end
 		for _, k in ipairs(special) do if k == kind then return end end
 		special[#special + 1] = kind
 	end
@@ -1027,8 +1031,24 @@ function IEXMC_BarButtons(parts)
 	if has[4] or has[5] then add(B.THIEVING) end
 	if has[3] or has[6] then add(B.TURN_UNDEAD) end
 	if has[4] or has[12] or has[20] then add(B.STEALTH) end
+	-- Kinds a mod's listener gives a part (Shadow Magic: Stealth for a Shadow Adept), unless the bar has them
+	-- anyway (talk, quick weapons 1-2, use item, quick items, special abilities, cast spell / quick spells of a
+	-- caster, quick weapons 3-4 / guard of a fighter are placed below).
+	local FIXED = { [5] = true, [B.QUICK_WEAPON1] = true, [B.QUICK_WEAPON2] = true, [14] = true, [21] = true,
+		[22] = true, [23] = true, [10] = true }
+	for _, k in ipairs(changes and changes.add or {}) do
+		if not FIXED[k] and k ~= B.NONE then add(k) end
+	end
 	local caster = has[1] or has[3] or has[5] or has[6] or has[11] or has[12] or has[19] or has[21]
 	local fighter = has[2] or has[6] or has[12] or has[20]
+	-- an added kind that the fill below gives this class anyway is not a class button
+	for i = #special, 1, -1 do
+		local k = special[i]
+		if (caster and (k == B.CAST or k == B.QUICK_SPELL1 or k == B.QUICK_SPELL2 or k == 26)) or
+			(fighter and (k == B.QUICK_WEAPON3 or k == B.QUICK_WEAPON4 or k == B.GUARD)) then
+			table.remove(special, i)
+		end
+	end
 	-- More class buttons than class slots (26 classes: Cleric/Mage/Thief, Thief/Bard...): as the vanilla
 	-- Cleric/Thief bar, Thieving gives way first; the buttons left over go to quick item slots 3 then 2 (slots 10
 	-- and 9; the Use Item button still lists those items).
@@ -1069,11 +1089,24 @@ local function onBarState(_, state)
 	local ok, cls = pcall(function() return sprite.m_typeAI.m_Class end)
 	local parts = ok and IEX_Multiclass_SubClasses(cls)
 	if not parts then return end
-	local bar = IEXMC_BarButtons(parts)
+	-- mods' listeners for the parts' own bars and kits (lua/IEX_ActionbarParts.lua)
+	local changes
+	if IEXAP_Passes and IEXAP_Merge then
+		local okP, passes = pcall(IEXAP_Passes, sprite, true)
+		if okP and passes then
+			local add, remove = IEXAP_Merge(passes)
+			changes = { add = add, remove = remove }
+		elseif not okP and IEX_Log then
+			IEX_Log('[multiclass] action bar parts: ' .. tostring(passes))
+		end
+	end
+	local bar = IEXMC_BarButtons(parts, changes)
 	for index = 0, 11 do EEex_Actionbar_SetButton(index, bar[index]) end
 end
 
 if not M.barListener and EEex_Actionbar_AddListener then
 	M.barListener = true
 	EEex_Actionbar_AddListener(onBarState)
+	M.barListenerFn = onBarState
 end
+if IEXAP_MarkInternal and M.barListenerFn then IEXAP_MarkInternal(M.barListenerFn) end

@@ -175,6 +175,8 @@ void CareerClassName(const void* rules, std::uint8_t cls, std::uint32_t kit, uns
 bool CareerLevelUpRow(const void* rules, std::uint8_t sub, int classes, char* out, std::size_t size);
 // IEX_Sprite_GetExperience (multiclass_sprite.cpp).
 int LuaSpriteExperience(lua_State* L);
+// IEX_Multiclass_PartKits (multiclass_sprite.cpp).
+int LuaPartKits(lua_State* L);
 // Career sites installed (IEX_Career_API).
 bool CareerAvailable();
 // IEX_Career_Relevel (multiclass_sprite.cpp) and the hooked CRuleTables::GetNextLevel / GetTHAC0 it calls.

@@ -327,6 +327,16 @@ check(bar({ 3, 1, 4 }) == '5 27 28 4 13 11 3 14 21 22 12 10', 'cleric/mage/thief
 check(bar({ 4, 5 }) == '5 27 28 2 4 11 3 14 21 22 12 10', 'thief/bard bar: ' .. bar({ 4, 5 }))
 check(bar({ 3, 20, 5 }) == '5 27 28 2 4 13 3 14 21 12 11 10', 'cleric/monk/bard bar: ' .. bar({ 3, 20, 5 }))
 check(bar({ 20, 5 }) == '5 27 28 2 4 11 3 14 21 22 12 10', 'monk/bard bar: ' .. bar({ 20, 5 }))
+-- mods' listeners for the parts (lua/IEX_ActionbarParts.lua): Shadow Magic's Stealth for a Shadow Disciple
+-- sorcerer part, Tactics Remix taking Turn Undead from the paladin
+local function barc(parts, changes) local b = IEXMC_BarButtons(parts, changes) local t = {} for i = 0, 11 do t[#t + 1] = b[i] end return table.concat(t, ' ') end
+check(barc({ 2, 19 }, { add = { 11 }, remove = { [26] = true } }) == '5 27 28 11 24 25 3 14 21 22 23 10',
+	'fighter/sorcerer + stealth: ' .. barc({ 2, 19 }, { add = { 11 }, remove = { [26] = true } }))
+check(barc({ 2, 19 }, { add = { 24, 3 }, remove = {} }) == bar({ 2, 19 }), 'kinds a caster has anyway are not class buttons')
+check(barc({ 6, 4 }, { add = {}, remove = { [13] = true } }) == '5 27 28 4 12 11 3 14 21 22 23 10',
+	'paladin/thief without turn undead: ' .. barc({ 6, 4 }, { add = {}, remove = { [13] = true } }))
+check(barc({ 3, 1, 4 }, { add = { 2 }, remove = {} }) == '5 27 28 4 13 11 3 14 21 12 2 10',
+	'C/M/T + a fourth class button: overflow to quick items 3 and 2: ' .. barc({ 3, 1, 4 }, { add = { 2 }, remove = {} }))
 -- a mod's kit of a game multiclass inside a 3-class IEX class: fighter/mage kit (K_FM_E row 4) for fighter + mage,
 -- the druid part apart
 do

@@ -153,5 +153,7 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME actionbar_custom COMMAND ${IEX_LUA_EXE} tools/actionbar/test_actionbar.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME actionbar_parts COMMAND ${IEX_LUA_EXE} tools/actionbar/test_actionbar_parts.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

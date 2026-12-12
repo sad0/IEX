@@ -1010,6 +1010,8 @@ void OpenLuaMulticlass(lua_State* L)
     lua.setglobal(L, "IEX_Sprite_GetExperience");
     lua.pushcclosure(L, LuaSubClasses, 0);
     lua.setglobal(L, "IEX_Multiclass_SubClasses");
+    lua.pushcclosure(L, LuaPartKits, 0);
+    lua.setglobal(L, "IEX_Multiclass_PartKits");
     lua.pushcclosure(L, LuaClasses, 0);
     lua.setglobal(L, "IEX_Multiclass_Classes");
     lua.pushcclosure(L, LuaSetMapping, 0);

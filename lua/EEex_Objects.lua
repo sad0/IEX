@@ -17,11 +17,17 @@ EEex_PtrSize = 8
 -- The engine's own tolua userdata (createCharScreen, worldScreen, storeScreen...) read and write their fields like
 -- under EEex (createCharScreen.m_nCurrentStep...); EEex_UDToPtr gives their address (issue IEX #1). The engine
 -- registers its tolua classes again before the game state is initialized: bridged once more then.
-if IEX_BridgeToluaFields then
-	IEX_BridgeToluaFields()
+-- The same registration replaces the global class tables (CInfButtonArray, CInfGame...): IEX's static engine records
+-- (CInfButtonArray.SetQuickSlot) are put back in them (IEX_RestoreMethodTables).
+local function afterToluaRegistration()
+	if IEX_BridgeToluaFields then IEX_BridgeToluaFields() end
+	if IEX_RestoreMethodTables then IEX_RestoreMethodTables() end
+end
+if IEX_BridgeToluaFields or IEX_RestoreMethodTables then
+	afterToluaRegistration()
 	if IEX_AddListener then
 		for _, event in ipairs({ 'MenuMainFileLoaded', 'MenuMainFileReloaded', 'GameStateInitialized' }) do
-			IEX_AddListener(event, function() IEX_BridgeToluaFields() end)
+			IEX_AddListener(event, afterToluaRegistration)
 		end
 	end
 end

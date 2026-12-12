@@ -268,6 +268,43 @@ bool PushNativeMethod(lua_State* L, const char* className, const char* key)
     return false;
 }
 
+// IEX_RestoreMethodTables() -> number of functions put back. The engine registers its tolua classes (CInfGame,
+// CInfButtonArray, CScreenWorld...) after IEX bound its records, and tolua_cclass replaces the global class table
+// with its own: a static record called as Class.Name(...) (CInfButtonArray.SetQuickSlot, Bubb's Spell Menu's quick
+// spells) was then nil. The static records go back into the current global tables, without replacing a function
+// tolua binds under the same name (rawset: a tolua class table's __newindex would recurse).
+int LuaRestoreMethodTables(lua_State* L)
+{
+    int restored = 0;
+    for (Bound& b : g_bound) {
+        if (!b.isStatic)
+            continue;  // methods are reached through objects (IEX objects, tolua userdata via the field bridge)
+        const char* className = b.desc->className.c_str();
+        lua.getglobal(L, className);
+        if (lua.type(L, -1) != LUA_TTABLE) {
+            lua.settop(L, -2);
+            lua.createtable(L, 0, 4);
+            lua.pushvalue(L, -1);
+            lua.setglobal(L, className);
+        }
+        const int global = lua.gettop(L);
+        lua.pushstring(L, b.desc->luaName.c_str());
+        lua.rawget(L, global);
+        const bool missing = lua.type(L, -1) == LUA_TNIL;
+        lua.settop(L, global);
+        if (missing) {
+            lua.pushstring(L, b.desc->luaName.c_str());
+            lua.pushlightuserdata(L, &b);
+            lua.pushcclosure(L, CallNativeMethod, 1);
+            lua.rawset(L, global);
+            ++restored;
+        }
+        lua.settop(L, global - 1);
+    }
+    lua.pushinteger(L, restored);
+    return 1;
+}
+
 void OpenLuaMethods(lua_State* L)
 {
     lua.createtable(L, 0, 8);
@@ -326,6 +363,8 @@ void OpenLuaMethods(lua_State* L)
         ++bound;
     }
     Log("Engine methods bound: %d", bound);
+    lua.pushcclosure(L, LuaRestoreMethodTables, 0);
+    lua.setglobal(L, "IEX_RestoreMethodTables");
 }
 
 } // namespace iex

@@ -7,7 +7,7 @@ struct lua_State;
 
 namespace iex {
 
-constexpr const char* kVersion = "0.6.6";
+constexpr const char* kVersion = "0.6.7";
 
 // Platform layer description of the running game image.
 struct HostInfo {

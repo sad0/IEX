@@ -436,6 +436,32 @@ int LuaSpriteExperience(lua_State* L)
     return 2;
 }
 
+// IEX_Multiclass_PartKits(sprite) -> { {class = <CLASS.IDS part>, kit = <kit>}, ... } in part order, or nil for a
+// class whose kits IEX does not keep one per part (KitPartsOf: an IEX class or one of the engine's multiclasses). kit has the format of CDerivedStats.m_nKit ((CRE upper word << 16) | lower word:
+// KIT_TRUECLASS 0x4000 for none). Lua uses it to show action bar listeners of mods each part's kit
+// (lua/IEX_ActionbarParts.lua).
+int LuaPartKits(lua_State* L)
+{
+    const Word sprite = ToObjectAddress(L, 1);
+    const Row* r = sprite ? KitPartsOf(ClassOfSprite(sprite)) : nullptr;
+    const void* rules = r ? GameRules() : nullptr;
+    if (!rules) {
+        lua.pushnil(L);
+        return 1;
+    }
+    lua.createtable(L, r->count, 0);
+    for (int i = 0; i < r->count; ++i) {
+        const std::uint32_t kit = PartKit(sprite, rules, r->sub[i]);
+        lua.createtable(L, 0, 2);
+        lua.pushinteger(L, r->sub[i]);
+        lua.setfield(L, -2, "class");
+        lua.pushinteger(L, static_cast<lua_Integer>(kit));
+        lua.setfield(L, -2, "kit");
+        lua.rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
 // IEX_Career_Relevel(sprite): the levels the creature's start class gives for its experience, from level 0, and its
 // base THAC0, as CScreenCreateChar::CompleteCharacterClass sets them after the class choice (CScreenCreateCharU3a.cpp
 // :473-495; THAC0 a few lines on). For the creation sprite, once a mod has set career rules after that point (Race &

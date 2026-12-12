@@ -186,8 +186,10 @@ end
 if not A.listenersAdded and EEex_Actionbar_AddListener then
 	A.listenersAdded = true
 	EEex_Actionbar_AddListener(onBarState)
+	A.barListenerFn = onBarState
 	if IEX_NativeHook_AddListener then
 		local ok, why = IEX_NativeHook_AddListener('actionButtonR', onRightClick)
 		if not ok then log('Shift + right click not available: ' .. tostring(why)) end
 	end
 end
+if IEXAP_MarkInternal and A.barListenerFn then IEXAP_MarkInternal(A.barListenerFn) end
