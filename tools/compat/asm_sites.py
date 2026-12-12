@@ -187,6 +187,14 @@ BINDINGS = {
                   'fn': 'SAF_ExtendSongTicks'},
     'SAFSTAB':   {'point': 'backstabMultiplied', 'label': ('SAF-BackstabMultiplier', 0), 'args': ['obj1', 'obj2'],
                   'ret': 'none', 'fn': 'SAF_ApplyHamstring'},
+    # Cleave / Great Cleave: the melee damage effect is marked (m_effectAmount5 'SAF1' / 'SAF2', 'when' = the mod's asm
+    # guard), then its application is watched; the extra strike is IEX_Sprite_WeaponStrike (patched mod)
+    'SAFCLVTAG': {'point': 'meleeWeaponDamage', 'label': ('SAF-CleaveMeleeDamage', 0), 'args': ['obj1', 'obj2', 'obj3'],
+                  'ret': 'none', 'fn': 'SAF_TagMelee'},
+    'SAFCLVPRE': {'point': 'damageApplyBefore', 'label': ('SAF-CleaveDamageStart', 0), 'args': ['obj1', 'obj2'],
+                  'ret': 'none', 'fn': 'SAF_BeforeMeleeDamage', 'when': ['arg1', 'm_effectAmount5', 0x53414631, 0x53414632]},
+    'SAFCLVPOST': {'point': 'damageApplyAfter', 'label': ('SAF-CleaveDamageEnd', 0), 'args': ['obj1', 'obj2'],
+                   'ret': 'none', 'fn': 'SAF_AfterMeleeDamage', 'when': ['arg1', 'm_effectAmount5', 0x53414631, 0x53414632]},
 }
 
 def load_jsonl(path):

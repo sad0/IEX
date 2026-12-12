@@ -6,6 +6,7 @@
 // the sprite hooks), active while a listener exists. Mods reach them through IEX_NativeHook_AddListener or, for
 // EEex_Hook* requests (StickLuaFunctions), through the router (lua/IEX_HookRequests.lua).
 #include "native_stick.h"
+#include "native_hooks_internal.h"
 #include "multiclass.h"
 
 #include "callsite_hook.h"
@@ -104,6 +105,7 @@ thread_local HitCtx* g_hit = nullptr;
 struct DamageCtx {
     Word attacker, target;
     int critical;
+    Word returnAddress = 0;  // the engine instruction after the Damage call (StickDamageReturnAddress)
     bool multiplierSwapped = false;
     std::int16_t savedMultiplier = 0;
     // weapon dice (metamagic.h): the loop being rolled (1 weapon, 2 launcher) and its running totals
@@ -223,6 +225,7 @@ Word HookDamage(Word self, Word weapon, Word launcher, Word ability, Word critic
                 Word target, Word left)
 {
     DamageCtx c{self, target, static_cast<std::int32_t>(critical)};
+    c.returnAddress = IEX_RETURN_ADDRESS();
     DamageCtx* prev = g_damage;
     g_damage = &c;
     const Word r = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word, Word, Word, Word, Word)>(g_damageFn)(
@@ -614,6 +617,11 @@ void OpenLuaStickHooks(lua_State* L)
     OpenLuaMetamagic(L, g_weaponDiceReady);
     OpenLuaHasteLevel(L);
     OpenLuaCasting(L);
+}
+
+std::uintptr_t StickDamageReturnAddress()
+{
+    return g_damage ? g_damage->returnAddress : 0;
 }
 
 void InstallStickHooks()

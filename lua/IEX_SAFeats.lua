@@ -6,10 +6,39 @@ cover by a plain binding. docs/SA_FEATS.md.
   ranged attack within the minimum range. The default keeps the engine's penalty (false); a mod may replace the
   global (Point Blank Shot does). IEX asks it at the native point rangedMeleePenalty (src/core/sa_feats.cpp); item and
   ability are nil there (the engine does not keep them at that place).
+- Cleave / Great Cleave: the router binds the mod's three observers (meleeWeaponDamage, damageApplyBefore /
+  damageApplyAfter with the mod's effect marker as guard); the mod's patched install calls IEX_Sprite_WeaponStrike
+  for the extra strike, EEex.IsImmuneToWeapon (below) and sends the effect with CMessageAddEffect (EEex_TA.lua).
 - Empower Spell bridge: the mod hooks CGameEffectDamage::ApplyEffect right after the dice loop and calls
   SAF_EmpowerRoll(effect, roll) for effects whose source resource starts with SAFP. IEX's effectDice point (opcode 12)
   is that moment; the effect comes from IEX_EffectDice_Effect().
 --]]
+
+-- EEex.IsImmuneToWeapon(attacker, target, slot, item, abilityIndex) -> true when the target's weapon immunities
+-- (opcode 120) stop the item in that slot, as CGameSprite::Swing checks before the damage (src/core/sa_feats.cpp).
+-- Cleave asks it before its extra strike.
+EEex = EEex or {}
+if rawget(EEex, 'IsImmuneToWeapon') == nil and IEX_Sprite_WeaponImmune then
+	function EEex.IsImmuneToWeapon(attacker, target, slot, item, abilityIndex)
+		return IEX_Sprite_WeaponImmune(attacker, target, slot, item) == true
+	end
+end
+
+-- EEex.CanAttackWithLeftHand(sprite) -> true when the creature makes an off-hand attack with its current gear, as
+-- CGameSprite::Swing decides it. EEex.GetWeaponHitChance(attacker, target, item, abilityIndex, left) -> the percentage
+-- of d20 faces with which CGameSprite::Hit hits (5..95 in steps of 5; 100 for an auto-hit ability, a helpless or
+-- time-stopped target), without a roll or side effects; nil when this engine lacks the data. Both native
+-- (src/core/sa_feats.cpp). The mod's enemy Power Attack / Rapid Shot choice (SAF_EnemyModes.lua) asks them.
+if rawget(EEex, 'CanAttackWithLeftHand') == nil and IEX_Sprite_CanAttackWithLeftHand then
+	function EEex.CanAttackWithLeftHand(sprite)
+		return IEX_Sprite_CanAttackWithLeftHand(sprite) == true
+	end
+end
+if rawget(EEex, 'GetWeaponHitChance') == nil and IEX_Sprite_WeaponHitChance then
+	function EEex.GetWeaponHitChance(attacker, target, item, abilityIndex, left)
+		return IEX_Sprite_WeaponHitChance(attacker, target, item, abilityIndex or 0, left and true or false)
+	end
+end
 
 if rawget(_G, 'EEex_Sprite_Hook_ShouldIgnoreMeleeingWithRangedPenalty') == nil then
 	function EEex_Sprite_Hook_ShouldIgnoreMeleeingWithRangedPenalty(sprite, item, ability)

@@ -5,6 +5,7 @@
 #include "damage_listener.h"
 
 #include "engine_types.h"
+#include "hook_points.h"
 #include "iex_core.h"
 #include "log.h"
 #include "lua_api.h"
@@ -13,6 +14,7 @@
 #include "platform_memory.h"
 
 #include <cstring>
+#include <string>
 
 namespace iex {
 
@@ -56,13 +58,34 @@ Word EngineSymbol(const char* name)
     return rva ? EngineImageBase() + rva : 0;
 }
 
+Word ListenApply(Word effect, Word sprite);
+
 // CGameEffectDamage::ApplyEffect(this, sprite) -> int (0: not applied yet).
 Word HookApply(Word effect, Word sprite)
 {
     const auto original = reinterpret_cast<Word (*)(Word, Word)>(g_original);
     MetaBeforeDamageApply(effect);  // elemental substitution of the caster (metamagic.h), listeners or not
-    if (!g_listening || !g_L || !effect || !sprite)
+    if (!effect || !sprite)
         return original(effect, sprite);
+    // Hook points damageApplyBefore / damageApplyAfter (Skills and Abilities' Cleave): every call, as the mod's own
+    // patches at the entry and at the return of the function.
+    const auto push = [&](lua_State* L) {
+        PushObject(L, effect, engineTypes.Get("CGameEffect"));
+        PushObject(L, sprite, engineTypes.Get("CGameSprite"));
+        return 2;
+    };
+    if (hp::Active(hp::kDamageApplyBefore))
+        hp::FireVoid(hp::kDamageApplyBefore, push);
+    const Word result = g_listening && g_L ? ListenApply(effect, sprite) : original(effect, sprite);
+    if (hp::Active(hp::kDamageApplyAfter))
+        hp::FireVoid(hp::kDamageApplyAfter, push);
+    return result;
+}
+
+// The engine call with the "damage dealt" listener (IEX_DamageDealt) around it.
+Word ListenApply(Word effect, Word sprite)
+{
+    const auto original = reinterpret_cast<Word (*)(Word, Word)>(g_original);
     ++g_calls;
     const std::int16_t hpBefore = Read<std::int16_t>(sprite + g_hpOffset);
     const std::int32_t doneBefore = Read<std::int32_t>(effect + g_doneOffset);
@@ -155,6 +178,19 @@ int LuaInfo(lua_State* L)
     return 1;
 }
 
+// damageApplyBefore / damageApplyAfter: the ApplyEffect slot is hooked by the first opcode 12 effect (HookVtable);
+// the points only need that hook (installed already, or still to come).
+bool InstDamageApply(std::string& why, Word, Word)
+{
+    if (!g_ready || (g_tried && !g_original)) {
+        why = g_refused ? g_refused : "damage effect description incomplete";
+        return false;
+    }
+    return true;
+}
+
+bool AvDamageApply() { return g_ready && (!g_tried || g_original != 0); }
+
 } // namespace
 
 void NoteNewEffect(std::uintptr_t effect)
@@ -192,6 +228,8 @@ void InstallDamageListener()
     g_ready = g_hpOffset && g_doneOffset && g_opcodeOffset && engineTypes.Const("CGameEffect.vtable.apply", g_applySlot) &&
               engineTypes.Const("CGameEffect.vtable.copy", g_copySlot) && engineTypes.Symbol(kDamageCopy);
     Log("Damage listener: %s", g_ready ? "waiting for the first opcode 12 effect" : "description incomplete, off");
+    hp::SetInstaller(hp::kDamageApplyBefore, &InstDamageApply, &AvDamageApply);
+    hp::SetInstaller(hp::kDamageApplyAfter, &InstDamageApply, &AvDamageApply);
 }
 
 } // namespace iex

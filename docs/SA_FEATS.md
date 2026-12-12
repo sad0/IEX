@@ -28,6 +28,9 @@ The patch changes two things, and nothing when EEex is installed:
 | Hamstring (`SAF_ApplyHamstring`) | `SAF-BackstabMultiplier` | point `backstabMultiplied` | 0x390e12 (max call) | 0x434841 |
 | Lingering Song (`SAF_ExtendSongTicks`) | `SAF-SongEffectCheck` | point `tickEffectAdd` | 0x1a6e16, 0x387406 (CheckAdd callers) | 0x1efd95, 0x42abbd |
 | Epic creation (`SAF_EpicBridge`) | `SAF-CScreenCreateChar::CompleteCharacterHighLevelAbilities` | `IEX_CreateChar_CompleteHLA(screen, sprite)` | 0x2b3330 | 0x338c60 |
+| Cleave tag (`SAF_TagMelee`) | `SAF-CleaveMeleeDamage` | point `meleeWeaponDamage` | 0x3b92ac (Swing melee Damage call) | 0x44efcb |
+| Cleave kill check (`SAF_Before/AfterMeleeDamage`) | `SAF-CleaveDamageStart` / `SAF-CleaveDamageEnd` | points `damageApplyBefore` / `damageApplyAfter` (guard: effect marker) | ApplyEffect vtable slot | same |
+| Cleave strike (`SAF_CleaveStrike`) | none (JIT under EEex) | `IEX_Sprite_WeaponStrike(attacker, target, item, ability)` | Hit 0x39e090, GetDirection 0x354240, Damage 0x390230 | 0x431800, 0x467190, 0x433290 |
 
 - The labels are in `IEX_LoaderLabels` (lua/IEX_HookRequests.lua): on Windows the mod's pattern is checked at the
   address, on Linux the label is a key that the router knows. The bindings are in `IEX_AsmLabelSites`
@@ -49,9 +52,6 @@ The patch changes two things, and nothing when EEex is installed:
 
 ## Not native (the feat turns itself off)
 
-- **Cleave / Great Cleave**: 5 labels (`SAF-Cleave*`) plus an `EEex_JITNearAsLuaFunction` strike. IEX gives no
-  label, so `EEex_TryLabel` returns nil and the mod disables the feat. A native version needs a "target died, strike
-  the next enemy" point.
 - `EEex_RunWithStack` is missing (logged in IEX/missing_api.txt); MOF_Engine.lua falls back to its own path.
 - `rangedMeleePenalty` passes nil item / ability, and the default hook has no class or item exemptions.
 
@@ -73,7 +73,55 @@ SF_MODE=levelup bash tools/safeats/run_wine.sh "$IEX_GAMES/saf1" w-levelup
 | levelup | fighter +250k XP: chooser opens, pick, cancel (nothing saved), then pick, accept (feat saved) | 10 / 10 | 10 / 10 |
 | epic | +3M XP: same, with an Epic ability through the native HLA picker (Whirlwind Attack) | 14 / 14 | 14 / 14 |
 
-Not tested: Epic character *creation* (the `IEX_CreateChar_CompleteHLA` path), Cleave (off), a real Windows PC,
+Not tested: Epic character *creation* (the `IEX_CreateChar_CompleteHLA` path), a real Windows PC,
 EET. Under Wine the probe waits for "feat system loaded" before loading the save: loading a save in the same frame
 as the main menu (faster than a person can click) makes the game-initialized event come in the world, and the
 feat system's start-up there reads the store screen with no store open (crash in `GetStoreName`).
+
+## Cleave / Great Cleave (2026-12-12)
+
+Needs `tools/morpheus/0008-sa-cleave-iex.patch` on S&A main (a10b92a): `SAF_Catalog.lua` asks only the three
+observer labels when `IEX_Sprite_WeaponStrike` exists, `SAF_CombatFeats.lua` uses it as `SAF_CleaveStrike`. The
+mod's asm guard on its effect marker (`m_effectAmount5` = 'SAF1' / 'SAF2') is the router binding's `when`. IEX also
+gives `EEex.IsImmuneToWeapon` (Swing's weapon immunity check) and sends `CMessageAddEffect` built by Lua
+(`IEX_MessageAddEffect`). Swing's melee Damage call is recognised by its return address (passed down by the stick
+hooks, which chain on the same call sites).
+
+`SF_MODE=cleave`: a fighter with a sword (THAC0 +20, damage +60) among 8 orcs: Linux 14 / 14, Wine 14 / 14
+(2026-12-12, with boot 2/2, combat 8/8, levelup 10/10 on both). Known limit, mod side: the pending strike is dropped
+after 15 ticks and the engine re-evaluates the attacker's effects about every 16 ticks, so a Great Cleave chain can
+stop early in a real fight; the probe forces the re-evaluation to test the chain itself.
+
+## Enemy Power Attack / Rapid Shot: `EEex.CanAttackWithLeftHand`, `EEex.GetWeaponHitChance` (2026-12-12)
+
+S&A's enemy stance choice (`SAF_EnemyModes.lua`, run when an enemy's effect lists are resolved) asks two EEex
+functions that IEX did not have (Lua error `MOF_EnemyModes.lua:161: attempt to call field 'CanAttackWithLeftHand'`
+as soon as an S&A enemy with Power Attack fought). Both are now native (src/core/sa_feats.cpp, engine evidence in its
+header; aliases in lua/IEX_SAFeats.lua):
+
+- `IEX_Sprite_CanAttackWithLeftHand(sprite)` / `EEex.CanAttackWithLeftHand(sprite)`: true when the creature makes an
+  off-hand attack with its current gear, as `CGameSprite::Swing` decides it: a weapon (not a shield) in slot 9 that
+  `DisableOffhand` allows (no two-handed / bow-like / ranged selected weapon), the selected weapon is not a "no
+  off-hand" weapon in the magic slot, and the attacks per round give an off-hand attack (2..5: the last one;
+  2.5..4.5: the last whole one, not at 2.5 with an item in the magic slot; 1 and 1.5: none).
+- `IEX_Sprite_WeaponHitChance(attacker, target, item, abilityIndex, left)` / `EEex.GetWeaponHitChance(...)`: the
+  share of the d20 faces with which `CGameSprite::Hit` hits, x 5 (5..95; 100 for an auto-hit ability, a helpless
+  target or a target in someone else's time stop), with no roll and none of Hit's side effects. Every term of Hit
+  is reproduced in C++ (THAC0 - AC, luck clamp, AC modifier by damage type, HITBONUS, attack of opportunity, berserk,
+  THAC0BONUSRIGHT / LEFT, invisibility both ways with the backstabber's DEXMOD rule, missile range, hated race,
+  selective bonuses / protections, critical hit / miss ranges), calling the engine's own functions (GetAbility,
+  GetCriticalValue, CSelectiveBonusList::GetBonus, GetAIType, GetCanSeeInvisible, GetPersonalSpace) and reading its
+  constants. Deviations: the hand bonuses are those the engine computed for the equipped weapons (as Hit itself
+  does); IEX's own Hit points (hitRoll, toHitTotal, critThreshold, pointBlankDefender, rangedMeleePenalty, the dice
+  stats) and the fixpack's moBackstabDex / moWeaponHand are not applied: it is the stock engine's chance.
+
+`IEX_Sprite_WeaponStrike` takes an optional 5th argument `left` (off-hand Hit and Damage).
+
+`SF_MODE=hitchance` (tools/safeats/probe/sf_body.lua): Player1 with 5 attacks per round fights a still orc; on each
+swing the `hitRoll` point forces the next untested face of that hand, the chance is asked inside that Hit and
+`attackResult` gives the engine's verdict. Cases: one sword, two swords (right and left hand), natural rolls, orc
+AC -8, THAC0 +5: the faces that hit are exactly the top chance / 5 faces. Off hand: false with one sword, a shield,
+a two-handed sword (sword in slot 9), true with two swords. Then `SAF_EnemyModes.update` on an orc with Power Attack:
+no Lua error, and the mod asked `EEex.CanAttackWithLeftHand`. The combat / cleave / hitchance modes also fail on any
+"Enemy feat modes:" error print.
+

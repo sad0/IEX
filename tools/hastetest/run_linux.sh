@@ -10,7 +10,8 @@
 #   DCE_BASE          source game (default $IEX_DATA/testgame/bg2ee-linux-2.7.3)
 #   DCE_STATS_IDS     a STATS.IDS to start from (default: the one in $IEX_DATA/testgame/critcharge-bg2ee/override)
 #   DCE_OBJECT_IDS    an OBJECT.IDS to start from (default: the same folder's object.ids)
-#   HST_ONLY          meta = only the Silent Spell / Distant / Reach / Lingering phase (default: every phase)
+#   HST_ONLY          meta = only the Silent Spell / Distant / Reach / Lingering phase, stats = only the extended
+#                     stats in CheckStat... phase (default: every phase)
 # Guards: private copy (make_copy.py: hardlinks for read-only data only), steam_appid.txt disabled, audio off
 # (OpenAL null backend + volumes 0), no startup movies, own Xvfb display (key events with xdotool --window there),
 # timeout, the probe never saves, only the game and the Xvfb started here are killed.

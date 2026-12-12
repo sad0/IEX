@@ -7,14 +7,34 @@
 IEX_MissingApi = IEX_MissingApi or {}
 IEX_MissingApiOrder = IEX_MissingApiOrder or {}
 
-local function caller()
-	local info = debug and debug.getinfo and debug.getinfo(4, 'Sl')
+local unknownSeen = {}
+local function caller(level)
+	local info = debug and debug.getinfo and debug.getinfo(level or 4, 'Sl')
 	return info and (tostring(info.short_src) .. ':' .. tostring(info.currentline)) or '?'
+end
+
+-- EEex's asm / JIT API, which IEX does not give by design (lua/IEX_HookRequests.lua): for SadoEE (and PartyStash,
+-- part of it) IEX connects each component to a native hook point instead (lua/IEX_NativeHooks.lua, SadoEE bridge),
+-- so these names are not missing for it. They stay undefined (the bridge tests that) but are not listed in
+-- missing_api.txt, which users attach to bug reports (IEX issue #1 listed EEex_JITNear from M_SQATKM.lua).
+local asmApi = { EEex_JITNear = true, EEex_JITNearAsLuaFunction = true, EEex_JITNearAsLabel = true }
+local coveredSeen = {}
+local function coveredBySadoBridge(name, where)
+	local base = name:match('^([%w_]+)')
+	if not (asmApi[base] or base:sub(1, 26) == 'EEex_HookIntegrityWatchdog') then return false end
+	local file = (tostring(where):match('([^/\\]+)$') or ''):upper()  -- "M_SQATKM.lua:313" (any path before)
+	return file:find('M_SQ', 1, true) ~= nil or file:find('M_PS', 1, true) ~= nil
 end
 
 local function record(name)
 	if IEX_MissingApi[name] then return end
 	local where = caller()
+	if coveredBySadoBridge(name, where) then
+		if coveredSeen[name] then return end
+		coveredSeen[name] = true
+		IEX_Log('EEex asm API ' .. name .. ' (' .. where .. '): SadoEE component, replaced by an IEX native hook')
+		return
+	end
 	IEX_MissingApi[name] = where
 	IEX_MissingApiOrder[#IEX_MissingApiOrder + 1] = name
 	IEX_Log('Missing EEex API: ' .. name .. ' (first use ' .. where .. ')')
@@ -56,8 +76,16 @@ local function addTrap(mt)
 	local previousIndex = mt.__index
 	mt.__index = function(t, key)
 		if type(key) == 'string' and key:sub(1, 5) == 'EEex_' then
-			record(key)
-			if not IEX_EEexNames or IEX_EEexNames[key] then return standIn(key) end
+			if not IEX_EEexNames or IEX_EEexNames[key] then
+				record(key)
+				return standIn(key)
+			end
+			-- not an EEex name either (SadoEE's `EEex_ReadS16 and ... or EEex_ReadU16`): nil as under EEex, and not
+			-- listed in missing_api.txt, which is for the EEex API IEX lacks
+			if not unknownSeen[key] then
+				unknownSeen[key] = true
+				IEX_Log('Not an EEex name either (nil, as under EEex): ' .. key .. ' (' .. caller(3) .. ')')
+			end
 			return nil
 		end
 		if type(previousIndex) == 'function' then return previousIndex(t, key) end

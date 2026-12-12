@@ -10,6 +10,7 @@
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
+#include "native_hooks_internal.h"
 
 #include <cstdint>
 #include <cstring>
@@ -177,11 +178,15 @@ Word InertEffect(Word attacker, Word target)
     return DecodeEffectAny(reinterpret_cast<Word>(item), attacker + pos, sourceId, target + pos, targetId);
 }
 
+// Reached by a jmp thunk from the engine's call, or from the stick hooks' Damage hook (native_stick.cpp), which
+// InstallStickHooks chains on top of this one at the same call sites: the engine's return address is then theirs.
 Word HookDamage(Word attacker, Word weapon, Word launcher, Word ability, Word critical, Word targetType, Word s1,
                 Word s2, Word target, Word leftHand)
 {
     const auto damage = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word, Word, Word, Word, Word)>(g_damage);
     const auto abilityIndex = static_cast<std::int32_t>(ability);
+    const Word stickReturn = StickDamageReturnAddress();
+    const Word returnAddress = stickReturn ? stickReturn : static_cast<Word>(IEX_RETURN_ADDRESS());
     if (target && CallLua("IEX_TA_BlockWeaponHit", [&](lua_State* L) {
             PushSprite(L, attacker);
             PushSprite(L, target);
@@ -196,6 +201,7 @@ Word HookDamage(Word attacker, Word weapon, Word launcher, Word ability, Word cr
     }
     const Word effect = damage(attacker, weapon, launcher, ability, critical, targetType, s1, s2, target, leftHand);
     NoteNewEffect(effect);  // built without DecodeEffect: lets a weapon-only fight install the damage listener
+    SaWeaponDamageDone(returnAddress, effect, attacker, target);  // meleeWeaponDamage (Swing's melee call)
     if (effect && target)
         CallLua("IEX_TA_AlterBaseWeaponDamage", [&](lua_State* L) {
             PushSprite(L, attacker);

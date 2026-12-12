@@ -14,6 +14,18 @@ EEex_UDToPtr = IEX_Address
 EEex_PointerSize = 8
 EEex_PtrSize = 8
 
+-- The engine's own tolua userdata (createCharScreen, worldScreen, storeScreen...) read and write their fields like
+-- under EEex (createCharScreen.m_nCurrentStep...); EEex_UDToPtr gives their address (issue IEX #1). The engine
+-- registers its tolua classes again before the game state is initialized: bridged once more then.
+if IEX_BridgeToluaFields then
+	IEX_BridgeToluaFields()
+	if IEX_AddListener then
+		for _, event in ipairs({ 'MenuMainFileLoaded', 'MenuMainFileReloaded', 'GameStateInitialized' }) do
+			IEX_AddListener(event, function() IEX_BridgeToluaFields() end)
+		end
+	end
+end
+
 -- Same engine object (address compare).
 function EEex_UDEqual(a, b)
 	return IEX_Address(a) == IEX_Address(b)
@@ -39,6 +51,7 @@ EEex_Utility_IterateCPtrList = IEX_IterateList
 IEX_ObjectTypes = IEX_ObjectTypes or {
 	[0x11] = 'CGameContainer',
 	[0x21] = 'CGameDoor',
+	[0x30] = 'CGameStatic',
 	[0x31] = 'CGameSprite',
 	[0x41] = 'CGameTrigger',
 }

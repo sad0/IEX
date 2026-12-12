@@ -51,6 +51,22 @@ field m_pData 0x8 ptr:void
 field m_nSize 0x10 i32
 field m_nMaxSize 0x14 i32
 field m_nGrowBy 0x18 i32
+type CAreaFileStaticObject 0x4c
+field m_scriptName 0x0 chars:32
+field m_posX 0x20 u16
+field m_posY 0x22 u16
+field m_timeOfDayVisible 0x24 u32
+field m_resref 0x28 resref
+field m_nSequence 0x30 u32
+field m_dwFlags 0x34 u32
+field m_height 0x38 i16
+field m_translucency 0x3a u16
+field m_startFrameRange 0x3c u16
+field m_probability 0x3e u8
+field m_period 0x3f u8
+field m_paletteResref 0x40 resref
+field m_sizeX 0x48 u16
+field m_sizeY 0x4a u16
 type CGameAbilityList 0x0
 type CAbilityId 0x14
 field m_itemType 0x0 i16
@@ -238,6 +254,8 @@ field m_cImmunitiesSecondaryTypeLevelDec 0x808 struct:CPtrList
 field m_nProficiencyBastardSword 0xf8 u32
 field m_nProficiencyLongSword 0xfc u32
 field m_nProficiencyShortSword 0x100 u32
+field m_nHitBonus 0x1f4 i16
+field m_nImmuneToTimeStop 0x2d8 u32
 field m_nProficiencyAxe 0x104 u32
 field m_nProficiencyTwoHandedSword 0x108 u32
 field m_nProficiencyKatana 0x10c u32
@@ -447,6 +465,9 @@ type CGameSpriteEquipment 0x160
 field m_items 0x0 array:39:ptr:CItem
 field m_selectedWeapon 0x138 u8
 field m_selectedWeaponAbility 0x13a u16
+type CGameStatic 0x368 base=CGameObject@0x0
+field m_header 0x60 struct:CAreaFileStaticObject
+field m_bRender 0x1f8 i32
 type CGameTrigger 0x5e8 base=CGameAIBase@0x0
 field m_triggerType 0x540 u16
 field m_rBounding 0x544 struct:CRect
@@ -493,12 +514,14 @@ field m_characters 0x6600 array:6:i32
 field m_characterPortraits 0x6618 array:6:i32
 field m_charactersPortrait 0x6618 array:6:i32
 field m_nCharacters 0x6630 i16
+field m_lstGlobalCreatures 0x6638 list:int
 field m_nReputation 0x6692 i16
 field m_group 0x66b0 struct:CAIGroup
 field m_sSaveGame 0x7968 cstring
 field m_nPartyGold 0x7988 u32
 field m_curFormation 0x798c i16
 field m_formations 0x798e array:5:i16
+field m_cWorldMap 0x7f60 struct:CWorldMap
 field m_pKeymap 0x7f88 array:600:i32
 field m_variables 0x9248 struct:CVariableHash
 field m_nAIIndex 0x968c i32
@@ -663,6 +686,48 @@ field nWidth 0x150 i32
 field nHeight 0x154 i32
 type CVideo 0x8
 field pCurrentMode 0x0 ptr:CVidMode
+type CWorldMap 0x28
+field m_cResRef 0x0 resref
+field m_cHeader 0x8 struct:CWorldMapHeader
+field m_pData 0x10 ptr:CWorldMapData
+field m_ppAreas 0x18 ptr:void
+field m_ppLinks 0x20 ptr:void
+type CWorldMapArea 0xf0
+field m_resCurrentArea 0x0 resref
+field m_resOriginalArea 0x8 resref
+field m_strName 0x10 chars:32
+field m_dwFlags 0x30 u32
+field m_sequence 0x34 u32
+field m_mapLocationX 0x38 u32
+field m_mapLocationY 0x3c u32
+field m_strLabel 0x40 u32
+field m_strAreaName 0x44 u32
+field m_resAreaLoadMosaic 0x48 resref
+field m_nNorthEdgeStartingLink 0x50 u32
+field m_nNorthEdgeCount 0x54 u32
+field m_nWestEdgeStartingLink 0x58 u32
+field m_nWestEdgeCount 0x5c u32
+field m_nSouthEdgeStartingLink 0x60 u32
+field m_nSouthEdgeCount 0x64 u32
+field m_nEastEdgeStartingLink 0x68 u32
+field m_nEastEdgeCount 0x6c u32
+type CWorldMapData 0xb8
+field m_resMosaic 0x0 resref
+field m_nWidth 0x8 u32
+field m_nHeight 0xc u32
+field m_nMapID 0x10 u32
+field m_strTitle 0x14 u32
+field m_nStartCenteredOnX 0x18 u32
+field m_nStartCenteredOnY 0x1c u32
+field m_nAreas 0x20 u32
+field m_nAreasOffset 0x24 u32
+field m_nOffsetToLinks 0x28 u32
+field m_nLinks 0x2c u32
+field m_resAreaIcons 0x30 resref
+field m_dwFlags 0x38 u32
+type CWorldMapHeader 0x8
+field m_nMapCount 0x0 u32
+field m_nMapOffset 0x4 u32
 type IEX_CStringView 0x8
 field value 0x0 cstring
 type IEX_LuaRef 0x4
@@ -1003,6 +1068,10 @@ symbol IEX_Site_EffectDieDamage 0x1ad49d
 symbol IEX_Site_EffectDieHeal 0x1b513a
 symbol IEX_Site_LauncherDie 0x390482
 symbol IEX_Site_SplprotStat 0x24ab0e
+# extended stats in every engine stat read (src/core/opcodes.cpp InstallEngineStatReads), 2026-12-12:
+# CDerivedStats::GetAtOffset (0x151bc0) `movsx eax, dx; dec eax; cmp eax, 0xc9` then this `ja rel32` (0F 87) to
+# `xor eax, eax; ret` (33 C0 C3, 0x15214d); rcx / rdx untouched before it.
+symbol IEX_Site_StatRangeJump 0x151bca
 symbol IEX_Site_WeaponDie 0x3903af
 # metamagic (src/core/metamagic.cpp), Baldur.exe 2.7.3, 2026-12-08: CGameSprite::HaveSpell 0x39d860 (its silence
 # test `testl $0x1000` then the dead magic test), CheckCastingRange 0x38b840
@@ -6205,6 +6274,46 @@ symbol IEX_Site_SafCheckAdd0 0x1a6e16
 symbol IEX_Site_SafCheckAdd1 0x387406
 symbol IEX_Target_SafCheckAdd 0x1cc6c0
 symbol IEX_Fn_CompleteCharacterHLA 0x2b3330
+# Skills and Abilities Cleave (src/core/sa_feats.cpp), Baldur.exe 2.7.3, 2026-12-12: CGameSprite::Swing's melee Damage call,
+# CGameSprite::GetDirection(CPoint const&), CItem::LoadWeaponIdentification, CSelectiveWeaponTypeList::OverrideWeaponType,
+# CImmunitiesWeapon::OnList, CMessageHandler::AddMessage, the CMessageAddEffect vtable point; CDerivedStats offsets of
+# m_cSelectiveWeaponTypeList and m_cImmunitiesWeapon (read at Swing's weapon immunity check).
+symbol IEX_Site_SwingMeleeDamage 0x3b92ac
+symbol IEX_Fn_SpriteGetDirection 0x354240
+symbol IEX_Fn_ItemLoadWeaponId 0x1ff9e0
+symbol IEX_Fn_OverrideWeaponType 0x1f9160
+symbol IEX_Fn_ImmunitiesWeaponOnList 0x1f9040
+symbol IEX_Fn_MessageHandlerAddMessage 0x204ec0
+symbol IEX_VT_CMessageAddEffect 0x58fa60
+const IEX.sa.selectiveWeaponTypes 0xc18
+const IEX.sa.immunitiesWeapon 0x3c0
+# Skills and Abilities hit chance / off hand (src/core/sa_feats.cpp: EEex.GetWeaponHitChance, EEex.CanAttackWithLeftHand),
+# Baldur.exe 2.7.3, 2026-12-12, from CGameSprite::Hit (0x39e090) and CGameSprite::Swing (0x3b8610): CItem::GetFlagsFile,
+# CDerivedStats::GetCriticalValue, the Hit constants it reads (values checked: 20, -4, 0x7fff, slot 10, column 2, grid 16 x 12,
+# ranges 4 / 32 / 64 with -8 / -2 / -5); CInfGame time stop flag, CRuleTables m_tDEXMOD, the virtual slots Hit calls
+# (CGameObject GetAIType, CGameSprite GetCanSeeInvisible, CGameAnimationType GetPersonalSpace), CGameAnimation flags / override.
+symbol _ZN5CItem12GetFlagsFileEv 0x1fb690
+symbol _ZN13CDerivedStats16GetCriticalValueEiiii 0x1527a0
+symbol _ZN11CGameSprite16INVISIBILITY_MODE 0x5aceac
+symbol _ZN11CGameSprite14DEFAULT_ATTACKE 0x5acf60
+symbol _ZN5CItem19THAC0_BONUS_AUTOHITE 0x59a05c
+symbol _ZN20CGameSpriteEquipment9SLOT_FISTE 0x5ace77
+symbol _ZN11CRuleTables19DEXTERITY_COLUMN_ACE 0x59e048
+symbol _ZN11CPathSearch17GRID_SQUARE_SIZEXE 0x59b000
+symbol _ZN11CPathSearch17GRID_SQUARE_SIZEYE 0x59b001
+symbol _ZN11CGameSprite13MINIMUM_RANGEE 0x5acec4
+symbol _ZN11CGameSprite17MINIMUM_RANGE_MODE 0x5acec0
+symbol _ZN11CGameSprite12MEDIUM_RANGEE 0x5acebc
+symbol _ZN11CGameSprite16MEDIUM_RANGE_MODE 0x5aceb8
+symbol _ZN11CGameSprite10LONG_RANGEE 0x5aceb4
+symbol _ZN11CGameSprite14LONG_RANGE_MODE 0x5aceb0
+const IEX.sa.hit.timeStop 0x9690
+const IEX.sa.hit.dexModTable 0xee0
+const IEX.sa.hit.vtGetAIType 0x20
+const IEX.sa.hit.vtCanSeeInvisible 0x168
+const IEX.sa.hit.vtPersonalSpace 0xc0
+const IEX.sa.hit.animFlags 0x8
+const IEX.sa.hit.animPersonalSpace 0x10
 # Remove XP Cap (src/core/xp_cap.cpp): Baldur.exe 2.7.3, 2026-12-10. CInfGame::SetStartArea2DA (0x28d250) stores
 # START_XP_CAP with its second sscanf (0x28d2cf, lea r8 -> 0x65b554) and START_MP_XP_CAP with its second cmovne
 # store (0x28d36a -> 0x65b558): CGameSprite::EXPERIENCE_CAP / EXPERIENCE_CAP_BG2.

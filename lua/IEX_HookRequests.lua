@@ -139,12 +139,29 @@ end
 
 local unpack = table.unpack or unpack
 
+-- A binding's `when` = { 'argN', field, value, value... }: the mod's asm guard of the request (a field of the point's
+-- argument N must hold one of the values), which IEX checks before calling the mod's function.
+local function guard(when)
+	if not when then return nil end
+	local n = tonumber(tostring(when[1]):match('(%d+)$'))
+	local field, values = when[2], {}
+	for i = 3, #when do values[when[i]] = true end
+	return function(...)
+		local v = n and (select(n, ...))
+		if v == nil then return false end
+		local ok, x = pcall(function() return v[field] end)
+		return ok and values[x] == true
+	end
+end
+
 -- Listener calling the mod's global `fn` by name at each call (the mod may redefine it later, as with EEex).
 local function adapter(point, fn, bind)
 	local args = translator(bind.args)
 	local ret = bind.ret
+	local when = guard(bind.when)
 	local errors = 0
 	return function(...)
+		if when and not when(...) then return nil end
 		local f = _G[fn]
 		if type(f) ~= 'function' then return nil end
 		local a, n = args(...)
@@ -341,13 +358,19 @@ IEX_LoaderLabels = IEX_LoaderLabels or {
 	['MO-TimeStop-Conditions'] = { rva = 0x14DF80, at = 152, patch = true,
 		pattern = '41C78640500000640000004D8B7D084C897C24584D8BE74D85FF0F' },
 	-- Skills and Abilities, 3.5 Edition feats (#600): sites routed to IEX points (src/core/sa_feats.cpp,
-	-- lua/IEX_SAFeats.lua, docs/SA_FEATS.md). The Cleave labels are not given: that feat needs a JIT-built engine
-	-- call (EEex_JITNearAsLuaFunction), so the mod turns it off.
+	-- lua/IEX_SAFeats.lua, docs/SA_FEATS.md).
 	['SAF-PointBlank-Hit'] = { rva = 0x39E4E5, pattern = '0FB700B9FF0000006623C1B9FDFF00006683E8026685C174' },
 	['SAF-PointBlank-Damage'] = { rva = 0x3906E8, pattern = '0FB700B9FF0000006623C1B9FDFF00006683E8026685C10F84' },
 	['SAF-EmpowerRoll'] = { rva = 0x1AD4B3, pattern = '4101761C458B561C4489559B740B41F6464820' },
 	['SAF-SongEffectCheck'] = { rva = 0x1CC6FF, pattern = '488B85A80100004889442460488B85B0010000' },
 	['SAF-BackstabMultiplier'] = { rva = 0x390E1F, pattern = '0FBFF60FAFF1488D4D874439AFA44E0000' },
+	-- Cleave / Great Cleave: Swing's melee Damage return (pattern + 20), CGameEffectDamage::ApplyEffect entry and return
+	-- (pattern + 15); IEX gives meleeWeaponDamage / damageApplyBefore / damageApplyAfter there. The JIT-built strike
+	-- (SAF-CleaveHitSetup, SAF-CleaveDirectionSetup, CGameSprite::Damage) is not given: the patched mod calls
+	-- IEX_Sprite_WeaponStrike instead (tools/morpheus/0008-sa-cleave-iex.patch).
+	['SAF-CleaveMeleeDamage'] = { rva = 0x3B92B1, at = -20, pattern = '4889542428488B5424584489642420E8' },
+	['SAF-CleaveDamageStart'] = { rva = 0x1AD18F, pattern = '8B8910010000488D55BF4C89AC24C8000000' },
+	['SAF-CleaveDamageEnd'] = { rva = 0x1AD3A0, at = -15, pattern = '4589A6140100004C8BAC24C8000000488B4D174833CC' },
 	-- called, not patched: the mod's patched build calls IEX_CreateChar_CompleteHLA instead of a JIT stub
 	['SAF-CScreenCreateChar::CompleteCharacterHighLevelAbilities'] = { rva = 0x2B3330, pattern = '4C8BDC555641554881ECA0000000' },
 }

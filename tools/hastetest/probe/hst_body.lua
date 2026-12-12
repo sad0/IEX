@@ -20,7 +20,12 @@ docs/HASTE_LEVEL.md). Our own code. Loads a save, then:
           search squares when IXRANGEF fires: no stat (walks to 5), IEX_SPELL_RANGE_PERCENT 300, IEX_SPELL_MIN_RANGE
           12, IEX_Spell_SetRangeMultiplier. Lingering: IXLING (fireball area) at the orc without / with an opcode 408
           HSTLING whose projectileMutator calls IEX_Projectile_SetLingering: IXLINGF hits on the orc at +6 s / +13 s (a lost cast is queued once more, see lingRetry).
-  HST_ONLY = "meta" (M_HSTIDS.lua, from the runner's environment) runs only the meta phase.
+  stats   extended stats in the engine's own stat reads (CDerivedStats::GetAtOffset range jump): CheckStat /
+          CheckStatGT / CheckStatLT conditions (engine trigger evaluator, IEX_ConditionHolds) on IEX_SPELL_MIN_RANGE
+          by number and by STATS.IDS name, before / while / after an opcode 401 effect sets it to 7; Player2 without
+          it; IEX_GetStat on m_derivedStats; a vanilla stat (LEVEL) and undefined / negative ids as controls.
+  HST_ONLY = "meta" (M_HSTIDS.lua, from the runner's environment) runs only the meta phase; "stats" only the stats
+          phase.
   swiftblade  HST_ONLY = "swiftblade", on a game with IEX + Spell Revisions + Skills and Abilities (proficiency
           overhaul, with IEX-data/morpheus-compat/0004-swiftblade-iex-haste-level.patch) and IXMOVE.SPL (opcode 16
           parameter 2 = 2) installed before S&A (tools/hastetest/run_installed.sh): Player1's SWIFTBLADE proficiency
@@ -329,6 +334,19 @@ local function castRead(label, expect)
 		expect, tostring(S.castSilenced), tostring(now), (got == expect and now) and 'OK' or 'MISMATCH'))
 	queue('ClearActions(Myself)', P(0))
 end
+-- The queued cast is sometimes dropped (seen on Linux, about 1 run in 8: IXCASTF never fires, no spell feedback).
+-- Two seconds after a cast that should pass, a missing IXCASTF is logged with Player1's state and the cast is queued
+-- once more, like lingRetry.
+local function castRetry()
+	if S.casts ~= S.casts0 then return end
+	local p = P(0)
+	local okA, a = pcall(function() return p.m_curAction.m_actionID end)
+	local okS, st = pcall(function() return p.m_derivedStats.m_generalState end)
+	out(('silence: cast lost (IXCASTF never fired; IEX_IGNORE_SILENCE %s, P1 action %s, silenced %s), queued again'):format(
+		tostring(getStat(p, id('IEX_IGNORE_SILENCE'))), tostring(okA and a),
+		tostring(okS and type(st) == 'number' and math.floor(st / 0x1000) % 2 == 1)))
+	castSelf()
+end
 local function orcAway()
 	local p = P(0)
 	queue('ClearActions(Myself)', p)
@@ -384,8 +402,8 @@ local function metaSteps(at, advance)
 		apply(P(0), { effectID = 38, durationType = 0, duration = 14 })
 	end)
 	at(1, castSelf) at(4, function() castRead('silenced, no stat', 0) end)
-	at(5, function() stat(P(0), 'IEX_IGNORE_SILENCE', 1, 6) end)
-	at(6, castSelf) at(9, function() castRead('silenced, IEX_IGNORE_SILENCE 1', 1) end)
+	at(5, function() stat(P(0), 'IEX_IGNORE_SILENCE', 1, 8) end)
+	at(6, castSelf) at(8, castRetry) at(11, function() castRead('silenced, IEX_IGNORE_SILENCE 1', 1) end)
 	advance(16)
 	-- Distant / Reach
 	local RANGE = {
@@ -483,6 +501,58 @@ local function swiftSteps(at, advance)
 	end
 end
 
+-- ===== extended stats in engine stat reads =====
+
+local function cond(sp, text)
+	local ok, r = pcall(EEex_Trigger_EvalConditionalStringAsAIBase, text, sp)
+	if not ok then return 'error ' .. tostring(r) end
+	return r and true or false
+end
+local function condCheck(label, sp, text, expect)
+	local r = cond(sp, text)
+	out(('stats [%s] %s -> %s, expect %s -> %s'):format(label, text, tostring(r), tostring(expect),
+		r == expect and 'OK' or 'MISMATCH'))
+end
+local function rawStat(label, sp, sid, expect)
+	local ok, v = pcall(IEX_GetStat, sp.m_derivedStats, sid)
+	v = ok and v or ('error ' .. tostring(v))
+	out(('stats [%s] IEX_GetStat(m_derivedStats, %d) -> %s, expect %s -> %s'):format(label, sid, tostring(v),
+		tostring(expect), v == expect and 'OK' or 'MISMATCH'))
+end
+local STAT_NAME = 'IEX_SPELL_MIN_RANGE'
+local function statsRead(label, v)
+	local p1, sid = P(0), id(STAT_NAME)
+	condCheck(label, p1, ('CheckStat(Myself,%d,%d)'):format(v, sid), true)
+	condCheck(label, p1, ('CheckStat(Myself,%d,%d)'):format(v + 1, sid), false)
+	condCheck(label, p1, ('CheckStatGT(Myself,%d,%d)'):format(v - 1, sid), true)
+	condCheck(label, p1, ('CheckStatGT(Myself,%d,%d)'):format(v, sid), false)
+	condCheck(label, p1, ('CheckStatLT(Myself,%d,%d)'):format(v + 1, sid), true)
+	condCheck(label, p1, ('CheckStatLT(Myself,%d,%d)'):format(v, sid), false)
+	condCheck(label, p1, ('CheckStat(Myself,%d,%s)'):format(v, STAT_NAME), true)
+	if P(1) then condCheck(label, P(1), ('CheckStat(Player1,%d,%d)'):format(v, sid), true) end
+	rawStat(label, p1, sid, v)
+end
+local function statsControls()
+	local p1, p2 = P(0), P(1)
+	local level = tonumber(getStat(p1, 34)) or -1
+	condCheck('vanilla', p1, ('CheckStat(Myself,%d,34)'):format(level), true)
+	condCheck('vanilla', p1, ('CheckStatGT(Myself,%d,34)'):format(level), false)
+	rawStat('vanilla', p1, 34, level)
+	for _, sid in ipairs({ 5000, 32000, -5 }) do
+		condCheck('undefined id', p1, ('CheckStat(Myself,0,%d)'):format(sid), true)
+		condCheck('undefined id', p1, ('CheckStatGT(Myself,0,%d)'):format(sid), false)
+	end
+	if p2 then condCheck('Player2, no effect', p2, ('CheckStat(Myself,0,%d)'):format(id(STAT_NAME)), true) end
+end
+local function statsSteps(at, advance)
+	at(0, function() out(('stats: %s = %d'):format(STAT_NAME, id(STAT_NAME))) statsControls() statsRead('no effect', 0) end)
+	at(1, function() stat(P(0), STAT_NAME, 7, 4) end)
+	at(2, function() statsRead('opcode 401 = 7', 7) if P(1) then condCheck('Player2, no effect', P(1),
+		('CheckStat(Myself,0,%d)'):format(id(STAT_NAME)), true) end end)
+	at(7, function() statsRead('after the effect', 0) end)
+	advance(9)
+end
+
 -- ===== steps =====
 
 local function finish()
@@ -503,6 +573,11 @@ local function makeSteps()
 	end
 	if HST_ONLY == 'swiftblade' then
 		swiftSteps(at, function(n) t = t + n end)
+		at(0, finish)
+		return
+	end
+	statsSteps(at, function(n) t = t + n end)
+	if HST_ONLY == 'stats' then
 		at(0, finish)
 		return
 	end

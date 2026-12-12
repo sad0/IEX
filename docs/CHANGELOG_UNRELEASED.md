@@ -4,6 +4,14 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- **Skills and Abilities: Cleave / Great Cleave native** (Windows + Linux): the feats no longer turn themselves off
+  under IEX (needs the small mod patch tools/morpheus/0008-sa-cleave-iex.patch). New hook points `meleeWeaponDamage`,
+  `damageApplyBefore`, `damageApplyAfter`; `IEX_Sprite_WeaponStrike`, `IEX_Sprite_WeaponImmune`,
+  `EEex.IsImmuneToWeapon`; Lua `CMessageAddEffect` messages reach the engine. See docs/SA_FEATS.md.
+- **Skills and Abilities: enemy Power Attack / Rapid Shot** (Windows + Linux): `EEex.CanAttackWithLeftHand` and
+  `EEex.GetWeaponHitChance` (native: Swing's off-hand rule; Hit's to-hit chance per d20 face, no roll, no side
+  effect) fix the Lua error `MOF_EnemyModes.lua:161` when S&A enemies fight. `IEX_Sprite_WeaponStrike` gets an
+  optional off-hand argument. See docs/SA_FEATS.md.
 - **Extra Spell Levels** (Windows + Linux, off by default): Baldur.lua [IEX] 'Extra Spell Levels' /
   `IEX_EXTRA_SPELL_LEVELS`. Wizard levels 10+ and priest levels 8+, kept by IEX per creature and in saves (CRE
   records past the engine's arrays). IEX adds no spells: the levels are there for mods. The books show them and can
@@ -81,6 +89,27 @@ New:
 
 Fixed:
 
+- **Extended stats (opcode 401) in script and dialogue checks**: `CheckStat`, `CheckStatGT` and `CheckStatLT` read 0
+  for every X-STATS.2DA stat under IEX (EEex patches the engine's stat read, IEX only did it for SPLPROT.2DA rows), so
+  any mod checking such a stat in a dialogue or script failed, whatever the class: Shadow Magic's
+  `IS_SHADOW_ADEPT` (Kryn Darkflame's shop) is the reported case. IEX now hooks the engine's stat read itself
+  (`CDerivedStats::GetAtOffset`, ids past 202), so every engine path sees extended stats: script and dialogue
+  triggers, TOKENTXT.2DA tokens, SPLPROT.2DA rows (opcodes 318 / 324 / 326), `IEX_GetStat`. Reported by
+  twicetested.444 and Crack Baby.
+- **Engine userdata in EEex calls** (IEX issue #1, reported by Summer201D): `EEex_UDToPtr` / `EEex_PtrToUD` /
+  `EEex_UDEqual` gave 0 for the engine's own Lua objects (`createCharScreen`, `worldScreen`, `storeScreen`...), so
+  SadoEE's Faceless and respec did nothing ("EEex_Read: null address (0x770)"). Their address is now read like under
+  EEex, they can be passed to every IEX function taking an engine object, and their fields read / write through the
+  IEX class description (`createCharScreen.m_nGameSprite`...).
+- **missing_api.txt no longer lists SadoEE's asm calls**: `EEex_JITNear` / `EEex_HookIntegrityWatchdog_*` read by
+  SadoEE (and PartyStash) files are noted in IEX.log only: IEX replaces those engine patches with its native hook
+  points (SadoEE bridge), so they are not missing for it. Other mods' uses are still listed. Names EEex does not define
+  either (SadoEE's guarded `EEex_ReadS16`) read nil as before and are no longer listed (IEX.log only).
+- **Engine fields SadoEE reads**: fields SadoEE reads that IEX did not describe are added (Faceless, rest camp): `m_lstGlobalCreatures` and
+  `m_cWorldMap` on the game (`CInfGame`), the world map classes (`CWorldMap`, `CWorldMapHeader`, `CWorldMapData`,
+  `CWorldMapArea`, with their `.sizeof`), and area statics (`CGameStatic` with `m_header`, `CAreaFileStaticObject`);
+  `EEex_GameObject_CastUserType` now gives a `CGameStatic` for static objects. Offsets from the official 2.7.3 debug
+  symbols (Linux layout rebuilt from them: `CGameStatic` differs between Windows and Linux).
 - **Multiclass kits the engine tests by itself** (one kit per class part): a Wild Mage part of a multiclass kept its
   random caster level and wild surges only with the default item rule; with the option "Multiclass Item Usability"
   (usable if one part can) it lost both, since that option also erased the Wild Mage bit of the kit mask. The option

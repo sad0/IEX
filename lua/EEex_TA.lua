@@ -542,7 +542,9 @@ end
 -- --- Scratch engine objects (EEex_NewUD, EEex_RunWithStackManager, EEex_WriteUDArgs) ---
 
 -- Engine messages built by Lua code are kept as Lua tables: :Construct(...) stores the arguments, and
--- CMessageHandler:AddMessage(message) performs them right away (IEX supports CMessageDisplayText).
+-- CMessageHandler:AddMessage(message) performs them right away (IEX supports CMessageDisplayText) or, for
+-- CMessageAddEffect:Construct(effect, delayFinished, commType, sourceId, targetId), gives the engine a real message
+-- (IEX_MessageAddEffect, src/core/sa_feats.cpp): the effect reaches the target as a weapon hit's does.
 local MessageProxy = {}
 MessageProxy.__index = MessageProxy
 function MessageProxy:Construct(...) self.args = { ... } end
@@ -647,6 +649,13 @@ function CMessageHandler.AddMessage(handler, message, flag)
 	if getmetatable(message) == MessageProxy and message.iexType == 'CMessageDisplayText' and message.args then
 		local a = message.args
 		IEX_DisplayText(tostring(a[1] or ''), tostring(a[2] or ''), a[3] or 0xBED7D7, a[4] or 0xBED7D7, a[5] or -1)
+	elseif getmetatable(message) == MessageProxy and message.iexType == 'CMessageAddEffect' and message.args and
+			IEX_MessageAddEffect then
+		local a = message.args
+		local comm = type(a[3]) == 'number' and a[3] or 1
+		if not IEX_MessageAddEffect(a[1], a[4] or -1, a[5] or -1, comm, a[2] == true or a[2] == 1) then
+			IEX_Log('CMessageHandler:AddMessage: CMessageAddEffect not sent (no effect or no message handler)')
+		end
 	elseif not reportedMessages[tostring(message and message.iexType)] then
 		reportedMessages[tostring(message and message.iexType)] = true
 		IEX_Log('CMessageHandler:AddMessage: message type not supported by IEX: ' .. tostring(message and message.iexType))

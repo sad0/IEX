@@ -79,6 +79,21 @@ void RegisterItemUsablePoint();
 // morpheus562's Engine-Level Fixpack points (morpheus_fixpack.cpp): registers their installers.
 void RegisterMorpheusFixpackPoints();
 void RegisterSaFeatsPoints();         // sa_feats.cpp
-void OpenLuaSaFeats(lua_State* L);     // sa_feats.cpp: IEX_CreateChar_CompleteHLA
+void OpenLuaSaFeats(lua_State* L);     // sa_feats.cpp: IEX_CreateChar_CompleteHLA, Cleave strike functions
+// sa_feats.cpp: after an engine CGameSprite::Damage call made through IEX's sprite hooks (meleeWeaponDamage).
+// `returnAddress` is the engine instruction after the Damage call.
+void SaWeaponDamageDone(std::uintptr_t returnAddress, std::uintptr_t effect, std::uintptr_t attacker,
+                        std::uintptr_t target);
+// native_stick.cpp: the return address of the engine's CGameSprite::Damage call in progress, as the stick hooks saw
+// it (they chain on top of the sprite hooks' Damage hook, so only they are reached from the engine call); 0 outside
+// a call or when the stick hooks do not hold that call site.
+std::uintptr_t StickDamageReturnAddress();
+
+// The caller's return address (the instruction after the call that reached this function through a jmp thunk).
+#if defined(_MSC_VER) && !defined(__clang__)
+#define IEX_RETURN_ADDRESS() reinterpret_cast<std::uintptr_t>(_ReturnAddress())
+#else
+#define IEX_RETURN_ADDRESS() reinterpret_cast<std::uintptr_t>(__builtin_return_address(0))
+#endif
 
 } // namespace iex

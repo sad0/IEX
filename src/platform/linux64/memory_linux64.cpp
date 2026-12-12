@@ -20,6 +20,16 @@ namespace {
 std::uint8_t* g_block = nullptr;
 std::size_t g_used = 0;
 constexpr std::size_t kBlockSize = 0x10000;
+// Every block AllocExecNear handed out: PatchCode keeps them RWX (stubs are still written there afterwards).
+std::vector<std::uintptr_t> g_blocks;
+
+bool InExecBlock(std::uintptr_t first, std::uintptr_t last)
+{
+    for (const std::uintptr_t b : g_blocks)
+        if (first >= b && last <= b + kBlockSize)
+            return true;
+    return false;
+}
 
 std::uint8_t* AllocBlockNear(std::uintptr_t nearAddr)
 {
@@ -31,8 +41,10 @@ std::uint8_t* AllocBlockNear(std::uintptr_t nearAddr)
         for (std::uintptr_t candidate : candidates) {
             void* p = mmap(reinterpret_cast<void*>(candidate), kBlockSize, PROT_READ | PROT_WRITE | PROT_EXEC,
                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-            if (p != MAP_FAILED)
+            if (p != MAP_FAILED) {
+                g_blocks.push_back(reinterpret_cast<std::uintptr_t>(p));
                 return static_cast<std::uint8_t*>(p);
+            }
         }
     }
     return nullptr;
@@ -66,7 +78,10 @@ bool PatchCode(void* dst, const void* src, std::size_t size)
     if (mprotect(reinterpret_cast<void*>(first), last - first, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
         return false;
     std::memcpy(dst, src, size);
-    mprotect(reinterpret_cast<void*>(first), last - first, PROT_READ | PROT_EXEC);
+    // Engine code goes back to R-X; IEX's own AllocExecNear blocks stay RWX, as Windows keeps the old protection
+    // (a code-site hook on a trampoline there must not make the next stub written in that block fault).
+    if (!InExecBlock(first, last))
+        mprotect(reinterpret_cast<void*>(first), last - first, PROT_READ | PROT_EXEC);
     __builtin___clear_cache(static_cast<char*>(dst), static_cast<char*>(dst) + size);
     return true;
 }

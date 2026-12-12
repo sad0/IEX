@@ -54,7 +54,9 @@ an unmodded game.
 - IEX computes the level after every effect pass that re-evaluated the creature's stats (`CGameSprite::
   ProcessEffectList` hook, `src/core/opcodes.cpp`), from those flags and the effect lists, and keeps it per creature.
 - SPLPROT: `CGameSprite::IsProtectedFromSpell` reads the stat with `CDerivedStats::GetAtOffset`, which returns 0 for
-  ids it does not know. IEX redirects that call (`IEX_Site_SplprotStat`) to also read extended stats.
+  ids it does not know. IEX sends GetAtOffset's out-of-range jump (`IEX_Site_StatRangeJump`) to its own handler,
+  so every engine stat read (SPLPROT, CheckStat triggers...) sees extended stats; `IEX_Site_SplprotStat` (that one
+  call only) is the fallback when the jump site is missing.
 - Code: `src/core/haste_level.cpp`, rules `src/core/haste_rules.h`, host test `tools/hastetest/haste_rules_test.cpp`.
 
 ## Tests

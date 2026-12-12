@@ -1,0 +1,29 @@
+diff --git a/skills-and-abilities/components/feats/runtime/SAF_Catalog.lua b/skills-and-abilities/components/feats/runtime/SAF_Catalog.lua
+index 9eb3962..91916d5 100644
+--- a/skills-and-abilities/components/feats/runtime/SAF_Catalog.lua
++++ b/skills-and-abilities/components/feats/runtime/SAF_Catalog.lua
+@@ -345,7 +345,10 @@ add{id='spiritgrace',name='Lingering Spirits',category='General',classes={shaman
+  disabled=not SAF_SpiritGraceInstalled and 'Requires a supported shamanic dance dismissal script.' or nil,
+  specifics='When you stop your shamanic dance, spirits you summoned can remain for one more round. Resuming the dance during that round keeps them present. The usual summoning limit and distance rules still apply.'}
+ local cleaveSupport=true
+-for _,label in ipairs({'SAF-CleaveMeleeDamage','SAF-CleaveDamageStart','SAF-CleaveDamageEnd','SAF-CleaveHitSetup','SAF-CleaveDirectionSetup','CGameSprite::Damage'}) do
++local cleaveLabels={'SAF-CleaveMeleeDamage','SAF-CleaveDamageStart','SAF-CleaveDamageEnd','SAF-CleaveHitSetup','SAF-CleaveDirectionSetup','CGameSprite::Damage'}
++-- IEX gives the strike as a native function instead of the last three labels.
++if type(IEX_Sprite_WeaponStrike)=='function' then cleaveLabels={'SAF-CleaveMeleeDamage','SAF-CleaveDamageStart','SAF-CleaveDamageEnd'} end
++for _,label in ipairs(cleaveLabels) do
+  if not (EEex_TryLabel and EEex_TryLabel(label)) then cleaveSupport=false end
+ end
+ local cleaveDisabled=not cleaveSupport and 'Requires native melee strike support.' or nil
+diff --git a/skills-and-abilities/components/feats/runtime/SAF_CombatFeats.lua b/skills-and-abilities/components/feats/runtime/SAF_CombatFeats.lua
+index f85adb5..c926bfd 100644
+--- a/skills-and-abilities/components/feats/runtime/SAF_CombatFeats.lua
++++ b/skills-and-abilities/components/feats/runtime/SAF_CombatFeats.lua
+@@ -106,6 +106,8 @@ end
+ -- One independent main-hand hit roll and its physical damage. Neither the
+ -- actor's current action nor the engine's attacks-per-round timer is changed.
+ local function bindStrike()
++ -- IEX: the same hit roll and weapon damage, native (no JIT).
++ if type(IEX_Sprite_WeaponStrike)=='function' then SAF_CleaveStrike=IEX_Sprite_WeaponStrike return end
+  local function callTarget(label,offset)
+   local instruction=EEex_TryLabel(label)+offset
+   assert(EEex_ReadU8(instruction)==0xE8,'Missing native call at '..label)

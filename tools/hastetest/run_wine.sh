@@ -9,7 +9,8 @@
 #   DCE_WIN_BASE      source game (default $IEX_DATA/testgame/bg2ee-2.7.3)
 #   DCE_STATS_IDS     a STATS.IDS to start from (default: the one in $IEX_DATA/testgame/critcharge-bg2ee/override)
 #   DCE_OBJECT_IDS    an OBJECT.IDS to start from (default: the same folder's object.ids)
-#   HST_ONLY          meta = only the Silent Spell / Distant / Reach / Lingering phase (default: every phase)
+#   HST_ONLY          meta = only the Silent Spell / Distant / Reach / Lingering phase, stats = only the extended
+#                     stats in CheckStat... phase (default: every phase)
 # Own Wine prefix ($IEX_DATA/wine/hastetest, its wineserver is stopped at the end), no Wine audio driver, own Xvfb
 # display, F11 sent with xdotool --window, timeout. Only the game started here is killed. Never saves.
 IEX_WIN_X=0 IEX_WIN_Y=0  # inside our Xvfb screen

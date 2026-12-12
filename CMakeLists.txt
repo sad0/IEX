@@ -127,11 +127,17 @@ if(IEX_BUILD_TESTS)
     add_executable(multiclass_test tools/multiclass/unit_test.cpp)
     target_include_directories(multiclass_test PRIVATE src/core)
     add_test(NAME multiclass COMMAND multiclass_test ${CMAKE_CURRENT_SOURCE_DIR}/weidu/IEX/multiclass/iexmulti.2da)
-    find_program(IEX_LUA_EXE NAMES lua lua5.4 lua5.3 lua5.2 lua5.1 luajit)
+    # The game embeds Lua 5.2: the Lua host tests need 5.2+ (loadfile with an env, table.pack). A plain `lua` that is
+    # 5.1 / LuaJIT fails them (op214_lua: "IEX_GetListeners nil"), so the versioned 5.2+ binaries come first.
+    find_program(IEX_LUA_EXE NAMES lua5.4 lua5.3 lua5.2 lua)
     if(IEX_LUA_EXE)
         add_test(NAME item_charges COMMAND ${IEX_LUA_EXE} tools/itemtest/test_items.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME missing_api COMMAND ${IEX_LUA_EXE} tools/missingtest/test_missing.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME damage_listener COMMAND ${IEX_LUA_EXE} tools/damagetest/test_damage.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME sa_cleave_router COMMAND ${IEX_LUA_EXE} tools/safeats/test_cleave_router.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_kits COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_kits.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

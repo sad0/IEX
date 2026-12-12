@@ -139,6 +139,14 @@ const Info kPoints[kCount] = {
     {"tickEffectAdd", "effects", Kind::Listener, Result::None,
      "CGameEffect::CheckAdd entry, effect with timing mode 10 (duration in ticks): (effect, target); the effect may "
      "be changed before it is added"},
+    {"meleeWeaponDamage", "swing", Kind::Listener, Result::None,
+     "CGameSprite::Swing, melee hit: CGameSprite::Damage returned the base weapon damage effect, not sent yet: "
+     "(effect, attacker, target); the effect may be changed"},
+    {"damageApplyBefore", "effects", Kind::Listener, Result::None,
+     "CGameEffectDamage::ApplyEffect (opcode 12) entry, before the damage: (effect, target)"},
+    {"damageApplyAfter", "effects", Kind::Listener, Result::None,
+     "CGameEffectDamage::ApplyEffect (opcode 12) return, after the damage (also a call that applied nothing yet): "
+     "(effect, target)"},
     {"spellSlots99", "chargen", Kind::Switch, Result::None,
      "CRuleTables::GetMageSpell / GetPriestSpell: class spell lists read slots 01-99 instead of 01-50"},
     {"spellLists", "chargen", Kind::Switch, Result::None,

@@ -25,6 +25,7 @@
 #include "lua_objects.h"
 #include "metamagic.h"
 #include "platform_memory.h"
+#include "reg_hook.h"
 
 #include <cctype>
 #include <chrono>
@@ -459,59 +460,123 @@ Word InertApplyEffect(Word effect, Word sprite)
     return 1;
 }
 
-// --- SPLPROT.2DA rows on extended stats ---
-// CRuleTables::IsProtectedFromSpell reads a STATS.IDS stat with CDerivedStats::GetAtOffset on the target's active
-// stats (one call, IEX_Site_SplprotStat), which returns 0 for ids without a field: an X-STATS.2DA stat (id > 202)
-// is read from IEX's table there instead, so opcodes 318 / 324 / 326 rows can test it (IEX_HASTE_LEVEL...). Ids
-// that are not X-STATS.2DA stats still go to the engine.
+// --- Extended stats read by the engine (CDerivedStats::GetAtOffset) ---
+// Every engine read of a STATS.IDS stat by number goes through CDerivedStats::GetAtOffset(this, short stat): the
+// CheckStat / CheckStatGT / CheckStatLT triggers (scripts and dialogues), TOKENTXT.2DA tokens, SPLPROT.2DA rows
+// (opcodes 318 / 324 / 326), the item comparison rating, IEX_GetStat. Its switch has no case past 202 (an unsigned
+// `stat > 202` jump to `return 0`), so an X-STATS.2DA stat (opcode 401) always read 0 there: a mod checking
+// CheckStatGT(Player1,0,IS_SHADOW_ADEPT) never saw it. IEX sends that out-of-range jump (IEX_Site_StatRangeJump, a
+// `ja rel32`) to a trampoline of its own: an X-STATS.2DA id gets IEX's value for the creature owning the stats, any
+// other id still 0. Ids 0..202 never leave the engine's switch (no cost on the usual path).
+// Fallback when that site is missing: only the SPLPROT call (IEX_Site_SplprotStat) is redirected, as before.
 
 Word g_getAtOffset = 0;
-std::uint32_t g_offDerived = 0, g_offUseDerived = 0;
+std::uint32_t g_offDerived = 0;
+std::unordered_set<Word> g_spriteAddrs;  // every sprite whose effect lists were re-evaluated (HookStatsCopy)
 
-// The sprite owning `stats` (its m_derivedStats or m_tempStats: GetActiveStats picks the first one when the
-// "use derived stats" flag is set).
+// The sprite owning `stats` (its m_derivedStats or m_tempStats), 0 for any other CDerivedStats (a copy, the bonus
+// stats...). Only addresses of known sprites are read, so a CDerivedStats outside a sprite is never misread.
 Word SpriteOfStats(Word stats)
 {
-    if (!g_offDerived || !g_offUseDerived || !g_off.tempStats)
-        return 0;
-    if (stats > g_offDerived) {
+    if (g_offDerived && stats > g_offDerived) {
         const Word a = stats - g_offDerived;
-        if (Read<std::int32_t>(a + g_offUseDerived) != 0 && IsSprite(a))
+        if (g_spriteAddrs.count(a) && IsSprite(a))
             return a;
     }
-    if (stats > g_off.tempStats) {
+    if (g_off.tempStats && stats > g_off.tempStats) {
         const Word b = stats - g_off.tempStats;
-        if (Read<std::int32_t>(b + g_offUseDerived) == 0 && IsSprite(b))
+        if (g_spriteAddrs.count(b) && IsSprite(b))
             return b;
     }
     return 0;
 }
 
-// CDerivedStats::GetAtOffset(this, short stat) -> int, at the SPLPROT stat read.
+bool IsExtendedStatId(int id)
+{
+    return id >= kFirstExtendedStat && static_cast<std::size_t>(id - kFirstExtendedStat) < g_statDefs.size();
+}
+
+// Value of extended stat `id` in `stats`; false for other ids or stats that belong to no known sprite.
+bool StatsExtendedValue(Word stats, int id, std::int32_t& value)
+{
+    if (!IsExtendedStatId(id))
+        return false;
+    const Word sprite = SpriteOfStats(stats);
+    return sprite && ExtendedStat(ObjectId(sprite), id, value);
+}
+
+// GetAtOffset's out-of-range path: registers as at the function's entry (the jump follows `cmp stat, 202`).
+void HandleStatOutOfRange(RegContext& ctx, const RegHookSite&)
+{
+#ifdef _WIN32
+    const Word stats = static_cast<Word>(ctx.rcx);
+    const auto id = static_cast<std::int16_t>(ctx.rdx);
+#else
+    const Word stats = static_cast<Word>(ctx.rdi);
+    const auto id = static_cast<std::int16_t>(ctx.rsi);
+#endif
+    std::int32_t value = 0;
+    if (!StatsExtendedValue(stats, id, value))
+        value = 0;
+    ctx.rax = static_cast<std::uint32_t>(value);
+}
+
+// The out-of-range `ja rel32` (0F 87) of GetAtOffset at `site` must jump to `xor eax, eax; ret` (31/33 C0 C3); it is
+// sent to a trampoline: a register-context hook (HookCodeSiteRegs, 5 bytes) then `ret`, which returns to
+// GetAtOffset's caller with the handler's eax.
+bool InstallStatRangeJump(Word site)
+{
+    const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+    if (b[0] != 0x0F || b[1] != 0x87) {
+        Log("Extended stats: GetAtOffset range jump at +0x%llx is not a ja rel32 (%02x %02x)",
+            static_cast<unsigned long long>(site - EngineImageBase()), b[0], b[1]);
+        return false;
+    }
+    const Word target = site + 6 + static_cast<Word>(static_cast<std::intptr_t>(Read<std::int32_t>(site + 2)));
+    const auto* t = reinterpret_cast<const std::uint8_t*>(target);
+    if ((t[0] != 0x31 && t[0] != 0x33) || t[1] != 0xC0 || t[2] != 0xC3) {  // GCC 31 C0, MSVC 33 C0
+        Log("Extended stats: GetAtOffset range jump target +0x%llx is not `xor eax, eax; ret` (patched by another mod?)",
+            static_cast<unsigned long long>(target - EngineImageBase()));
+        return false;
+    }
+    auto* tramp = static_cast<std::uint8_t*>(platform::AllocExecNear(site, 8));
+    if (!tramp)
+        return false;
+    const std::uint8_t code[6] = {0x90, 0x90, 0x90, 0x90, 0x90, 0xC3};  // 5 bytes for the hook's call, then ret
+    std::memcpy(tramp, code, sizeof(code));
+    if (!HookCodeSiteRegs(reinterpret_cast<Word>(tramp), 5, &HandleStatOutOfRange, nullptr, 0))
+        return false;
+    const std::int64_t rel = reinterpret_cast<std::int64_t>(tramp) - static_cast<std::int64_t>(site + 6);
+    if (rel < INT32_MIN || rel > INT32_MAX)
+        return false;
+    const auto rel32 = static_cast<std::int32_t>(rel);
+    return platform::PatchCode(reinterpret_cast<void*>(site + 2), &rel32, 4);
+}
+
+// CDerivedStats::GetAtOffset(this, short stat) -> int, at the SPLPROT stat read (fallback only).
 Word HookSplprotStat(Word stats, Word stat)
 {
-    const auto id = static_cast<std::int16_t>(stat);
-    if (id >= kFirstExtendedStat && static_cast<std::size_t>(id - kFirstExtendedStat) < g_statDefs.size()) {
-        std::int32_t value = 0;
-        if (const Word sprite = SpriteOfStats(stats); sprite && ExtendedStat(ObjectId(sprite), id, value))
-            return static_cast<Word>(static_cast<std::uint32_t>(value));
-    }
+    std::int32_t value = 0;
+    if (StatsExtendedValue(stats, static_cast<std::int16_t>(stat), value))
+        return static_cast<Word>(static_cast<std::uint32_t>(value));
     return reinterpret_cast<Word (*)(Word, Word)>(g_getAtOffset)(stats, stat);
 }
 
-bool InstallSplprotStats()
+// "range jump" (every engine read), "SPLPROT only" (fallback) or nullptr (neither site in the description).
+const char* InstallEngineStatReads()
 {
     const Word base = EngineImageBase();
-    const std::uint32_t site = engineTypes.Symbol("IEX_Site_SplprotStat");
-    const std::uint32_t fn = engineTypes.Symbol("_ZN13CDerivedStats11GetAtOffsetEs");
     g_offDerived = FieldOffset("CGameSprite", "m_derivedStats");
-    g_offUseDerived = FieldOffset("CGameSprite", "m_useDerivedStats");  // Linux description name
-    if (!g_offUseDerived)
-        g_offUseDerived = FieldOffset("CGameSprite", "m_bAllowEffectListCall");  // Windows description name
-    if (!site || !fn || !g_offDerived || !g_offUseDerived)
-        return false;
+    const std::uint32_t fn = engineTypes.Symbol("_ZN13CDerivedStats11GetAtOffsetEs");
+    if (!g_offDerived || !g_off.tempStats || !fn)
+        return nullptr;
     g_getAtOffset = base + fn;
-    return HookCallSite(base + site, g_getAtOffset, reinterpret_cast<const void*>(&HookSplprotStat));
+    if (const std::uint32_t jump = engineTypes.Symbol("IEX_Site_StatRangeJump"); jump && InstallStatRangeJump(base + jump))
+        return "every engine read (GetAtOffset range jump)";
+    const std::uint32_t site = engineTypes.Symbol("IEX_Site_SplprotStat");
+    if (site && HookCallSite(base + site, g_getAtOffset, reinterpret_cast<const void*>(&HookSplprotStat)))
+        return "SPLPROT only (GetAtOffset range jump not hooked)";
+    return nullptr;
 }
 
 // --- Effect lists resolved ---
@@ -526,6 +591,7 @@ Word HookStatsCopy(Word dst, Word src)
     const Word result = Engine<Word (*)(Word, Word)>(kStatsCopy)(dst, src);
     const Word sprite = dst - g_off.tempStats;
     g_reevaluated.insert(sprite);
+    g_spriteAddrs.insert(sprite);
     ResetExtendedStats(sprite);
     return result;
 }
@@ -1018,7 +1084,9 @@ void InstallOpcodeHooks()
     DiceSetSavesInstalled(g_spriteAddEffect != 0);
 
     // SPLPROT rows on extended stats, haste level, damage dice / metamagic sites.
-    Log("SPLPROT extended stats: %s", InstallSplprotStats() ? "on" : "site not in this build's engine description");
+    const char* statReads = InstallEngineStatReads();
+    Log("Extended stats in engine stat reads (CheckStat, SPLPROT, TOKENTXT...): %s",
+        statReads ? statReads : "off (sites not in this build's engine description)");
     InstallHasteLevel();
     InstallMetamagicHooks();
 

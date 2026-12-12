@@ -55,6 +55,27 @@ const Box* TryBox(lua_State* L, int index)
     return ours ? box : nullptr;
 }
 
+// Engine tolua userdata (createCharScreen, worldScreen, game... and the proxies of PushToluaObject): tolua keeps the
+// object's address as the userdata block and registers each class metatable as registry[metatable] = "<class>".
+// Gives the address (0 when the value is not one) and the class name.
+std::uintptr_t ToluaAddress(lua_State* L, int index, std::string* className = nullptr)
+{
+    if (lua.type(L, index) != LUA_TUSERDATA)
+        return 0;
+    const auto* slot = static_cast<const std::uintptr_t*>(lua.touserdata(L, index));
+    if (!slot || !lua.getmetatable(L, index))
+        return 0;
+    lua.rawget(L, LUA_REGISTRYINDEX);
+    std::uintptr_t address = 0;
+    if (lua.type(L, -1) == LUA_TSTRING) {
+        address = *slot;
+        if (className)
+            *className = lua.tolstring(L, -1, nullptr);
+    }
+    lua.settop(L, -2);
+    return address;
+}
+
 Box* CheckBox(lua_State* L, int index)
 {
     if (const Box* box = TryBox(L, index))
@@ -776,14 +797,122 @@ int LuaAddress(lua_State* L)
     return 1;
 }
 
-// IEX_TypeName(object) -> string or nil
+// IEX_TypeName(object) -> string or nil (the tolua class name for the engine's own userdata)
 int LuaTypeName(lua_State* L)
 {
-    const Box* box = static_cast<const Box*>(lua.touserdata(L, 1));
-    if (lua.type(L, 1) == LUA_TUSERDATA && box && box->type)
-        lua.pushstring(L, box->type->name.c_str());
-    else
+    std::string name;
+    if (const Box* box = TryBox(L, 1)) {
+        if (box->type)
+            lua.pushstring(L, box->type->name.c_str());
+        else
+            lua.pushnil(L);
+    } else if (ToluaAddress(L, 1, &name)) {
+        lua.pushstring(L, name.c_str());
+    } else {
         lua.pushnil(L);
+    }
+    return 1;
+}
+
+// Fields of the engine's tolua userdata. tolua binds only some methods of a class (createCharScreen:OnDoneButtonClick),
+// while EEex's bindings add every field to the same classes (createCharScreen.m_nCurrentStep...). The class
+// metatable's __index / __newindex are wrapped: tolua answers first, then a name tolua does not know is read or
+// written through the IEX description of the class (fields, IEX native methods, base classes). Upvalue 1: tolua's
+// own handler, upvalue 2: the TypeDesc.
+int ToluaFieldIndex(lua_State* L)
+{
+    lua.pushvalue(L, LuaUpvalueIndex(1));
+    lua.pushvalue(L, 1);
+    lua.pushvalue(L, 2);
+    if (lua.type(L, -3) == LUA_TFUNCTION) {
+        if (lua.pcallk(L, 2, 1, 0, 0, nullptr) != 0)
+            lua.error(L);
+    } else {  // a table __index: plain lookup (string keys only)
+        lua.settop(L, -3);
+        if (lua.type(L, -1) == LUA_TTABLE && lua.type(L, 2) == LUA_TSTRING) {
+            lua.getfield(L, -1, lua.tolstring(L, 2, nullptr));
+            lua.insert(L, -2);
+        } else {
+            lua.pushnil(L);
+            lua.insert(L, -2);
+        }
+        lua.settop(L, -2);
+    }
+    if (lua.type(L, -1) != LUA_TNIL || lua.type(L, 1) != LUA_TUSERDATA || lua.type(L, 2) != LUA_TSTRING)
+        return 1;
+    const std::uintptr_t address = ToluaAddress(L, 1);
+    const auto* type = static_cast<const TypeDesc*>(lua.touserdata(L, LuaUpvalueIndex(2)));
+    if (!address || !type)
+        return 1;
+    lua.settop(L, -2);
+    PushObject(L, address, type);
+    lua.getfield(L, -1, lua.tolstring(L, 2, nullptr));
+    return 1;
+}
+
+int ToluaFieldNewIndex(lua_State* L)
+{
+    const auto* type = static_cast<const TypeDesc*>(lua.touserdata(L, LuaUpvalueIndex(2)));
+    const char* key = lua.tolstring(L, 2, nullptr);
+    std::uint32_t offset = 0;
+    const std::uintptr_t address = lua.type(L, 2) == LUA_TSTRING ? ToluaAddress(L, 1) : 0;
+    if (address && type && key && type->Find(key, offset)) {
+        PushObject(L, address, type);
+        lua.pushvalue(L, 3);
+        lua.setfield(L, -2, key);
+        return 0;
+    }
+    lua.pushvalue(L, LuaUpvalueIndex(1));
+    if (lua.type(L, -1) == LUA_TFUNCTION) {
+        lua.pushvalue(L, 1);
+        lua.pushvalue(L, 2);
+        lua.pushvalue(L, 3);
+        if (lua.pcallk(L, 3, 0, 0, 0, nullptr) != 0)
+            lua.error(L);
+    } else if (lua.type(L, -1) == LUA_TTABLE) {
+        lua.pushvalue(L, 2);
+        lua.pushvalue(L, 3);
+        lua.rawset(L, -3);
+    } else {
+        LuaError(L, "IEX: %s has no field '%s'", type ? type->name.c_str() : "?", key ? key : "?");
+    }
+    return 0;
+}
+
+// Wraps `event` of the class metatable at `mt` (once: a wrapped handler is left as it is).
+void WrapToluaEvent(lua_State* L, int mt, const char* event, lua_CFunction wrapper, const TypeDesc* type)
+{
+    lua.getfield(L, mt, event);
+    const bool wrapped = lua.iscfunction(L, -1) && lua.tocfunction(L, -1) == wrapper;
+    if (wrapped || lua.type(L, -1) == LUA_TNIL) {
+        lua.settop(L, -2);
+        return;
+    }
+    lua.pushlightuserdata(L, const_cast<TypeDesc*>(type));
+    lua.pushcclosure(L, wrapper, 2);
+    lua.pushstring(L, event);
+    lua.insert(L, -2);
+    lua.rawset(L, mt);
+}
+
+// IEX_BridgeToluaFields() -> number of engine classes bridged. Run again after the engine registers its tolua
+// classes (the registration replaces the class tables): already wrapped handlers are kept.
+int LuaBridgeToluaFields(lua_State* L)
+{
+    int count = 0;
+    engineTypes.ForEachType([L, &count](const TypeDesc& type) {
+        if (type.name.find(':') != std::string::npos)
+            return;
+        lua.getfield(L, LUA_REGISTRYINDEX, ("tolua." + type.name).c_str());
+        const int mt = lua.gettop(L);
+        if (IsToluaClass(L, mt)) {
+            WrapToluaEvent(L, mt, "__index", ToluaFieldIndex, &type);
+            WrapToluaEvent(L, mt, "__newindex", ToluaFieldNewIndex, &type);
+            ++count;
+        }
+        lua.settop(L, mt - 1);
+    });
+    lua.pushinteger(L, count);
     return 1;
 }
 
@@ -800,15 +929,19 @@ void PushObject(lua_State* L, std::uintptr_t address, const TypeDesc* type)
 
 std::uintptr_t ToObjectAddress(lua_State* L, int index)
 {
-    // Only trust userdata that carries our metatable.
-    const Box* box = TryBox(L, index);
-    return box ? box->address : 0;
+    // Only trust userdata that carries our metatable, or a tolua class metatable of the engine (issue IEX #1:
+    // EEex_UDToPtr(createCharScreen) gave 0, as EEex reads the address of any engine userdata).
+    if (const Box* box = TryBox(L, index))
+        return box->address;
+    return ToluaAddress(L, index);
 }
 
 const TypeDesc* ToObjectType(lua_State* L, int index)
 {
-    const Box* box = TryBox(L, index);
-    return box && !box->kind ? box->type : nullptr;
+    if (const Box* box = TryBox(L, index))
+        return box->kind ? nullptr : box->type;
+    std::string name;
+    return ToluaAddress(L, index, &name) ? engineTypes.Get(name) : nullptr;
 }
 
 void OpenLuaObjects(lua_State* L)
@@ -864,6 +997,8 @@ void OpenLuaObjects(lua_State* L)
     lua.setglobal(L, "IEX_IterateList");
     lua.pushcclosure(L, LuaTypeName, 0);
     lua.setglobal(L, "IEX_TypeName");
+    lua.pushcclosure(L, LuaBridgeToluaFields, 0);
+    lua.setglobal(L, "IEX_BridgeToluaFields");
 }
 
 } // namespace iex
