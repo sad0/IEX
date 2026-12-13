@@ -1,0 +1,39 @@
+// Companions' bound items can be removed and moved (suggested by Endarire). ITEM_USE.2DA FLAG 1 (the named companion
+// cannot take it out: Edwin's amulet, Nalia's ring...), 3 (nobody can: Boo) and 4 (cannot leave an equipment slot
+// empty: M'Khiin's gear) become 0: the engine then treats the item as any other (CInfGame::SwapItemPersonal and
+// SwapItemPersonalInventory read only these flags for the item already in a slot; ee-decomp specs I2-game.md §6,
+// C1-party-rules.md §4). Rows with FLAG 2 / 5 / 6 / 7 (who may equip or hold it: Keldorn's armor...) are kept: Use Any
+// Item NPC Gear (Baldur.lua [IEX]) is the run-time option for those. The items of the changed rows also get the ITM
+// "droppable" flag (header 0x18 bit 2): the engine refuses to move a non-droppable item out of a slot (0xf0002e), and
+// MISC84 (Boo) / MISC89 (Edwin's amulet) are not droppable in the game files.
+DEFINE_ACTION_MACRO ~IEX_UNLOCK_NPC_ITEMS~ BEGIN
+  ACTION_CLEAR_ARRAY iex_npc_bound
+  ACTION_IF FILE_EXISTS_IN_GAME ~item_use.2da~ BEGIN
+    COPY_EXISTING ~item_use.2da~ ~override~
+      COUNT_2DA_COLS iex_cols
+      READ_2DA_ENTRIES_NOW iex_rows 5
+      FOR (iex_r = 0; iex_r < iex_rows; ++iex_r) BEGIN
+        READ_2DA_ENTRY_FORMER iex_rows iex_r 0 iex_item
+        READ_2DA_ENTRY_FORMER iex_rows iex_r 3 iex_flag
+        PATCH_IF (IS_AN_INT iex_flag) BEGIN
+          PATCH_IF (iex_flag = 1 OR iex_flag = 3 OR iex_flag = 4) BEGIN
+            SET_2DA_ENTRY_LATER iex_rows_out iex_r 3 ~0~
+            DEFINE_ASSOCIATIVE_ARRAY iex_npc_bound BEGIN ~%iex_item%~ => 1 END
+          END
+        END
+      END
+      SET_2DA_ENTRIES_NOW iex_rows_out 5
+      BUT_ONLY
+  END
+  ACTION_PHP_EACH iex_npc_bound AS iex_item => iex_x BEGIN
+    ACTION_IF FILE_EXISTS_IN_GAME ~%iex_item%.itm~ BEGIN
+      COPY_EXISTING ~%iex_item%.itm~ ~override~
+        READ_LONG 0x18 iex_itm_flags
+        PATCH_IF ((iex_itm_flags BAND 0b100) = 0) BEGIN
+          WRITE_LONG 0x18 (iex_itm_flags BOR 0b100)
+        END
+        BUT_ONLY
+      PRINT ~IEX: %iex_item% can be removed and moved~
+    END
+  END
+END

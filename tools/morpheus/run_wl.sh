@@ -1,6 +1,6 @@
 #!/bin/bash
 # Warlock (S&A #491) under IEX career rules: probe tools/morpheus/wl_body.lua on an ALREADY MODDED private Linux game
-# copy (IEX 0.6.3 + S&A 490 491 300 600 with tools/morpheus/0005-0007), native Linux, HEADLESS (own Xvfb display,
+# copy (IEX with career aprLevel + S&A 7.2 490 491 300 600 with tools/morpheus/0005 + 0009; IEX-data morpheus-compat/make_wl72.sh), native Linux, HEADLESS (own Xvfb display,
 # audio off by tools/linux/env.sh). Only the probe (override/M_WLP.lua) is added and the "Chapter 1 Start" save copied in.
 #   bash tools/morpheus/run_wl.sh <game folder> <world|reload> [tag]
 #   WL_DISPLAY  Xvfb display number (default :86)   WL_ONLY  case ids to run ("FW W3M")

@@ -4,6 +4,29 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- `EEex_Sprite_IterateSelectedIDs(fn)` and `EEex_GameObject_IterateSelectedIDs(fn)`: fn(id) for each selected
+  creature, a truthy return stops (Skills and Abilities Barbarian: the level-15 rage choice).
+- **Career rules: `aprLevel`** (Windows + Linux): `IEX_Career_Set(sprite, slot, {aprLevel = 1})` makes that part
+  count with a lower level for the weapon attack bonus (WSPATCK.2DA column), `IEX_Career_API` is 2. Skills and
+  Abilities 7.2's Warlock pacts (tools/morpheus/0009-warlock-sa72-iex.patch; 0009-warlock-sa-344dbb7-iex.patch for
+  the mod's main 344dbb7) install and play under IEX.
+- **Mod scan rules 6** (tools/compat/scan_mods.py, docs/MOD_SCAN_RULES.md; for mod managers): `iex_api.json` lists
+  `routed_labels` (the InfinityLoader.db labels IEX routes to native hook points) and the EEex names registered
+  from C++ (EEex_DoFile). Hook requests in files that name a routed label are no longer hard usage; component
+  verdicts resolve copy sources, INCLUDE paths, the tp2 prelude and needed components. Skills and Abilities'
+  Lua-free components are no longer "unknown".
+- **Use Any Item: NPC Gear** (Windows + Linux, off by default): Baldur.lua [IEX] 'Use Any Item NPC Gear' /
+  `IEX_USE_ANY_ITEM_NPC_GEAR`. A character with opcode 302 (Use Any Item) may also equip the items ITEM_USE.2DA
+  reserves to one companion (flags 2 / 6, and 5 / 7 in the backpack: Keldorn's armor and sword, Valygar's katana...).
+  Suggested by Endarire. See docs/USE_ANY_ITEM.md.
+- **Use Any Item: Item Type Filter** (Windows + Linux, off by default, for mods): Baldur.lua [IEX]
+  'Use Any Item Type Filter' / `IEX_USE_ANY_ITEM_TYPE_FILTER`. Opcode 302 with parameter 1 = an ITM item type
+  (2 = armor, 20 = long sword...) lets the creature use items of that type only; parameter 1 = 0 is unchanged.
+  Suggested by Sopa_Nova. See docs/USE_ANY_ITEM.md.
+- **WeiDU component "Companions' bound items can be removed and moved"** (not installed by default): Boo, Edwin's
+  amulet, Nalia's ring, M'Khiin's gear... (ITEM_USE.2DA flags 1 / 3 / 4) can be taken out, moved and given to
+  others; their ITM files become droppable. Suggested by Endarire.
+- `IEX_Eng_CheckItemUsable(game, portrait, CItem*)` -> usable, feedback strref (the engine's inventory check).
 - **Skills and Abilities: Cleave / Great Cleave native** (Windows + Linux): the feats no longer turn themselves off
   under IEX (needs the small mod patch tools/morpheus/0008-sa-cleave-iex.patch). New hook points `meleeWeaponDamage`,
   `damageApplyBefore`, `damageApplyAfter`; `IEX_Sprite_WeaponStrike`, `IEX_Sprite_WeaponImmune`,

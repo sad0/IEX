@@ -15,6 +15,8 @@
 //                   former class of a dual-class)
 //   IEXCART<slot>   THAC0.2DA row
 //   IEXCARA<slot>   CLSWPBON.2DA row read for GETS_PROF_APR ("*" = no weapon attack rate from this part)
+//   IEXCARL<slot>   level this part counts with for WSPATCK.2DA in GetClassAPRBonus (decimal, its real level when
+//                   lower): the column of the weapon attack bonus, without the warrior level of the slot
 //   IEXCARS<slot>   name of the career in the HLA rows: LUABBR.2DA (which LU*.2DA table; multiclass: the part names
 //                   joined by "_", this name in place of the slot's) and LUNUMAB.2DA (how many: <name>, or
 //                   MULTI<parts><name>); a row the table does not have keeps the engine's row
@@ -32,6 +34,7 @@ namespace {
 
 constexpr const char* kGetShare = "_ZN16CGameObjectArray8GetShareEiPP11CGameObjectb";
 constexpr const char* kGetClassString = "_ZNK11CRuleTables14GetClassStringEhj";
+constexpr const char* kGetLevel = "_ZN13CDerivedStats8GetLevelEhh";
 constexpr std::uint32_t kKitTrueClass = 0x4000;
 // CRuleTables::m_tCLSWPBON, the same on Windows
 // (GetClassAPRBonus, Baldur.exe 0x23cade lea rdi, [r14 + 0x3778]).
@@ -76,6 +79,7 @@ char Letter(unsigned use)
     case kCareerLevels: return 'X';
     case kCareerTHAC0: return 'T';
     case kCareerAPR: return 'A';
+    case kCareerAPRLevel: return 'L';
     default: return 'S';
     }
 }
@@ -165,6 +169,15 @@ void* CareerClassString(void* result, const void* rules, std::uint8_t cls, std::
     return result;
 }
 
+// CDerivedStats::GetLevel(class, part) in GetClassAPRBonus (1526; consts
+// IEX.mc.call.careerAPRLevel.<i>): the part's level, lowered to the career's aprLevel.
+std::uint8_t CareerGetLevel(void* cds, std::uint8_t cls, std::uint8_t sub)
+{
+    using GetLevelFn = std::uint8_t (*)(void*, std::uint8_t, std::uint8_t);
+    static const auto getLevel = reinterpret_cast<GetLevelFn>(Sym(kGetLevel));
+    return static_cast<std::uint8_t>(CareerAPRLevel(sub, getLevel(cds, cls, sub)));
+}
+
 template <typename F>
 const void* Fn(F f)
 {
@@ -196,6 +209,19 @@ void CareerSiteKinds(std::vector<SiteKind>& out)
     out.push_back({"call.careerTHAC0", kGetClassString, Fn(&CareerClassString<kCareerTHAC0>)});
     out.push_back({"call.careerAPR", kGetClassString, Fn(&CareerClassString<kCareerAPR>)});
     out.push_back({"call.careerHLA", kGetClassString, Fn(&CareerClassString<kCareerHLA>)});
+    out.push_back({"call.careerAPRLevel", kGetLevel, Fn(&CareerGetLevel)});
+}
+
+int CareerAPRLevel(std::uint8_t slot, int level)
+{
+    const CareerScope* s = ScopeFor(kCareerAPRLevel);
+    char value[32];
+    if (!s || level <= 0 || !Rule(*s, slot, kCareerAPRLevel, value, sizeof(value)))
+        return level;
+    int fixed = 0;
+    if (std::sscanf(value, "%d", &fixed) != 1 || fixed < 1)
+        return level;
+    return fixed < level ? fixed : level;
 }
 
 bool CareerLevelUpRow(const void* rules, std::uint8_t sub, int classes, char* out, std::size_t size)
@@ -210,6 +236,15 @@ bool CareerLevelUpRow(const void* rules, std::uint8_t sub, int classes, char* ou
     else
         std::snprintf(out, size, "%s", name);
     return RulesHasRow(rules, kLUNumAb, out);
+}
+
+bool CareerAPRLevelAvailable()
+{
+    static const bool all = [] {
+        std::uint64_t rva = 0;
+        return CareerAvailable() && engineTypes.Const("IEX.mc.call.careerAPRLevel.0", rva);
+    }();
+    return all;
 }
 
 bool CareerAvailable()

@@ -111,15 +111,16 @@ Fighter/Thief, say) can give that career of that character its own rows in the e
 sets rules; nothing changes for other characters or other parts.
 
 ```lua
-if IEX_Career_API then   -- 1 when the engine side is installed (multiclass layer on, 2.7.3 Linux / Windows)
+if IEX_Career_API then   -- 1 when the engine side is installed (multiclass layer on, 2.7.3 Linux / Windows), 2 with aprLevel
   IEX_Career_Set(sprite, 4, {       -- sprite or object ID; slot = base class ID of the part (4 = thief)
     xp = 'MAGE',                    -- XPLEVEL.2DA row
     thac0 = 'CLERIC',               -- THAC0.2DA row
     attacks = 'none',               -- 'class' (default) | 'none' | a CLSWPBON.2DA row (GETS_PROF_APR)
     symbol = 'WARLOCK',             -- name in the HLA rows (LUABBR / LUNUMAB)
+    aprLevel = 1,                   -- IEX_Career_API >= 2: level for the WSPATCK.2DA column (weapon attacks)
   })
 end
-IEX_Career_Get(sprite, 4)   -- {xp, thac0, attacks, symbol} or nil
+IEX_Career_Get(sprite, 4)   -- {xp, thac0, attacks, symbol, aprLevel} or nil
 IEX_Career_Clear(sprite, 4) -- back to the slot's rows (no slot: every slot)
 ```
 
@@ -137,6 +138,10 @@ IEX_Career_Clear(sprite, 4) -- back to the slot's rows (no slot: every slot)
     levels apply from its next level-up.
   - `thac0`: `FindTHAC0` (the best part still wins, as for any multiclass).
   - `attacks`: the part's `GETS_PROF_APR` in `GetClassAPRBonus`. `'none'`: this part never gives warrior attacks.
+  - `aprLevel` (`IEX_Career_API` 2 or more): the level the part counts with in `GetClassAPRBonus`, the column of
+    `WSPATCK.2DA` (its real level when lower). `1`: weapon training gives its first-column attacks, warrior levels
+    of that slot add nothing (Skills and Abilities 7.2 pacts). The `GETS_PROF_APR` test (`attacks`) still decides
+    whether the part counts at all.
   - `symbol`: the HLA table (`LUABBR.2DA` row: single class `<symbol>`; multiclass the part names joined by `_`,
     `FIGHTER_WARLOCK`) and the number of HLAs (`LUNUMAB.2DA` row `<symbol>`, `MULTI2<symbol>` for a part of a
     two-class character). A row the table does not have keeps the engine's row, so add yours (`LUABBR` `WARLOCK`,

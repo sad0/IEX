@@ -1,4 +1,4 @@
-# Mod scan rules (scan_mods.py, schema 1, rules_version 5)
+# Mod scan rules (scan_mods.py, schema 1, rules_version 6)
 
 Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat/scan_mods.py`.
 
@@ -55,7 +55,7 @@ Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat
   it tests for IEX or calls IEX functions. Report it; it does not by itself clear a hard-usage verdict (a catalog
   override `iex_support: native|partial` settles it). Scan the mod before applying install-time patches (the
   patcher adds `~IEX/IEX.TP2~` itself).
-- `iex_api.json` carries `"rules_version": 5`.
+- `iex_api.json` carries `"rules_version": 6` (5 before the rules below).
 
 ## Fewer false positives (rules_version 5)
 
@@ -79,6 +79,47 @@ Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat
   `...Iterator` spelling of `...Itr` keys).
 - The summary table has a **badge** column, and a last section ranks missing names by the number of mods using
   them (with the hard-usage flag).
+
+## Components and routed hooks (rules_version 6)
+
+Found on Skills and Abilities 7.1 / 7.2, where rules_version 5 turned 9 of 15 Lua-free components of an EET plan
+into "unknown" (so: the whole mod's "unsupported") and counted the hook requests IEX routes as hard usage.
+
+- **Routed hooks.** `iex_api.json` gets `routed_labels`: the InfinityLoader.db labels whose `EEex_Hook*` requests
+  IEX routes to a native hook point (`IEX_LoaderLabels` in lua/IEX_HookRequests.lua: `MOFS-*`, `SAF-*`, `MO-*`).
+  In a Lua file that names one of them in a string (`['"]([A-Za-z][A-Za-z0-9]*-[A-Za-z0-9_:()\-]+)['"]`), the
+  hard names of that file are:
+  - raw memory (`EEex_(?:WriteU?\d+|Write(?:Pointer|Ptr|String|Byte|Word|DWord)\w*|AllocNear|Malloc|Memcpy)`): hard;
+  - `EEex_JIT\w*`: missing only (partial): such a mod tests its labels and turns that feature off;
+  - the others (EEex_Hook*, EEex_Label, EEex_GenLuaCall, EEex_FlattenTable, code protection): IEX's stand-ins, neither
+    hard nor missing.
+  Mod level: a routed name used in a file where it is not kept as hard is not missing either.
+- **C++ names.** EEex names IEX registers with `setglobal(L, "EEex_...")` (EEex_DoFile) are in `eeex_names`.
+- **IEX_EEexNames.lua is not read** for definitions: it lists EEex's own names (for the missing-name stand-ins), and
+  its line-start entries were taken as IEX functions (231 names, EEex_JITAt among them). `eeex_names`: 757 -> 526.
+- **Folder names.** An EEex name that is a whole `~...~` string (`COPY ~x/runtime~ ~EEex_scripts~`) is not an API
+  name: `\b(?!(?<=~)EEex_[A-Za-z0-9_]*[A-Za-z0-9]~)(EEex_...)`.
+- **tp2 files of any case**: `X.TP2` counts like `x.tp2` (rules_version 5 missed upper-case names on Linux).
+- **One tp2 per file name**: the shallowest (`languages/italian/x.tp2`, an old copy, is skipped when `x.tp2` exists).
+- **INCLUDE by path**: an included file is matched on the end of its path (leading folders dropped one by one until
+  a mod file matches: `skills-and-abilities/components/warlock/install.tpa` is that file, not the first
+  `install.tpa`); by file name only when nothing matches.
+- **Prelude**: the tp2 text before the first `BEGIN` (its `ALWAYS` block runs with every component) is added to every
+  block, without its own includes (libraries of functions only some components call).
+- **Copy sources** replace the opaque-source regex. Only `COPY` / `COPY_LARGE` sources and the folder of
+  `(ACTION_)BASH_FOR` / `(ACTION_)GET_FILE_ARRAY` / `GET_DIRECTORY_ARRAY` count (`COPY_EXISTING` reads the game).
+  Each is matched against the mod's `.lua` / `.menu` files, `%variables%` as `.*`, on the end of the path as above
+  (a folder: the files directly in it). Matched files join the component's files. A source made of variables only
+  (`%BASH_FOR_FILESPEC%`) is opaque (unknown) when the mod has Lua files; a source that matches no Lua file brings
+  none. The `eeex` mention test looks at the block and its includes, not at the prelude (whose mentions are install
+  tests such as `MOD_IS_INSTALLED ~EEex.tp2~`).
+- **Needed components**: a block that needs another component of its tp2 (`REQUIRE_COMPONENT ~x.tp2~ n`, or
+  `MOD_IS_INSTALLED ~x.tp2~ n` on a `REQUIRE_PREDICATE` / `SUBCOMPONENT` line without `!` or `NOT`) gets that
+  component's verdict when it is worse (unknown is not passed on), with its missing / unknown / hard names; two
+  passes. Skills and Abilities 510-521 (Sorcerer NPCs) take 500's "unsupported".
+
+On the 55-mod corpus (lower-case tp2 names, comparable with rules_version 5): 486 components go from unknown to no_lua, 87 to compatible, 52 to unsupported (their Lua is
+now found), 2 to partial; Skills and Abilities #490 (Favored Soul) becomes compatible and #600 partial (Cleave).
 
 The scan is a guide: dynamic names (built at runtime) are not seen. `IEX/missing_api.txt`, written while playing,
 lists the EEex names actually called and missing.

@@ -586,9 +586,12 @@ constexpr const char* kStatsCopy = "_ZN13CDerivedStatsaSERKS_";
 std::unordered_set<Word> g_reevaluated;  // sprites whose lists were re-evaluated in the current call
 std::unordered_set<Word> g_dispatching;  // sprites whose listeners are running (no re-entry)
 
+std::uint64_t g_effectPasses = 0;
+
 Word HookStatsCopy(Word dst, Word src)
 {
     const Word result = Engine<Word (*)(Word, Word)>(kStatsCopy)(dst, src);
+    ++g_effectPasses;
     const Word sprite = dst - g_off.tempStats;
     g_reevaluated.insert(sprite);
     g_spriteAddrs.insert(sprite);
@@ -1111,6 +1114,8 @@ void InstallOpcodeHooks()
             static_cast<unsigned long long>(family - base));
     Log("EEex actions: sprite %s, %d other script objects", spriteAction ? "on" : "off", baseActions);
 }
+
+std::uint64_t EffectPassCount() { return g_effectPasses; }
 
 int ExtendedStatId(const char* name)
 {

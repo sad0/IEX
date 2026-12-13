@@ -283,20 +283,20 @@ local function worldChecks()
 		local g = IEX_Career_Get(s, slot)
 		if g then rules[slot] = g end
 	end
-	local function txt(g) return g and ('xp ' .. tostring(g.xp) .. ' attacks ' .. tostring(g.attacks)) or 'nil' end
+	local function txt(g) return g and ('xp ' .. tostring(g.xp) .. ' attacks ' .. tostring(g.attacks) .. ' aprLevel ' .. tostring(g.aprLevel)) or 'nil' end
 	out(('world: case %s, class %d, kit 0x%x, levels %d/%d, xp %d, MOWL_PARTNER %d, slot 2 %s, slot 4 %s'):format(CASE, cls, kit,
 		b.m_level1, b.m_level2, b.m_xp, EEex_Sprite_GetLocalInt(s, 'MOWL_PARTNER'), txt(rules[2]), txt(rules[4])))
 	local wantRows, n
 	if CASE == 'W' then
 		check('class 2 with a Warlock kit', cls == 2 and MOWL.isWarlock(s), cls)
-		check('rules: slot 2 MAGE XP, warrior attacks from the kit row (no attacks rule)', rules[2] and rules[2].xp == 'MAGE' and rules[2].attacks == 'class' and not rules[4], txt(rules[2]))
+		check('rules: slot 2 MAGE XP, warrior attacks from the kit row (no attacks rule), first WSPATCK column (S&A 7.2)', rules[2] and rules[2].xp == 'MAGE' and rules[2].attacks == 'class' and rules[2].aprLevel == 1 and not rules[4], txt(rules[2]))
 		wantRows, n = { 'MAGE' }, 1
 	else
 		check('class 9 (Fighter/Thief layout)', cls == 9, cls)
 		if CASE == 'FW' then
 			check('pair marked: MOWL_PARTNER 2', EEex_Sprite_GetLocalInt(s, 'MOWL_PARTNER') == 2)
 			local row = FIEND and 'MO_WLFIEND' or 'MO_WARLOCK'
-			check('rules: thief slot MAGE XP + ' .. row .. ' attacks, none on the fighter slot', rules[4] and rules[4].xp == 'MAGE' and rules[4].attacks == row and not rules[2], txt(rules[4]))
+			check('rules: thief slot MAGE XP + ' .. row .. ' attacks + first WSPATCK column, none on the fighter slot', rules[4] and rules[4].xp == 'MAGE' and rules[4].attacks == row and rules[4].aprLevel == 1 and not rules[2], txt(rules[4]))
 			check('pact: MOWL_FIEND ' .. (FIEND and 1 or 0) .. ', the class keeps its true kit', EEex_Sprite_GetLocalInt(s, 'MOWL_FIEND') == (FIEND and 1 or 0) and kit == 0x4000,
 				('MOWL_FIEND %d, kit 0x%x'):format(EEex_Sprite_GetLocalInt(s, 'MOWL_FIEND'), kit))
 			wantRows = { 'FIGHTER', 'MAGE' }

@@ -23,12 +23,19 @@ WEIDU_EXT = {'.tp2', '.tpa', '.tph', '.tpp', '.baf', '.d'}
 # A match ending with '_' is the prefix of a name built at runtime ("EEex_Menu_" .. x): not a name, skipped.
 # rules_version 5: a match followed by a file extension or a path separator is a file or folder name (EEex_Actionbar.lua,
 # EEex_scripts/...), probed by tp2 code: not an API name (mod managers patch those probes, see patch_mod.py).
-RX_EEEX = re.compile(r'\b(EEex_[A-Za-z0-9_]*[A-Za-z0-9])\b(?!\.(?i:lua|menu|dll|db|exe|ids|2da|tp2)\b|[/\\])')
+# rules_version 6: a name that is a whole ~...~ string (`COPY ~x/runtime~ ~EEex_scripts~`) is a folder or file too.
+RX_EEEX = re.compile(r'\b(?!(?<=~)EEex_[A-Za-z0-9_]*[A-Za-z0-9]~)(EEex_[A-Za-z0-9_]*[A-Za-z0-9])\b'
+                     r'(?!\.(?i:lua|menu|dll|db|exe|ids|2da|tp2)\b|[/\\])')
 RX_METHOD = re.compile(r'[\w\]\)]\s*:\s*([a-z][A-Za-z0-9]+)\s*\(')
 RX_FIELD = re.compile(r'\.(m_[A-Za-z0-9_]+)')
 RX_OPCODE = re.compile(r'\b(?:opcode|match_opcode|effectID)\s*=\s*(40\d)\b', re.I)
 HARD = re.compile(r'\bEEex_(?:JIT\w*|Hook\w*|Label|WriteU?\d+|Write(?:Pointer|Ptr|String|Byte|Word|DWord)\w*|'
                   r'DisableCodeProtection|EnableCodeProtection|AllocNear|Malloc|Memcpy|FlattenTable|GenLuaCall)\b')
+# rules_version 6: a quoted label in a Lua file ('SAF-PointBlank-Hit', "MOFS-WeaponClassCheck").
+RX_LABEL_STR = re.compile(r'''['"]([A-Za-z][A-Za-z0-9]*-[A-Za-z0-9_:()\-]+)['"]''')
+RX_JIT = re.compile(r'EEex_JIT\w*')
+# Hard names IEX never routes: raw memory.
+RX_RAW = re.compile(r'EEex_(?:WriteU?\d+|Write(?:Pointer|Ptr|String|Byte|Word|DWord)\w*|AllocNear|Malloc|Memcpy)')
 LUA_METHODS_BUILTIN = {'format', 'gsub', 'match', 'gmatch', 'find', 'sub', 'upper', 'lower', 'len', 'rep', 'byte',
                        'reverse', 'insert', 'remove', 'concat', 'sort', 'unpack', 'pack', 'close', 'read', 'write',
                        'lines', 'seek', 'char'}
@@ -37,6 +44,8 @@ LUA_METHODS_BUILTIN = {'format', 'gsub', 'match', 'gmatch', 'find', 'sub', 'uppe
 def iex_defined():
     names = set()
     for f in (ROOT / 'lua').glob('*.lua'):
+        if f.name == 'IEX_EEexNames.lua':  # rules_version 6: the list of EEex's names (stand-ins), not definitions
+            continue
         text = f.read_text(encoding='latin-1')
         names |= set(re.findall(r'^\s*(?:function\s+)?(EEex_\w+)\s*=', text, re.M))
         names |= set(re.findall(r'function\s+(EEex_\w+)', text))
@@ -55,9 +64,22 @@ def iex_defined():
             if body:
                 keys = re.findall(r'\b(\w+)\s*=', body.group(1))
                 names |= set(keys) | {re.sub(r'Itr$', 'Iterator', k) for k in keys}
-    for f in (ROOT / 'src').rglob('*.cpp'):  # EEex functions registered from C++ (raw memory API...)
-        names |= set(re.findall(r'\bRegister\(L,\s*"(EEex_\w+)"', f.read_text(encoding='latin-1')))
+    for f in (ROOT / 'src').rglob('*.cpp'):  # EEex functions registered from C++ (raw memory API, EEex_DoFile...)
+        text = f.read_text(encoding='latin-1')
+        names |= set(re.findall(r'\bRegister\(L,\s*"(EEex_\w+)"', text))
+        names |= set(re.findall(r'\bsetglobal\(L,\s*"(EEex_\w+)"', text))  # rules_version 6
     return names
+
+
+def iex_routed_labels():
+    """rules_version 6: InfinityLoader.db labels whose EEex_Hook* requests IEX routes to a native hook point
+    (IEX_LoaderLabels in lua/IEX_HookRequests.lua: Skills and Abilities' MOFS-* / SAF-*, morpheus-tweaks' MO-*)."""
+    path = ROOT / 'lua' / 'IEX_HookRequests.lua'
+    if not path.exists():
+        return set()
+    text = path.read_text(encoding='latin-1')
+    body = re.search(r'IEX_LoaderLabels\s*=\s*IEX_LoaderLabels\s+or\s*\{(.*?)\n\}', text, re.S)
+    return set(re.findall(r"^\s*\['([^']+)'\]\s*=\s*\{", body.group(1), re.M)) if body else set()
 
 
 def iex_script_names():
@@ -154,9 +176,29 @@ def read_code(path):
     return strip_comments(path.read_text(encoding='latin-1', errors='replace'), path.suffix.lower())
 
 
-def scan(folder):
+def route_hard(text, hard, routed):
+    """rules_version 6: hard usage of one Lua file that names a label IEX routes (`routed`, iex_api.json
+    `routed_labels`). Its hook requests (EEex_Hook*, EEex_Label, EEex_GenLuaCall, code protection...) are the IEX
+    stand-ins of lua/IEX_HookRequests.lua: not hard. EEex_JIT* names there are only missing (partial): the mod
+    tests its labels and turns that feature off. Raw memory writes stay hard. Returns (hard, partial) Counters and
+    the routed names (provided: IEX defines some of them at runtime only)."""
+    if not routed or not set(RX_LABEL_STR.findall(text)) & routed:
+        return hard, collections.Counter(), set()
+    keep, partial, gone = collections.Counter(), collections.Counter(), set()
+    for n, c in hard.items():
+        if RX_RAW.fullmatch(n):
+            keep[n] += c
+        elif RX_JIT.fullmatch(n):
+            partial[n] += c
+        else:
+            gone.add(n)
+    return keep, partial, gone
+
+
+def scan(folder, routed=frozenset()):
     use, lua_use = collections.Counter(), collections.Counter()
     methods, fields, opcodes, hard = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+    jit_missing, routed_used = collections.Counter(), set()
     for path in folder.rglob('*'):
         if not path.is_file():
             continue
@@ -166,8 +208,12 @@ def scan(folder):
         text = read_code(path)
         for n in RX_EEEX.findall(text):
             use[n] += 1
-        for n in HARD.findall(text):
-            hard[n] += 1
+        file_hard = collections.Counter(HARD.findall(text))
+        if ext in LUA_EXT:
+            file_hard, partial, gone = route_hard(text, file_hard, routed)
+            jit_missing.update(partial)
+            routed_used.update(gone)
+        hard.update(file_hard)
         if ext in LUA_EXT:
             for n in RX_EEEX.findall(lua_code(text)):
                 lua_use[n] += 1
@@ -179,7 +225,9 @@ def scan(folder):
         else:
             for op in RX_OPCODE.findall(text):
                 opcodes[op] += 1
-    return use, lua_use, methods, fields, opcodes, hard
+    for n in routed_used - set(hard):
+        use.pop(n, None)  # a routed hook request in every file that uses it: provided
+    return use, lua_use, methods, fields, opcodes, hard, jit_missing
 
 
 RX_BEGIN = re.compile(r'^\s*BEGIN\b', re.M | re.I)
@@ -187,61 +235,167 @@ RX_DESIGNATED = re.compile(r'\bDESIGNATED\s+(\d+)', re.I)
 RX_LABEL = re.compile(r'\bLABEL\s+[~"]([^~"]+)[~"]', re.I)
 RX_PATH = re.compile(r'[~"]([^~"\r\n]+\.(?:lua|menu))[~"]', re.I)
 RX_INCLUDE = re.compile(r'\b(?:INCLUDE|ACTION_INCLUDE|PATCH_INCLUDE|REINCLUDE)\s+[~"]([^~"]+)[~"]', re.I)
-# A quoted source that could hold Lua the scan cannot see: a %variable% path, or a folder path (has a / and its last
-# segment has no extension).
-RX_OPAQUE = re.compile(r'[~"]([^~"\r\n]*%[^~"\r\n]*|[^~"\r\n]*/[^~"./\r\n]+/?)[~"]')
+# rules_version 6: only a copy source can bring Lua the scan cannot see (COPY / COPY_LARGE, the folder of a
+# BASH_FOR / GET_FILE_ARRAY / GET_DIRECTORY_ARRAY). COPY_EXISTING reads the game, not the mod.
+RX_COPY_SRC = re.compile(r'\b(?:COPY(?:_LARGE)?|(?:ACTION_)?BASH_FOR|(?:ACTION_)?GET_(?:FILE|DIRECTORY)_ARRAY\s+\w+)'
+                         r'\s+[~"]([^~"\r\n]+)[~"]', re.I)
+RX_VAR = re.compile(r'%[^%~"\r\n]*%')
+# rules_version 6: a component that needs another one of its tp2: `REQUIRE_COMPONENT ~x.tp2~ 500`, or
+# `MOD_IS_INSTALLED ~x.tp2~ 500` in a REQUIRE_PREDICATE or a SUBCOMPONENT condition, not negated on that line.
+RX_NEEDS = re.compile(r'\b(REQUIRE_COMPONENT|MOD_IS_INSTALLED)\s+[~"]([^~"]+)[~"]\s+[~"]?(\d+)\b', re.I)
+RX_NEEDS_LINE = re.compile(r'\b(?:REQUIRE_PREDICATE|SUBCOMPONENT)\b', re.I)
+RX_NEGATED = re.compile(r'!|\bNOT\b', re.I)
+
+
+def needs(own, tp2_name):
+    """rules_version 6: the components of the same tp2 a block needs."""
+    out = set()
+    for m in RX_NEEDS.finditer(own):
+        if pathlib.PurePath(m.group(2).replace('\\', '/')).name.lower() != tp2_name.lower():
+            continue
+        line = own[own.rfind('\n', 0, m.start()) + 1:m.start()]
+        if m.group(1).upper() == 'REQUIRE_COMPONENT' or (RX_NEEDS_LINE.search(line) and not RX_NEGATED.search(line)):
+            out.add(m.group(3))
+    return out
 RX_IEX_DECLARED = re.compile(r'IEX/IEX\.TP2|\bIEX_[A-Z][A-Za-z]+\s*\(', re.I)
 
 
-def text_stats(text, defined, known_fields):
+def text_stats(text, defined, known_fields, routed=frozenset()):
     """missing EEex names, unknown fields and hard matches in one Lua text."""
     missing = {n for n in RX_EEEX.findall(text) if n not in defined}
     unknown = {f for f in RX_FIELD.findall(text) if f not in known_fields}
-    return missing, unknown, set(HARD.findall(text))
+    hard, partial, gone = route_hard(text, collections.Counter(HARD.findall(text)), routed)
+    return (missing - gone) | set(partial), unknown, set(hard)
+
+
+def copy_sources(block, folder, lua_files):
+    """rules_version 6: the Lua files the copy sources of a block resolve to, and whether one of them is opaque.
+    A source is matched against the mod's .lua / .menu files, `%variables%` as wildcards: a file path matches the
+    end of a file's path, a folder path (last segment without extension) the end of the folder holding the file.
+    A source made of variables only (`%BASH_FOR_FILESPEC%`) is opaque when the mod has Lua files; a source that
+    matches no Lua file brings none."""
+    rel = {f.relative_to(folder).as_posix().lower(): f for f in lua_files}
+    found, opaque = set(), False
+    for src in RX_COPY_SRC.findall(block):
+        s = src.replace('\\', '/').rstrip('/').lower()
+        if not RX_VAR.sub('', s).strip('/'):
+            opaque = opaque or bool(lua_files)
+            continue
+        if '%' not in s and '.' in s.rsplit('/', 1)[-1]:
+            continue  # a plain file: a .lua / .menu one is already named (RX_PATH)
+        hits = source_matches(s, sorted(rel)) or source_matches(s, sorted(rel), r'/[^/]+')
+        found |= {rel[h] for h in hits}
+    return found, opaque
+
+
+def source_matches(src, paths, tail=''):
+    """rules_version 6: the paths (lowercase, `/`) a quoted WeiDU path names: `%variables%` match anything, and the
+    path is matched on the end of the mod's paths, its leading folders dropped one by one until something matches
+    (`skills-and-abilities/components/x/install.tpa` names `components/x/install.tpa` in the mod folder). `tail`
+    is a regex added after the path (a folder's files: `/[^/]+`)."""
+    parts = src.replace('\\', '/').strip('/').lower().split('/')
+    for k in range(len(parts)):
+        if not RX_VAR.sub('', '/'.join(parts[k:])).strip('/'):
+            break  # variables only: would match anything
+        body = '.*'.join(re.escape(p) for p in RX_VAR.split('/'.join(parts[k:])))
+        rx = re.compile(r'(?:^|/)' + body + tail + r'$')
+        hits = [p for p in paths if rx.search(p)]
+        if hits:
+            return hits
+    return []
+
+
+def include_path(inc, folder, files):
+    """rules_version 6: the file an INCLUDE names, matched on the end of its path (source_matches), else on its file
+    name alone."""
+    rel = {p.relative_to(folder).as_posix().lower(): p for p in files}
+    hits = source_matches(inc, sorted(rel))
+    if hits:
+        return rel[hits[0]]
+    name = pathlib.PurePath(inc).name.lower()
+    return next((p for p in files if p.name.lower() == name), None)
 
 
 def component_blocks(folder):
-    """The tp2 BEGIN blocks of a mod: (tp2 path, id, label, block text plus its includes one level deep, the .lua /
-    .menu files the block names). Shared by components() and inventory.py."""
+    """The tp2 BEGIN blocks of a mod: (tp2 path, id, label, block text plus its includes one level deep and the
+    tp2's prelude, the .lua / .menu files the block names). Shared by components() and inventory.py."""
+    for tp2, comp_id, comp_label, block, _own, files in component_blocks_own(folder):
+        yield tp2, comp_id, comp_label, block, files
+
+
+def component_blocks_own(folder):
+    """component_blocks, plus the block's own text (with its includes, without the prelude)."""
     by_name = {p.name.lower(): p for p in folder.rglob('*') if p.suffix.lower() in LUA_EXT}
-    for tp2 in folder.rglob('*.tp2'):
+    all_files = sorted(p for p in folder.rglob('*') if p.is_file())
+    # rules_version 6: one tp2 per file name, the shallowest (a translation folder may carry an old copy).
+    tp2s, seen = [], set()
+    for tp2 in sorted((p for p in all_files if p.suffix.lower() == '.tp2'), key=lambda p: (len(p.relative_to(folder).parts), p.as_posix().lower())):
+        if tp2.name.lower() not in seen:
+            seen.add(tp2.name.lower())
+            tp2s.append(tp2)
+    def with_includes(block):
+        for inc in RX_INCLUDE.findall(block):
+            inc_path = include_path(inc, folder, all_files)
+            if inc_path:
+                block += read_code(inc_path)
+        return block
+
+    for tp2 in tp2s:
         text = read_code(tp2)
         starts = [m.start() for m in RX_BEGIN.finditer(text)] + [len(text)]
+        # rules_version 6: the text before the first BEGIN (its ALWAYS block runs with every component) belongs to
+        # every component; not its includes, which mostly define functions only some components call.
+        prelude = text[:starts[0]]
         for i in range(len(starts) - 1):
-            block = text[starts[i]:starts[i + 1]]
-            for inc in RX_INCLUDE.findall(block):
-                inc_path = next((p for p in folder.rglob(pathlib.PurePath(inc).name) if p.is_file()), None)
-                if inc_path:
-                    block += read_code(inc_path)
+            own = with_includes(text[starts[i]:starts[i + 1]])
+            block = own + prelude
             files = {by_name[pathlib.PurePath(p).name.lower()] for p in RX_PATH.findall(block)
                      if pathlib.PurePath(p).name.lower() in by_name}
-            d = RX_DESIGNATED.search(block)
-            lab = RX_LABEL.search(block)
-            yield tp2, d.group(1) if d else str(i), lab.group(1) if lab else '', block, files
+            d = RX_DESIGNATED.search(own)
+            lab = RX_LABEL.search(own)
+            yield tp2, d.group(1) if d else str(i), lab.group(1) if lab else '', block, own, files
 
 
-def components(folder, defined, known_fields):
+def components(folder, defined, known_fields, routed=frozenset()):
     """Per-component verdicts: for each tp2 BEGIN block, the .lua/.menu files it names (directly or through one
     level of INCLUDE) are scanned. Verdict without files: unknown (a folder or %variable% source could hold Lua) or
     no_lua (= compatible); with files: unsupported (hard usage) > partial (missing names or unknown fields) >
     compatible."""
     result = []
-    for tp2, comp_id, comp_label, block, files in component_blocks(folder):
+    lua_files = [p for p in folder.rglob('*') if p.is_file() and p.suffix.lower() in LUA_EXT]
+    for tp2, comp_id, comp_label, block, own, files in component_blocks_own(folder):
+        extra, opaque = copy_sources(block, folder, lua_files)
+        files = set(files) | extra
         missing, unknown, hard = set(), set(), set()
         for f in files:
-            m, u, h = text_stats(read_code(f), defined, known_fields)
+            m, u, h = text_stats(read_code(f), defined, known_fields, routed)
             missing |= m
             unknown |= u
             hard |= h
         if not files:
-            # No Lua file named: unknown if Lua could still come from a folder or %variable% copy, else none at all.
-            # A block that mentions EEex is never no_lua: it may install its Lua through a function call.
-            verdict = 'unknown' if (RX_OPAQUE.search(block) or 'eeex' in block.lower()) else 'no_lua'
+            # No Lua file named: unknown if Lua could still come from a copy source the scan cannot resolve
+            # (rules_version 6), else none at all. A block that mentions EEex is never no_lua: it may install its
+            # Lua through a function call (the block itself; the prelude's EEex mentions are install tests).
+            verdict = 'unknown' if (opaque or 'eeex' in own.lower()) else 'no_lua'
         else:
             verdict = 'unsupported' if hard else 'partial' if (missing or unknown) else 'compatible'
         result.append({'tp2': tp2.name, 'component': comp_id, 'label': comp_label,
                        'files': len(files), 'verdict': verdict, 'missing': sorted(missing),
-                       'unknown_fields': sorted(unknown), 'hard': sorted(hard)})
+                       'unknown_fields': sorted(unknown), 'hard': sorted(hard),
+                       'needs': sorted(needs(own, tp2.name) - {comp_id})})
+    # rules_version 6: a component that needs a worse one of its tp2 gets that verdict and its names (twice, for
+    # chains of two).
+    rank = {'no_lua': 0, 'compatible': 0, 'unknown': 1, 'partial': 2, 'unsupported': 3}
+    for _ in range(2):
+        for c in result:
+            for n in c['needs']:
+                d = next((x for x in result if x['tp2'] == c['tp2'] and x['component'] == n), None)
+                if d and rank[d['verdict']] > rank[c['verdict']] and d['verdict'] != 'unknown':
+                    c['verdict'] = d['verdict']
+                    for k in ('missing', 'unknown_fields', 'hard'):
+                        c[k] = sorted(set(c[k]) | set(d[k]))
+    for c in result:
+        del c['needs']
     return result
 
 
@@ -261,8 +415,9 @@ def label(folder):
 def main():
     if sys.argv[1] == '--api-json':
         import json
-        api = {'schema': 1, 'rules_version': 5, 'version': (ROOT / 'VERSION').read_text().strip(), 'eeex_names': sorted(iex_defined()),
+        api = {'schema': 1, 'rules_version': 6, 'version': (ROOT / 'VERSION').read_text().strip(), 'eeex_names': sorted(iex_defined()),
                'script_names': sorted(iex_script_names()), 'fields': sorted(iex_fields()), 'features': sorted(iex_features()),
+               'routed_labels': sorted(iex_routed_labels()),
                'hard_unsupported': 'x64 asm / hooks / labels / raw memory writes bound to one exe (regex HARD)'}
         pathlib.Path(sys.argv[2]).write_text(json.dumps(api, indent=1), encoding='utf-8')
         print(f"{len(api['eeex_names'])} names, {len(api['fields'])} fields -> {sys.argv[2]}")
@@ -270,6 +425,7 @@ def main():
     out = pathlib.Path(sys.argv[1])
     folders = [pathlib.Path(p) for p in sys.argv[2:]]
     defined, known_fields, script_names = iex_defined(), iex_fields(), iex_script_names()
+    routed = frozenset(iex_routed_labels())
     lines = ['# Mod scan: EEex usage vs IEX', '', f'IEX defines {len(defined)} EEex names/methods; '
              f'descriptions know {len(known_fields)} field names.', '',
              '| Mod | badge | EEex names | missing in IEX | fields | unknown fields | EEex opcodes | hard (asm/raw memory) |',
@@ -278,11 +434,14 @@ def main():
     all_missing = collections.Counter()
     mods_using = collections.defaultdict(set)  # missing name -> mods that use it
     for folder in folders:
-        use, lua_use, methods, fields, opcodes, hard = scan(folder)
+        use, lua_use, methods, fields, opcodes, hard, jit_missing = scan(folder, routed)
         own = self_defined(folder)
         # Script names (IDS) count as provided unless the name is also used from Lua files.
         missing = {n: c for n, c in use.items()
                    if n not in defined and n not in own and not (n in script_names and not lua_use[n])}
+        for n, c in jit_missing.items():  # rules_version 6: JIT in a file IEX routes (feature turned off)
+            if n not in own:
+                missing[n] = missing.get(n, 0) + c
         for n in own:
             hard.pop(n, None)
         unknown = {n: c for n, c in fields.items() if n not in known_fields}
@@ -300,7 +459,7 @@ def main():
                     '', '**Engine-object methods called:** ' + (', '.join(f'`{n}`({c})' for n, c in methods.most_common(40)) or 'none'),
                     '', '**Hard usage:** ' + (', '.join(f'`{n}`({c})' for n, c in hard.most_common()) or 'none'),
                     '', '**Declares IEX support:** ' + ('yes' if declares_iex(folder) else 'no')]
-        comps = components(folder, defined | own | script_names, known_fields)
+        comps = components(folder, defined | own | script_names, known_fields, routed)
         if comps:
             counts = collections.Counter(c['verdict'] for c in comps)
             details += ['', f'**Components:** {counts["compatible"]} compatible, {counts["partial"]} partial, '

@@ -28,6 +28,7 @@ set(IEX_CORE_SOURCES
     src/core/caster_level.cpp
     src/core/xp_cap.cpp
     src/core/summon_limit.cpp
+    src/core/use_any_item.cpp
     src/core/spell_levels.cpp
     src/core/multiclass.cpp
     src/core/multiclass_rules.cpp
@@ -121,6 +122,9 @@ if(IEX_BUILD_TESTS)
     add_executable(summon_rules_test tools/summontest/summon_rules_test.cpp)
     target_include_directories(summon_rules_test PRIVATE src/core)
     add_test(NAME summon_rules COMMAND summon_rules_test)
+    add_executable(use_any_rules_test tools/useanytest/use_any_rules_test.cpp)
+    target_include_directories(use_any_rules_test PRIVATE src/core)
+    add_test(NAME use_any_rules COMMAND use_any_rules_test)
     add_executable(spell_levels_test tools/spelllevels/unit_test.cpp)
     target_include_directories(spell_levels_test PRIVATE src/core)
     add_test(NAME spell_levels COMMAND spell_levels_test)

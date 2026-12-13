@@ -1,7 +1,7 @@
 #!/bin/bash
 # Warlock (S&A #491) at character creation under IEX career rules, Windows build under Wine: probe
-# tools/morpheus/wlc_body.lua on an ALREADY MODDED private Windows game copy (IEX 0.6.3 + S&A 490 491 300 600 with
-# tools/morpheus/0005-0007), HEADLESS (own Xvfb display, Wine audio drivers off). Only the probe (override/M_WLP.lua +
+# tools/morpheus/wlc_body.lua on an ALREADY MODDED private Windows game copy (IEX with career aprLevel + S&A 7.2 490 491
+# 300 600 with tools/morpheus/0005 + 0009), HEADLESS (own Xvfb display, Wine audio drivers off). Only the probe (override/M_WLP.lua +
 # FSPROBE.menu, which ticks it every frame) is added. New game, creation, then checks in the world.
 #   bash tools/morpheus/run_wlc_wine.sh <game folder> <FW|FWfiend|W|FT> [tag]
 #   WL_DISPLAY  Xvfb display number (default :88)

@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.7~
+VERSION ~v0.6.8~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -763,3 +763,15 @@ REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
 LAF ~IEX_HLA_TABLE~ INT_VAR slots = 2 END
 LAF ~IEX_HLA_SPELL_LEVELS~ END
 LAF ~IEX_HLA_EPIC_SLOTS~ END
+
+// Suggested by Endarire: companions' bound items (Boo, Edwin's amulet, Nalia's ring, M'Khiin's gear...) can be
+// taken out, moved and given to others (weidu/IEX/lib/iex_npc_items.tpa). Checked in EET 2.7.3: no BCS (override or
+// BIFF) names MISC84; MISC89 only in AR0304.BCS, which creates it; override DLG files name neither (BIFF DLG files not
+// checked). Off unless
+// picked: the game's rules stay.
+BEGIN ~Companions' bound items can be removed and moved (Boo, Edwin's amulet...)~
+DESIGNATED 16
+LABEL ~IEX-UnlockNpcItems~
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~) ~Install IEX core first.~
+INCLUDE ~IEX/lib/iex_npc_items.tpa~
+LAM ~IEX_UNLOCK_NPC_ITEMS~

@@ -62,6 +62,7 @@ enum Point : int {
     kPartyVision, kAlliedPassThrough, kEmptyContainerOutline, kKitLimit, kCumulativeCasterLevel, kMulticlass,
     kRemoveXPCap,
     kUnlimitedSummons, kUnlimitedCelestialSummons, kExtraSpellLevels,
+    kUseAnyItemNpcGear, kUseAnyItemTypeFilter,
     kCount
 };
 

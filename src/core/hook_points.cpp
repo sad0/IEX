@@ -181,6 +181,12 @@ const Info kPoints[kCount] = {
     {"extraSpellLevels", "feature", Kind::Feature, Result::None,
      "CGameSprite::Unmarshal call site, CGameSprite::Marshal (marshal.cpp) and ~CGameSprite call sites: CRE spell records "
      "past priest level 7 / wizard level 9 kept in IEX storage (spell_levels.cpp)"},
+    {"useAnyItemNpcGear", "feature", Kind::Feature, Result::None,
+     "GetItemUseFlag calls of SwapItemPersonal / SwapItemPersonalInventory (incoming item): USE_ANY_ITEM (op302) "
+     "lifts the ITEM_USE.2DA NPC-only flags 2 / 6 / 5 / 7 (use_any_item.cpp)"},
+    {"useAnyItemTypeFilter", "feature", Kind::Feature, Result::None,
+     "op302 ApplyEffect vtable slot + CheckItemUsable / SwapItemPersonal call sites: op302 with parameter 1 = item "
+     "type grants USE_ANY_ITEM for that item type only (use_any_item.cpp)"},
 };
 
 struct State_ {

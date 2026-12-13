@@ -64,6 +64,15 @@ function EEex_Sprite_GetAllSelectedIDs()
 	return ids
 end
 
+-- fn(id) for every selected creature, in portrait order; fn returning a truthy value stops the walk (EEex's
+-- iterators over CPtrList). The ids are read first, so fn may change the selection.
+function EEex_Sprite_IterateSelectedIDs(fn)
+	for _, id in ipairs(EEex_Sprite_GetAllSelectedIDs()) do
+		if fn(id) then return end
+	end
+end
+EEex_GameObject_IterateSelectedIDs = EEex_Sprite_IterateSelectedIDs
+
 function EEex_Sprite_GetAllSelected()
 	local out = {}
 	for _, id in ipairs(EEex_Sprite_GetAllSelectedIDs()) do

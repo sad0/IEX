@@ -25,4 +25,8 @@ int ExtendedStatId(const char* name);
 // false when `stat` is not a defined extended stat.
 bool SpriteExtendedStat(std::uintptr_t sprite, int stat, std::int32_t& value);
 
+// Number of effect-list re-evaluations seen so far (any sprite, CDerivedStats copy into m_tempStats): a caller that
+// changes a stat for one engine call can tell whether the call recomputed the stats meanwhile.
+std::uint64_t EffectPassCount();
+
 } // namespace iex

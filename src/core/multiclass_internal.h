@@ -151,6 +151,7 @@ enum CareerUse : unsigned {
     kCareerTHAC0 = 2,   // THAC0 rows: FindTHAC0
     kCareerAPR = 4,     // CLSWPBON GETS_PROF_APR rows: GetClassAPRBonus
     kCareerHLA = 8,     // LUABBR row: GetLevelUpAbilityTableString
+    kCareerAPRLevel = 16,  // the part's level in GetClassAPRBonus (WSPATCK.2DA column)
 };
 class CareerScope {
 public:
@@ -179,6 +180,11 @@ int LuaSpriteExperience(lua_State* L);
 int LuaPartKits(lua_State* L);
 // Career sites installed (IEX_Career_API).
 bool CareerAvailable();
+// The weapon attack level sites installed too (IEX_Career_API 2: rules key aprLevel).
+bool CareerAPRLevelAvailable();
+// The level part `slot` counts with in GetClassAPRBonus: `level`, or the career's aprLevel when lower (innermost
+// CareerScope allowing kCareerAPRLevel).
+int CareerAPRLevel(std::uint8_t slot, int level);
 // IEX_Career_Relevel (multiclass_sprite.cpp) and the hooked CRuleTables::GetNextLevel / GetTHAC0 it calls.
 int LuaCareerRelevel(lua_State* L);
 void RulesNextLevel(const void* rules, const void* type, void* cds);

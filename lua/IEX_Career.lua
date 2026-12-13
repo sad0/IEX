@@ -3,10 +3,15 @@
 -- slot of a Fighter/Thief, say): Mage experience, Cleric THAC0, no warrior attack rate, its own HLA table.
 --
 --   IEX_Career_Set(sprite, slot, rules)   rules = { xp = <XPLEVEL row>, thac0 = <THAC0 row>,
---                                                   attacks = 'class' | 'none' | <CLSWPBON row>, symbol = <name> }
+--                                                   attacks = 'class' | 'none' | <CLSWPBON row>, symbol = <name>,
+--                                                   aprLevel = <1..50> }
 --   IEX_Career_Get(sprite, slot)          the rules of that career, nil when it has none
 --   IEX_Career_Clear(sprite[, slot])      back to the slot's own rows (every slot when slot is nil)
---   IEX_Career_API                        1 when the engine side is installed (nil: the rules are stored, not used)
+--   IEX_Career_API                        1 when the engine side is installed (nil: the rules are stored, not used),
+--                                         2 when aprLevel is used too
+--
+-- aprLevel: the level this part counts with for the weapon attack bonus (WSPATCK.2DA column in GetClassAPRBonus),
+-- its real level when lower. 1 = the first column: the attacks of weapon training without warrior levels.
 --
 -- sprite: a CGameSprite or its object ID. slot: the base class ID (CLASS.IDS 1..21) of the part, e.g. 4 for the thief
 -- part of a Fighter/Thief (2 and 4 for its two parts), 4 for a single-class thief. Row names are at most 31
@@ -17,7 +22,7 @@
 -- Class onConfirm), Set / Clear work out its starting levels and base THAC0 again (IEX_Career_Relevel).
 
 local MASK = 'IEXCAR'
-local KEYS = { xp = 'X', thac0 = 'T', attacks = 'A', symbol = 'S' }
+local KEYS = { xp = 'X', thac0 = 'T', attacks = 'A', symbol = 'S', aprLevel = 'L' }
 
 local function spriteOf(sprite, fn)
 	if type(sprite) == 'number' then sprite = EEex_GameObject_Get(sprite) end
@@ -57,7 +62,13 @@ function IEX_Career_Set(sprite, slot, rules)
 	local values = {}
 	for key, letter in pairs(KEYS) do
 		local v = rules[key]
-		if v ~= nil then
+		if v ~= nil and key == 'aprLevel' then
+			v = tonumber(v)
+			if not v or v < 1 or v > 50 or v % 1 ~= 0 then
+				error('IEX_Career_Set: aprLevel must be a level 1..50', 2)
+			end
+			v = tostring(v)
+		elseif v ~= nil then
 			if type(v) ~= 'string' or v == '' or #v > 31 then
 				error('IEX_Career_Set: ' .. key .. ' must be a row name of 1..31 characters', 2)
 			end
@@ -83,6 +94,8 @@ function IEX_Career_Get(sprite, slot)
 		local v = EEex_Sprite_GetLocalString(sprite, MASK .. letter .. slot)
 		if key == 'attacks' then
 			out[key] = (v == '' and 'class') or (v == '*' and 'none') or v
+		elseif key == 'aprLevel' then
+			out[key] = tonumber(v)
 		elseif v ~= '' then
 			out[key] = v
 		end

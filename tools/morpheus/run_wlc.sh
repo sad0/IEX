@@ -1,6 +1,6 @@
 #!/bin/bash
 # Warlock (S&A #491) at character creation under IEX career rules: probe tools/morpheus/wlc_body.lua on an ALREADY
-# MODDED private Linux game copy (IEX 0.6.3 + S&A 490 491 300 600 with tools/morpheus/0005-0007), native Linux,
+# MODDED private Linux game copy (IEX with career aprLevel + S&A 7.2 490 491 300 600 with tools/morpheus/0005 + 0009; IEX-data morpheus-compat/make_wl72.sh), native Linux,
 # HEADLESS (own Xvfb display, audio off by tools/linux/env.sh). Only the probe (override/M_WLP.lua + FSPROBE.menu,
 # which ticks it every frame) is added. New game, creation, then checks in the world.
 #   bash tools/morpheus/run_wlc.sh <game folder> <FW|FWfiend|W|FT> [tag]

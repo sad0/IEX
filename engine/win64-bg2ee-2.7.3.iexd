@@ -6004,6 +6004,10 @@ const IEX.mc.call.careerTHAC0.0 0x23a8fd
 const IEX.mc.call.careerAPR.0 0x23cb04
 const IEX.mc.call.careerAPR.1 0x23a565
 const IEX.mc.call.careerHLA.0 0x241a0d
+# GetClassAPRBonus (0x23c890) -> CDerivedStats::GetLevel (0x152c40): dual active, dual inactive, single/multiclass loop
+const IEX.mc.call.careerAPRLevel.0 0x23c911
+const IEX.mc.call.careerAPRLevel.1 0x23c951
+const IEX.mc.call.careerAPRLevel.2 0x23cb5b
 # Level effects (multiclass VirtualTargets). No RTTI for effects in Baldur.exe: the two functions that read XPLEVEL
 # (rules+0x9a0) and sit in a vtable. Windows effect vtables: slot 0 the shared deleting destructor 0x14c8e0, slot 1
 # copy, slot 2 apply, slot 5 OnAddSpecific (base CGameEffect 0x58f020: 0x1e1e0 there).
@@ -6386,3 +6390,30 @@ callsite 0x2683d5 _ZN11CGameSprite15GetQuickButtonsEth
 callsite 0x2688ed _ZN11CGameSprite15GetQuickButtonsEth
 callsite 0x268e7f _ZN11CGameSprite15GetQuickButtonsEth
 callsite 0x2f4bee _ZN11CGameSprite15GetQuickButtonsEth
+# Use Any Item options (src/core/use_any_item.cpp), 2026-12-12, raw disassembly + ee-decomp addresses ("win 0x2718b0",
+# "win 0x2416c0", "win 0x2913c0"): GetItemUseFlag call for the incoming item in SwapItemPersonal 0x290c27 (sprite r15,
+# CItem** r12) and SwapItemPersonalInventory 0x2919a5 (sprite r15, CItem** rdi); the slot holding
+# CGameEffectUseAnyItem::ApplyEffect 0x1c9ea0 (mov eax,[rcx+20h] ; mov [rdx+13E0h],eax ; mov eax,1 ; ret, the only
+# pointer to it); every E8 call of CheckItemUsable and SwapItemPersonal in .text.
+symbol _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji 0x2718b0
+symbol _ZNK11CRuleTables14GetItemUseFlagE7CString 0x2416c0
+symbol _ZN8CInfGame25SwapItemPersonalInventoryEsRP5CItemsRjthii 0x2913c0
+symbol IEX_Site_ItemUseFlagEquip 0x290c27
+symbol IEX_Site_ItemUseFlagInventory 0x2919a5
+const IEX.useany.equip.sprite 0x1000e
+const IEX.useany.equip.hand 0x1000b
+const IEX.useany.inventory.sprite 0x1000e
+const IEX.useany.inventory.hand 0x10005
+symbol IEX_VtSlot_UseAnyItemApply 0x597c30
+callsite 0x2711aa _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x271837 _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x277b01 _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x353c59 _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x143703 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x23a1ed _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x2a7ac1 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x2d0f77 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x3593f0 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x359435 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x35946b _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+symbol _ZN8CInfGame15CheckItemUsableEsP5CItemRji 0x2717b0

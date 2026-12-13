@@ -29,10 +29,10 @@ local function out(s) S.lines[#S.lines + 1] = s pcall(IEX_Log, '[WL] ' .. s) S.f
 
 local MAGE, FIGHTER, CLERIC, THIEF = 1, 2, 3, 4
 local ROW = { [1] = 'MAGE', [2] = 'FIGHTER', [3] = 'CLERIC', [4] = 'THIEF' }
-local WAR = { xp = 'MAGE' }               -- the carrier slot of a lone Warlock
+local WAR = { xp = 'MAGE', aprLevel = 1 } -- the carrier slot of a lone Warlock (S&A 7.2: first WSPATCK column)
 local KITS = WL_KITS or {}                 -- pact kit -> KITLIST KITIDS low word (the runner reads KITLIST)
 local KITROW = { name = 'MO_WARLOCK', fiend = 'MO_WLFIEND', hex = 'MO_WLHEX', fey = 'MO_WLFEY' }
-local function pairRule(patron) return { xp = 'MAGE', attacks = KITROW[patron or 'name'] } end
+local function pairRule(patron) return { xp = 'MAGE', attacks = KITROW[patron or 'name'], aprLevel = 1 } end
 -- wl = { solo = <patron> } or { pair = <partner class>, patron = <patron> } (MOWLPAIR.lua layouts: 2 = Fighter/Warlock,
 -- Warlock in the thief slot; 4 = Thief/Warlock, Warlock in the fighter slot). careers = the rules expected on the
 -- carrier (used for the expected levels and records).
@@ -64,21 +64,26 @@ local CASES = {
 		rounds = { { xp = 3000000, hla = { has = 'Whirlwind', hasOf = 'W', hasNot = 'Use Any Item' } } } },
 	{ id = 'FT3M', what = 'Fighter/Thief control to 3,000,000 XP (HLA)', cls = 9, parts = { FIGHTER, THIEF },
 		rounds = { { xp = 3000000, hla = { has = 'Whirlwind', hasNotOf = 'W' } } } },
+	-- S&A 7.2 (MOWLXP.lua pactWeaponLevel): weapon training gives a pact the FIRST WSPATCK column, whatever its level;
+	-- the fighter part of a Fighter/Warlock keeps its own. Under IEX: career aprLevel = 1 on the carrier slot
+	-- (patch 0009). '...n' cases: the same character with the pre-7.2 rules (no aprLevel), so only the WSPATCK column
+	-- differs between the two (S&A's WSPATCK row 2: -1 in columns 1-6, 1 in 7-12, -2 from 13).
 	{ id = 'A1', what = 'Fighter 13, attacks control', cls = FIGHTER, parts = { FIGHTER }, levels = { 13 }, apr = true },
-	-- The pact kits' CLSWPBON rows (GETS_PROF_APR 1, as FIGHTER) give the same attacks as the slot's own row: the
-	-- EEex path (MOWLXP.lua attackRateRow) lends them to a titled pair's pact half only; a lone Warlock reads FIGHTER
-	-- (GetClassAPRBonus: GetClassString(class, 0)). A7 / A8 lend GETS_PROF_APR 0 to MO_WARLOCK to see which part reads it.
-	{ id = 'A2', what = 'lone Warlock 13 (FIGHTER row, as under EEex)', cls = FIGHTER, parts = { FIGHTER }, levels = { 13 }, wl = { solo = 'name' }, careers = { [FIGHTER] = WAR },
-		apr = true, aprOf = 'A1', aprSame = true },
+	{ id = 'A2n', what = 'lone Warlock 13 without aprLevel (pre-7.2 rules: as Fighter 13)', cls = FIGHTER, parts = { FIGHTER }, levels = { 13 },
+		wl = { solo = 'name' }, careers = { [FIGHTER] = { xp = 'MAGE' } }, noAprLevel = true, apr = true, aprOf = 'A1', aprSame = true },
+	{ id = 'A2', what = 'lone Warlock 13 (7.2: first WSPATCK column)', cls = FIGHTER, parts = { FIGHTER }, levels = { 13 }, wl = { solo = 'name' }, careers = { [FIGHTER] = WAR },
+		apr = true, aprOf = 'A2n', aprDiffers = true },
+	{ id = 'A2hex', what = 'lone Warlock (Hexblade) 13 (7.2: first column)', cls = FIGHTER, parts = { FIGHTER }, levels = { 13 }, wl = { solo = 'hex' }, careers = { [FIGHTER] = WAR },
+		apr = true, aprOf = 'A2', aprSame = true },
 	{ id = 'A3', what = 'Fighter/Thief 13/13, attacks control', cls = 9, parts = { FIGHTER, THIEF }, levels = { 13, 13 }, apr = true },
 	{ id = 'A4', what = 'Fighter/Warlock 13/13 (the Fighter keeps its attacks)', cls = 9, parts = { FIGHTER, THIEF }, levels = { 13, 13 },
 		wl = { pair = 2 }, careers = { [THIEF] = pairRule() }, apr = true, aprOf = 'A3', aprSame = true },
-	{ id = 'A5', what = 'Thief/Warlock 13/13 (Warlock on the fighter slot, MO_WARLOCK row)', cls = 9, parts = { FIGHTER, THIEF }, levels = { 13, 13 },
-		wl = { pair = 4 }, careers = { [FIGHTER] = pairRule() }, apr = true, aprOf = 'A3', aprSame = true },
-	-- A7/A8 (a lent GETS_PROF_APR 0 on MO_WARLOCK) are kept out: neither NUMBEROFATTACKS nor the record screen's
-	-- attacks changed with long sword specialization in this probe, so the lend could not show (inconclusive)
 	{ id = 'A6', what = 'Fighter/Warlock (Hexblade) 13/13', cls = 9, parts = { FIGHTER, THIEF }, levels = { 13, 13 },
 		wl = { pair = 2, patron = 'hex' }, careers = { [THIEF] = pairRule('hex') }, apr = true, aprOf = 'A3', aprSame = true },
+	{ id = 'A5n', what = 'Thief/Warlock 13/13 without aprLevel (pre-7.2: as Fighter/Thief 13/13)', cls = 9, parts = { FIGHTER, THIEF }, levels = { 13, 13 },
+		wl = { pair = 4 }, careers = { [FIGHTER] = { xp = 'MAGE', attacks = 'MO_WARLOCK' } }, noAprLevel = true, apr = true, aprOf = 'A3', aprSame = true },
+	{ id = 'A5', what = 'Thief/Warlock 13/13 (7.2: pact on the fighter slot, first column)', cls = 9, parts = { FIGHTER, THIEF }, levels = { 13, 13 },
+		wl = { pair = 4 }, careers = { [FIGHTER] = pairRule() }, apr = true, aprOf = 'A5n', aprDiffers = true, aprAlso = 'A2' },
 	{ id = 'D1', what = 'lone Warlock 7 dual-classed to Thief (inactive former Warlock)', cls = FIGHTER, parts = { FIGHTER }, levels = { 7 },
 		wl = { solo = 'name' }, careers = { [FIGHTER] = WAR }, dualTo = THIEF, dualClass = 9, dualPartner = 4,
 		after = { [FIGHTER] = 7, [THIEF] = 1 }, afterRule = { [FIGHTER] = 'MAGE' },
@@ -418,6 +423,15 @@ local function setup(c)
 	end
 	-- patch 0007: what the mod's listeners do on load, at once
 	MOWL.careerSync(sp)
+	if S.savedSync then MOWL.careerSync = S.savedSync S.savedSync = nil end
+	if c.noAprLevel then
+		-- the mod's deferred-lists listener would put aprLevel back: hold careerSync until aprCheck
+		S.savedSync = MOWL.careerSync
+		MOWL.careerSync = function() end
+		local slot = next(c.careers)
+		IEX_Career_Clear(sp)
+		IEX_Career_Set(sp, slot, c.careers[slot])
+	end
 	if c.apr or c.aprOf then
 		-- GETS_PROF_APR is the weapon-proficiency attack rate (WSPATCK): a long sword in the first weapon slot
 		-- (SLOTS.IDS 35) and specialization in it (2 stars, STATS.IDS 90), so the row read shows in the attacks
@@ -444,14 +458,15 @@ local function setup(c)
 	local cr = {}
 	for _, slot in ipairs({ 2, 4 }) do
 		local g = IEX_Career_Get(sp, slot)
-		if g then cr[#cr + 1] = slot .. '=' .. (g and ('xp ' .. tostring(g.xp) .. ' thac0 ' .. tostring(g.thac0) .. ' attacks ' .. tostring(g.attacks) .. ' symbol ' .. tostring(g.symbol)) or 'nil') end
+		if g then cr[#cr + 1] = slot .. '=' .. (g and ('xp ' .. tostring(g.xp) .. ' thac0 ' .. tostring(g.thac0) .. ' attacks ' .. tostring(g.attacks) .. ' aprLevel ' .. tostring(g.aprLevel) .. ' symbol ' .. tostring(g.symbol)) or 'nil') end
 	end
 	out(('== %s: %s; class %d, levels %s, xp %d%s'):format(c.id, c.what, c.cls, table.concat(lv, '/'), xp,
 		#cr > 0 and (', careers ' .. table.concat(cr, ', ')) or ''))
 	if c.careers and c.wl then
 		local slot = next(c.careers)
 		local g = IEX_Career_Get(sp, slot)
-		check(c, 'IEX_Career_Get gives the rules back', g ~= nil and (c.careers[slot].xp == nil or g.xp == c.careers[slot].xp) and g.attacks == (c.careers[slot].attacks or 'class'))
+		check(c, 'IEX_Career_Get gives the rules back', g ~= nil and (c.careers[slot].xp == nil or g.xp == c.careers[slot].xp) and g.attacks == (c.careers[slot].attacks or 'class')
+			and g.aprLevel == c.careers[slot].aprLevel, g and ('aprLevel ' .. tostring(g.aprLevel)) or 'nil')
 	end
 	c.round = 0
 	return true
@@ -478,6 +493,7 @@ local function aprCheck(c)
 	if c.lent then c.lent:SetFromChars(c.lentOld) c.lent = nil refresh(sp) end
 	S.apr = S.apr or {}
 	S.apr[c.id] = c.aprValue
+	if S.savedSync then MOWL.careerSync = S.savedSync S.savedSync = nil end
 	local weapon = '?'
 	pcall(function() local it = sp.m_equipment.m_items:get(35) weapon = it and it.pRes.resref:get() or 'none' end)
 	out(('   %s: NUMBEROFATTACKS %s (long sword proficiency %s, weapon slot %s)'):format(c.id, tostring(c.aprValue), tostring(stat(sp, 90)), weapon))
@@ -490,7 +506,12 @@ local function aprCheck(c)
 			return tonumber(tostring(v):match('[%d.]+')) or 0
 		end
 		if c.aprLess then check(c, 'fewer attacks than ' .. c.aprOf, value(c.aprValue) < value(ref), tostring(c.aprValue) .. ' vs ' .. tostring(ref)) end
-		if c.aprSame then check(c, 'same attacks as ' .. c.aprOf .. ' (the fighter part keeps them)', c.aprValue == ref, tostring(c.aprValue) .. ' vs ' .. tostring(ref)) end
+		if c.aprSame then check(c, 'same attacks as ' .. c.aprOf, c.aprValue == ref, tostring(c.aprValue) .. ' vs ' .. tostring(ref)) end
+		if c.aprDiffers then check(c, 'other attacks than ' .. c.aprOf .. ' (WSPATCK column 1)', c.aprValue ~= ref, tostring(c.aprValue) .. ' vs ' .. tostring(ref)) end
+		if c.aprAlso then
+			local o = S.apr[c.aprAlso]
+			check(c, 'same attacks as ' .. c.aprAlso, c.aprValue == o, tostring(c.aprValue) .. ' vs ' .. tostring(o))
+		end
 	else
 		check(c, 'attacks read', c.aprValue ~= nil, c.aprValue)
 	end
@@ -545,7 +566,13 @@ local function dualResult(c)
 	check(c, ('career rules on the Warlock slot %d after dual-class'):format(carrier), g ~= nil and g.xp == 'MAGE' and g.attacks == 'MO_WARLOCK',
 		g and (tostring(g.xp) .. ' ' .. tostring(g.attacks)) or 'nil')
 	local other = carrier == FIGHTER and THIEF or FIGHTER
-	check(c, 'no rules on the other slot', IEX_Career_Get(sp, other) == nil)
+	-- S&A 7.2 pactWeaponLevel: a non-Fighter pair's title gives every part the first WSPATCK column (only the
+	-- real Fighter of a Fighter/Warlock keeps its level): the other slot holds aprLevel 1 alone, or nothing
+	local og = IEX_Career_Get(sp, other)
+	local wantOther = c.dualPartner ~= FIGHTER
+	check(c, wantOther and 'other slot: aprLevel 1 only (7.2 pair rule)' or 'no rules on the other slot',
+		(wantOther and og ~= nil and og.xp == nil and og.aprLevel == 1) or (not wantOther and og == nil),
+		og and ('xp ' .. tostring(og.xp) .. ' aprLevel ' .. tostring(og.aprLevel)) or 'nil')
 	-- the inactive old class: the record screen shows the XP of its level from its row
 	local old = c.dualWarlock and FIGHTER or carrier
 	local rec = records(sp, c)
@@ -742,7 +769,7 @@ local function reloadChecks(c)
 	local sp = P(0)
 	local g = IEX_Career_Get(sp, THIEF)
 	out(('== RELOAD: class %s, levels %d/%d, xp %d, career %s'):format(tostring(sp.m_typeAI.m_Class), sp.m_baseStats.m_level1,
-		sp.m_baseStats.m_level2, sp.m_baseStats.m_xp, g and ('xp ' .. tostring(g.xp) .. ' thac0 ' .. tostring(g.thac0) .. ' attacks ' .. tostring(g.attacks) .. ' symbol ' .. tostring(g.symbol)) or 'nil'))
+		sp.m_baseStats.m_level2, sp.m_baseStats.m_xp, g and ('xp ' .. tostring(g.xp) .. ' thac0 ' .. tostring(g.thac0) .. ' attacks ' .. tostring(g.attacks) .. ' aprLevel ' .. tostring(g.aprLevel) .. ' symbol ' .. tostring(g.symbol)) or 'nil'))
 	check(c, 'rules saved with the creature', g ~= nil and g.xp == 'MAGE' and g.attacks == 'MO_WLFIEND' and g.thac0 == nil)
 	check(c, 'pair saved (MOWL_PARTNER 2, MOWL_FIEND 1)', EEex_Sprite_GetLocalInt(sp, 'MOWL_PARTNER') == 2 and EEex_Sprite_GetLocalInt(sp, 'MOWL_FIEND') == 1)
 	check(c, 'no rules on the fighter slot', IEX_Career_Get(sp, FIGHTER) == nil)
@@ -832,6 +859,10 @@ end
 local function onKey()
 	if S.state == 'done' then return end
 	if S.state == 'boot' then
+		-- let the start-up finish first (the mods' M_*.lua files and their hooks): under Wine the first F12 can come
+		-- before them, and a save loaded that early crashed the engine (game+0x3edf65)
+		S.boot = (S.boot or 0) + 1
+		if S.boot < 6 then return end
 		local i = IEX_Multiclass and IEX_Multiclass() or {}
 		out(('mode %s; IEX_Multiclass installed=%s sites=%s; IEX_Career_API=%s; IEX_Features.career=%s'):format(MODE,
 			tostring(i.installed), tostring(i.sites), tostring(IEX_Career_API), tostring(IEX_Features and IEX_Features.career)))

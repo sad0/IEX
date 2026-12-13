@@ -34388,6 +34388,10 @@ const IEX.mc.call.careerAPR.1 0x297fc5
 const IEX.mc.call.careerAPR.2 0x2980e6
 const IEX.mc.call.careerHLA.0 0x2a2e88
 const IEX.mc.call.careerHLA.1 0x2a2f5d
+# GetClassAPRBonus (0x297e10) -> CDerivedStats::GetLevel (0x15c3a0): the two dual-class parts, the single/multiclass loop
+const IEX.mc.call.careerAPRLevel.0 0x29801e
+const IEX.mc.call.careerAPRLevel.1 0x29804e
+const IEX.mc.call.careerAPRLevel.2 0x2981ac
 # Projectile mutators (opcode 408): DecodeProjectile / AddEffect call sites, tools/projectile/proj_sites.py
 const IEX.proj.decode.1.0 0x542b0c
 const IEX.proj.decode.2.0 0x551464
@@ -34626,3 +34630,26 @@ callsite 0x2d79b8 _ZN11CGameSprite15GetQuickButtonsEth
 callsite 0x2d7baa _ZN11CGameSprite15GetQuickButtonsEth
 callsite 0x2d7c32 _ZN11CGameSprite15GetQuickButtonsEth
 callsite 0x39fa62 _ZN11CGameSprite15GetQuickButtonsEth
+# Use Any Item options (src/core/use_any_item.cpp), 2026-12-12, from the binary (objdump) and ee-decomp
+# src/game/CInfGame2.cpp:1695 / CInfGame7.cpp:1025: the GetItemUseFlag call for the incoming item in SwapItemPersonal
+# (sprite rbx, CItem** r15) and SwapItemPersonalInventory (sprite r13, CItem** r12); the ApplyEffect slot of the
+# CGameEffectUseAnyItem vtable (_ZTV 0xcc4f28 + 0x10 + 3 * 8, holds 0x1a8870); every direct call of CheckItemUsable and
+# SwapItemPersonal (E8 scan of .text).
+symbol IEX_Site_ItemUseFlagEquip 0x2e9e01
+symbol IEX_Site_ItemUseFlagInventory 0x30eca2
+const IEX.useany.equip.sprite 0x10001
+const IEX.useany.equip.hand 0x1000e
+const IEX.useany.inventory.sprite 0x1000c
+const IEX.useany.inventory.hand 0x1000b
+symbol IEX_VtSlot_UseAnyItemApply 0xcc4f50
+callsite 0x2eb8e0 _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x2ebbd2 _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x47a478 _ZN8CInfGame15CheckItemUsableEP11CGameSpriteP5CItemRji
+callsite 0x13cac8 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x2a43da _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x32fd8c _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x35d67c _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x36d03d _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x4b614e _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x4b6904 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
+callsite 0x4b6930 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite

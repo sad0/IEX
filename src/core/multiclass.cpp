@@ -999,7 +999,8 @@ void OpenLuaMulticlass(lua_State* L)
     lua.settop(L, -2);
     // Career rules (career.cpp, lua/IEX_Career.lua): defined only when the engine sites are in.
     if (careers) {
-        lua.pushinteger(L, 1);
+        // 2: rules key aprLevel (the weapon attack level sites, IEX.mc.call.careerAPRLevel.<i>)
+        lua.pushinteger(L, CareerAPRLevelAvailable() ? 2 : 1);
         lua.setglobal(L, "IEX_Career_API");
         lua.pushcclosure(L, LuaCareerRelevel, 0);
         lua.setglobal(L, "IEX_Career_Relevel");

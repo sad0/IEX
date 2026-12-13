@@ -502,7 +502,7 @@ using APRFn = int (*)(const void*, const void*, void*, short);
 
 int HookGetClassAPRBonus(const void* rules, const void* type, void* cds, short proficiency)
 {
-    CareerScope career(type, nullptr, kCareerAPR);
+    CareerScope career(type, nullptr, kCareerAPR | kCareerAPRLevel);
     const Row* r = FindType(type);
     if (!r || !TablesKnown())
         return Engine<APRFn>(g_getClassAPRBonus)(rules, type, cds, proficiency);
@@ -512,8 +512,9 @@ int HookGetClassAPRBonus(const void* rules, const void* type, void* cds, short p
         char name[64];
         CareerClassName(rules, r->sub[i], 0, kCareerAPR, name, sizeof(name));
         const char* gets = Cell(rules, kCLSWPBON, "GETS_PROF_APR", name);
-        if (!(gets[0] == '0' && gets[1] == 0) && s.level[i] > level)
-            level = s.level[i];
+        const int partLevel = CareerAPRLevel(r->sub[i], s.level[i]);
+        if (!(gets[0] == '0' && gets[1] == 0) && partLevel > level)
+            level = partLevel;
     }
     int apr = 0;
     std::sscanf(CellAt(rules, kWSPATCK, level - 1, proficiency), "%d", &apr);

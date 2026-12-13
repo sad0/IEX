@@ -21,6 +21,7 @@
 #include "lua_api.h"
 #include "lua_objects.h"
 #include "platform_memory.h"
+#include "use_any_item.h"
 
 #include <climits>
 #include <cstdint>
@@ -380,10 +381,25 @@ int LuaRemoveAbilities(lua_State* L)
 int LuaSwapItemPersonal(lua_State* L)
 {
     using F = unsigned (*)(Word, short, short, Word, Word, unsigned short, unsigned char, Word);
+    const Word hand = ArgW(L, 4);
+    UseAnyItemCall useAny(ArgW(L, 1), ArgI(L, 2), ArgW(L, 8), hand ? *reinterpret_cast<const Word*>(hand) : 0);
     const unsigned r = reinterpret_cast<F>(Fn(L, "_ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite"))(
         ArgW(L, 1), static_cast<short>(ArgI(L, 2)), static_cast<short>(ArgI(L, 3)), ArgW(L, 4), ArgW(L, 5),
         static_cast<unsigned short>(ArgI(L, 6)), static_cast<unsigned char>(ArgI(L, 7)), ArgW(L, 8));
     return PushResult(L, r);
+}
+
+// (game, portrait, CItem*) -> usable (0 / 1), feedback strref: CInfGame::CheckItemUsable(short, CItem*, uint&, int),
+// the check behind the inventory's red tint and the Use button (Use Any Item options apply, as in the game).
+int LuaCheckItemUsable(lua_State* L)
+{
+    using F = int (*)(Word, short, Word, unsigned*, int);
+    unsigned err = 0xFFFFFFFFu;
+    const int r = reinterpret_cast<F>(Fn(L, "_ZN8CInfGame15CheckItemUsableEsP5CItemRji"))(
+        ArgW(L, 1), static_cast<short>(ArgI(L, 2)), ArgW(L, 3), &err, 0);
+    lua.pushinteger(L, r);
+    lua.pushinteger(L, static_cast<lua_Integer>(static_cast<std::int32_t>(err)));
+    return 2;
 }
 
 // Party Stash (M_PSTASH.lua PStash_Eng_*): the calls its Windows stubs make, same arguments.
@@ -528,6 +544,7 @@ void OpenLuaNativeHooks(lua_State* L)
     hp::OpenLua(L);
     Register(L, "IEX_Eng_RemoveAbilities", LuaRemoveAbilities);
     Register(L, "IEX_Eng_SwapItemPersonal", LuaSwapItemPersonal);
+    Register(L, "IEX_Eng_CheckItemUsable", LuaCheckItemUsable);
     Register(L, "IEX_Eng_AddItemToStore", LuaAddItemToStore);
     Register(L, "IEX_Eng_SwapItemPersonalInventory", LuaSwapItemPersonalInventory);
     Register(L, "IEX_Eng_AddDisposableItem", LuaAddDisposableItem);
