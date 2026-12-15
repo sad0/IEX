@@ -114,6 +114,28 @@ end
 local function setArea(name, x, y, w, h)
 	pcall(Infinity_SetArea, name, math.floor(x + 0.5), math.floor(y + 0.5), math.floor(w + 0.5), math.floor(h + 0.5))
 end
+-- The cursor in screen coordinates, the space of Infinity_SetArea on our menus (their origin is the screen's top
+-- left). NOT Infinity_GetMousePosition: the engine returns the pointer relative to the menu on top of the stack,
+-- as if that menu were centred (x - (screenWidth - menuWidth) / 2). Our menus
+-- have no size (0 x 0), so it gave the cursor minus half the screen: popups in the top left corner (IEX issue #3).
+local function mousePos()
+	local ok, x, y = pcall(EEex_Menu_GetMousePos)
+	if ok and type(x) == 'number' and type(y) == 'number' then return x, y end
+	return 0, 0
+end
+-- Top left corner of a w x h popup beside the cursor: below right of it, on the other side of the cursor when it
+-- would leave the screen, always inside the screen.
+local function popupAt(w, h, gap)
+	local mx, my = mousePos()
+	local sw, sh = 1024, 768
+	pcall(function() sw, sh = Infinity_GetScreenSize() end)
+	local x, y = mx + gap, my + gap
+	if x + w > sw then x = mx - gap - w end
+	if y + h > sh then y = my - gap - h end
+	x = math.max(0, math.min(x, sw - w))
+	y = math.max(0, math.min(y, sh - h))
+	return x, y
+end
 
 -- Per-frame work of the enabled modules (B3TimeStep_Menu's tick label, pushed on the world screen).
 MOD.ticks = MOD.ticks or {}
@@ -325,15 +347,9 @@ local function spellRows(sprite)
 	return rows
 end
 local function layoutEffectMenu(rowCount)
-	local mx, my = 0, 0
-	pcall(function() mx, my = Infinity_GetMousePosition() end)
-	local sw, sh = 1024, 768
-	pcall(function() sw, sh = Infinity_GetScreenSize() end)
 	local w, rowH = 260, 44
 	local h = rowCount * rowH + 12
-	local x, y = mx + 16, my + 16
-	if x + w > sw then x = mx - w - 16 end
-	if y + h > sh then y = math.max(0, sh - h) end
+	local x, y = popupAt(w, h, 16)
 	setArea('B3EffectMenu_Menu_Border', x - 2, y - 2, w + 4, h + 4)
 	setArea('B3EffectMenu_Menu_Background', x, y, w, h)
 	setArea('B3EffectMenu_Menu_List', x + 6, y + 6, w - 12, h - 12)
@@ -468,13 +484,12 @@ local function setupAttackInfo()
 		if optValue(AI.headers, 1) ~= 0 then table.insert(rows, 1, { '', 'Main', anyOff and 'Offhand' or '' }) end
 		iexAtkRows = rows
 		AI.title = reverse and 'Target attacks party' or 'Party attacks target'
-		local mx, my = 0, 0
-		pcall(function() mx, my = Infinity_GetMousePosition() end)
 		local w, h = 230, 26 + #rows * 18
-		setArea('B3AttackInfo_Menu_Border', mx + 18, my + 18, w + 4, h + 4)
-		setArea('B3AttackInfo_Menu_Background', mx + 20, my + 20, w, h)
-		setArea('B3AttackInfo_Menu_Title', mx + 26, my + 22, w - 12, 20)
-		setArea('B3AttackInfo_Menu_List', mx + 24, my + 44, w - 8, h - 26)
+		local x, y = popupAt(w + 4, h + 4, 18)
+		setArea('B3AttackInfo_Menu_Border', x, y, w + 4, h + 4)
+		setArea('B3AttackInfo_Menu_Background', x + 2, y + 2, w, h)
+		setArea('B3AttackInfo_Menu_Title', x + 8, y + 4, w - 12, 20)
+		setArea('B3AttackInfo_Menu_List', x + 6, y + 26, w - 8, h - 26)
 		AI.open = true
 		push('B3AttackInfo_Menu')
 	end

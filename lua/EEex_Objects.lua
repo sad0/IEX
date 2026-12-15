@@ -78,8 +78,10 @@ function EEex_Area_GetVisible()
 end
 
 -- The mouse in screen coordinates (Infinity_GetScreenSize space), as EEex returns it: the engine's own pointer
--- (CChitin m_ptPointer, set from every mouse motion event). Infinity_GetMousePosition is another value (it differed
--- from EEex_Menu_GetMousePos under EEex, difftest 2026-10-29). Fallback when the field is unknown.
+-- (CChitin m_ptPointer, set from every mouse motion event). Infinity_GetMousePosition is another value: the pointer
+-- relative to the menu on top of the stack as if it were centred, x - (screenWidth - menuWidth) / 2 (it
+-- differed from EEex_Menu_GetMousePos under EEex, difftest 2026-10-29). Last-resort
+-- fallback only, when the field is unknown.
 function EEex_Menu_GetMousePos()
 	local ok, x, y = pcall(function()
 		local p = EEex_EngineGlobal_CBaldurChitin.m_ptPointer
@@ -102,7 +104,9 @@ function EEex_Menu_TranslateXYFromGame(x, y)
 	return math.floor((x - inf.nNewX) * sw / w + 0.5), math.floor((y - inf.nNewY) * sh / h + 0.5)
 end
 
+-- Screen rect (EEex_Menu_GetUIItemArea space): the cursor from EEex_Menu_GetMousePos, not Infinity_GetMousePosition
+-- (relative to the top menu as if centred: wrong as soon as that menu is not full screen, IEX issue #3).
 function EEex_Menu_IsCursorWithinRect(x, y, w, h)
-	local mx, my = Infinity_GetMousePosition()
+	local mx, my = EEex_Menu_GetMousePos()
 	return mx >= x and mx < x + w and my >= y and my < y + h
 end

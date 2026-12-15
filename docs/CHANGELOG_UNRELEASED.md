@@ -145,6 +145,17 @@ New:
 
 Fixed:
 
+- **Attack Info and Effect Menu popups in the top left corner** (Windows + Linux, IEX issue #3, reported by
+  Summer201D): they now open beside the cursor and stay on screen (they flip to the other side of the cursor near an
+  edge). The cursor was read with Infinity_GetMousePosition, which the engine gives relative to the menu on top of
+  the stack; it is now read from the engine's own pointer (EEex_Menu_GetMousePos). Same fix for
+  EEex_Menu_IsCursorWithinRect / EEex_Menu_IsCursorWithin (the Effect Menu stays open while the cursor is over it;
+  mods that test the cursor against a screen rect get the right answer).
+- **Options kept after a restart** (Windows + Linux, GitHub issue #2, reported by Summer201D): the options saved in
+  Baldur.lua were read before the game could read Baldur.lua, so after a restart the options screen showed the
+  defaults (Allied Pass-Through, Show FPS, FPS Limit...) and options run in Lua lost their value (Attack Info "Open
+  With Attack Cursor", font sizes, key bindings of the modules, Timer and Effect Menu options). Every option saved in
+  Baldur.lua, IEX's and mods' (EEex_Options_Register), now gets its saved value once the game has started.
 - **Windows: crash when a save is loaded** (seen under Wine, `Access violation at game+0x3ff7d0`, about 7 loads in
   8, IEX alone): `IEX_MenuLoadFile` adds menus while menus are open, and the engine sorts its menu array again, so the
   open menus' entries pointed at other menus (one became the loot panel `WORLD_CONTAINER`, drawn with no container

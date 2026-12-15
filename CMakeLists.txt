@@ -148,6 +148,8 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME damage_listener COMMAND ${IEX_LUA_EXE} tools/damagetest/test_damage.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME module_popups COMMAND ${IEX_LUA_EXE} tools/popuptest/test_popups.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME sa_cleave_router COMMAND ${IEX_LUA_EXE} tools/safeats/test_cleave_router.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_kits COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_kits.lua
@@ -167,6 +169,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME actionbar_parts COMMAND ${IEX_LUA_EXE} tools/actionbar/test_actionbar_parts.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME actionbar_override COMMAND ${IEX_LUA_EXE} tools/actionbar/test_override.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME options_restart COMMAND ${IEX_LUA_EXE} tools/optionstest/test_options_restart.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

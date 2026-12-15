@@ -226,16 +226,57 @@ function EEex_Options_Option:_write()
 		if not ok then log('write ' .. idOf(self) .. ': ' .. tostring(err)) end
 	end
 end
+-- Baldur.lua can be read once the engine has given Lua its INI functions. They do not exist yet when IEX_Main.lua
+-- runs, where IEX and most mods register their options (issue IEX#2: every Baldur.lua option read there got its
+-- default, kept until the next start, so the screen showed the defaults and Lua-only options lost their value).
+local function engineIniReady() return Infinity_GetINIValue ~= nil end
+-- Options read too early: the default stands in, and they are read again once Baldur.lua can be read.
+local optionDeferred = setmetatable({}, { __mode = 'k' })
+local function mustWait(option)
+	return option.storage ~= nil and not option:_canReadEarly() and not engineIniReady()
+end
+-- The stored value replaces the stand-in default. onChange(option, nil) runs again when the value differs, as it
+-- ran at registration with the default (mods copy the value into their own fields there).
+local function readDeferred(option)
+	optionDeferred[option] = nil
+	optionLoaded[option] = true
+	local old = option.accessor:get(option)
+	local v = option:_read()
+	if v == nil then v = validate(option, option.default) end
+	option.accessor:set(option, v)
+	option:_setWorkingValue(v, false)
+	if v ~= old and type(option.onChange) == 'function' then
+		local ok, err = pcall(option.onChange, option, nil)
+		if not ok then log('onChange ' .. idOf(option) .. ': ' .. tostring(err)) end
+	end
+end
 -- The live value; read from storage the first time (the default when nothing is saved).
 function EEex_Options_Option:_get()
+	if optionDeferred[self] and engineIniReady() then readDeferred(self) end
 	if not optionLoaded[self] then
-		optionLoaded[self] = true
-		local v = self:_read()
+		local v
+		if mustWait(self) then
+			optionDeferred[self] = true
+			if self._workingValue ~= nil then return self.accessor:get(self) end
+		else
+			optionLoaded[self] = true
+			v = self:_read()
+		end
 		if v == nil then v = validate(self, self.default) end
 		self.accessor:set(self, v)
 		self._workingValue = v
 	end
 	return self.accessor:get(self)
+end
+-- Reads every option that waited for Baldur.lua (the main menu file is loaded after the INI functions exist).
+function IEX_Options_ReadDeferred()
+	if not engineIniReady() then return end
+	for _, option in pairs(IEX_Options or {}) do
+		if type(option) == 'table' and optionDeferred[option] then
+			local ok, err = pcall(readDeferred, option)
+			if not ok then log('read ' .. idOf(option) .. ': ' .. tostring(err)) end
+		end
+	end
 end
 function EEex_Options_Option:get() return self:_get() end
 -- Sets the live value. noWrite: do not save it (the value was just read from storage). onChange(option, old)
@@ -243,6 +284,8 @@ function EEex_Options_Option:get() return self:_get() end
 function EEex_Options_Option:_set(value, noWrite)
 	value = validate(self, value)
 	local old = self:_get()
+	-- a value set on purpose is not replaced by the stored one read later
+	if optionDeferred[self] then optionDeferred[self] = nil optionLoaded[self] = true end
 	self.accessor:set(self, value)
 	self:_setWorkingValue(value, false)
 	if not noWrite then self:_write() end
@@ -439,4 +482,10 @@ function EEex_Options_Close()
 	if Infinity_IsMenuOnStack and Infinity_IsMenuOnStack(IEX_OptionsMenuName) then
 		Infinity_PopMenu(IEX_OptionsMenuName)
 	end
+end
+
+-- Options registered before Baldur.lua could be read get their stored value once the UI is up.
+if not IEX_OptionsDeferredListener and EEex_Menu_AddMainFileLoadedListener then
+	IEX_OptionsDeferredListener = true
+	EEex_Menu_AddMainFileLoadedListener(function() IEX_Options_ReadDeferred() end)
 end
