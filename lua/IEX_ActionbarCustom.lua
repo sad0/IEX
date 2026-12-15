@@ -172,6 +172,7 @@ function IEXAB_RightClick(index, dir)
 	end
 	local bar = IEXAB_Apply(d.bar, d.state, readChoice(sprite))
 	for i = 0, 11 do array.m_buttonTypes:set(i, bar[i]) end
+	if IEX_ActionbarApplyOverrides then pcall(IEX_ActionbarApplyOverrides, array, d.state) end
 	if IEX_ActionbarUpdate then IEX_ActionbarUpdate(array) end
 	return true
 end

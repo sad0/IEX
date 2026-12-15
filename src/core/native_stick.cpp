@@ -15,6 +15,7 @@
 #include "damage_dice_rules.h"
 #include "dice.h"
 #include "dice_rules.h"
+#include "eeex_opcodes.h"
 #include "engine_types.h"
 #include "hook_points.h"
 #include "iex_core.h"
@@ -269,6 +270,7 @@ struct SwingCtx {
     bool armed = true;  // the swing's attack frame type is not read yet
 };
 thread_local SwingCtx* g_swing = nullptr;
+constexpr std::size_t kVidBitmapRes = 0x100;  // CVidBitmap::m_pRes (CResHelper), both builds
 
 // CGameSprite::Swing(this, target): one tick of a weapon attack.
 Word HookSwing(Word self, Word target)
@@ -287,8 +289,19 @@ Word HookSwing(Word self, Word target)
 // (all but 0, 6, 7, 8, 9, 15) report attack index = frame type - CGameSprite::ATTACK_NUM_OFFSET.
 Word HookFrameType(Word bitmap, Word x, Word y)
 {
-    Word r = reinterpret_cast<Word (*)(Word, Word, Word)>(g_frameFn)(bitmap, x, y);
     SwingCtx* s = g_swing;
+    // Opcode 342 parameter 2 = 5 (eeex_opcodes.h): the round bitmap's resource is replaced for this read only.
+    const Word roundRes = s ? Op342RoundRes(s->attacker, bitmap) : 0;
+    Word saved = 0;
+    if (roundRes) {
+        std::memcpy(&saved, reinterpret_cast<const void*>(bitmap + kVidBitmapRes), sizeof(saved));
+        std::memcpy(reinterpret_cast<void*>(bitmap + kVidBitmapRes), &roundRes, sizeof(roundRes));
+    }
+    Word r = reinterpret_cast<Word (*)(Word, Word, Word)>(g_frameFn)(bitmap, x, y);
+    if (roundRes) {
+        std::memcpy(reinterpret_cast<void*>(bitmap + kVidBitmapRes), &saved, sizeof(saved));
+        Op342RoundRead(static_cast<std::uint8_t>(r));
+    }
     if (!s || !s->armed)
         return r;
     s->armed = false;
@@ -782,5 +795,8 @@ void InstallStickHooks()
     Log("[stick] native hooks: %d/%d points installed (Hit sites %d, Damage sites %d); not installed:%s", n,
         static_cast<int>(sizeof(kStickPoints) / sizeof(kStickPoints[0])), hitSites, damageSites, missing.c_str());
 }
+
+std::uintptr_t CurrentSwingAttacker() { return g_swing ? g_swing->attacker : 0; }
+std::uintptr_t CurrentSwingTarget() { return g_swing ? g_swing->target : 0; }
 
 } // namespace iex

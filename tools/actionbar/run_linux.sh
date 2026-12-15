@@ -41,9 +41,13 @@ cd "$COPY" || exit 1
 mkdir -p override override_off IEX/engine
 # AB_KEEP_MODS=1 keeps the base game's mods' M_*.lua (AB_BASE = a modded install, AB_COPY = its own copy folder).
 [ "${AB_KEEP_MODS:-0}" = 1 ] || for f in override/M_*.lua; do
-    case "$f" in override/M_AB.lua) ;; *) [ -f "$f" ] && mv -f "$f" override_off/ ;; esac
+    case "$f" in override/M_AB.lua|override/M_ABX.lua) ;; *) [ -f "$f" ] && mv -f "$f" override_off/ ;; esac
 done
 cp "$SRC/weidu/IEX/multiclass/iexmulti.2da" override/IEXMULTI.2DA
+# AB_EXTRA_LUA=<file>: a mod's Lua for this run (override/M_ABX.lua; Shadow Magic's m_c0sas1.lua with its kit IDS
+# made globals the probe sets).
+rm -f override/M_ABX.lua
+[ -n "${AB_EXTRA_LUA:-}" ] && cp "$AB_EXTRA_LUA" override/M_ABX.lua
 cp "$BUILD/libiex.so" .
 cp "$SRC"/lua/*.lua IEX/ && cp "$SRC"/engine/*.iexd IEX/engine/ && cp "$SRC"/ui/*.menu override/
 cp "$SRC/tools/linux/iex-launch.sh" .

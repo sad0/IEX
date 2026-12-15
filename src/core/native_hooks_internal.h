@@ -79,6 +79,7 @@ void RegisterItemUsablePoint();
 // morpheus562's Engine-Level Fixpack points (morpheus_fixpack.cpp): registers their installers.
 void RegisterMorpheusFixpackPoints();
 void RegisterSaFeatsPoints();         // sa_feats.cpp
+void RegisterSaSkillsPoints();        // sa_skills.cpp
 void OpenLuaSaFeats(lua_State* L);     // sa_feats.cpp: IEX_CreateChar_CompleteHLA, Cleave strike functions
 // sa_feats.cpp: after an engine CGameSprite::Damage call made through IEX's sprite hooks (meleeWeaponDamage).
 // `returnAddress` is the engine instruction after the Damage call.

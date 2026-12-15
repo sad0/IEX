@@ -1,4 +1,6 @@
 #include "engine_types.h"
+#include "hook_points.h"
+#include "log.h"
 #include "multiclass_internal.h"
 
 #include <algorithm>
@@ -185,10 +187,8 @@ std::uint8_t ClassAfterPriestMemorize(const void* type)
 // Thief skill points of a level-up (ResetLevelUpPanel switch): the branch of the
 // part that gets them: thief (its level-up points), monk, ranger (move silently / hide by level), bard (SKILLBRD
 // pick pockets by LEVEL: only when the bard is the first part), shaman (detect illusion).
-std::uint8_t ClassLevelUpSkills(const void* type)
+std::uint8_t LevelUpSkillsBranch(std::uint8_t cls, const Row* r)
 {
-    const std::uint8_t cls = EngineClass(type);
-    const Row* r = Find(cls);
     if (!r)
         return cls;
     if (Has(*r, kThief))
@@ -204,15 +204,58 @@ std::uint8_t ClassLevelUpSkills(const void* type)
     return cls;
 }
 
-// The bard's pick pocket cursor for a bard part without a thief part; a thief part gets
-// the full thieving cursor.
+// saBardSkillPoints (Skills and Abilities #12, M_MOTHI9.lua; docs/SA_SKILLS.md). The bard branch of the switch gives
+// SKILLBRD.2DA's Pick Pockets for the new level (overwriting the points the player put there), Set Traps 100, then
+// m_nExtraSkillPoints = GetThiefSkillsStart - old bard level x GetThiefSkillsLevelUp (C4:823-829): with a THIEFSKL
+// row for the bard (the mod's BARD 20 15) that is +5, -10, -25... ResetLevelUpPanel's hook notes the creature and its
+// Pick Pockets; the switch's class test arms the fix when it takes the bard branch; GetThiefSkillsStart (one call in
+// ResetLevelUpPanel, in the block the bard branch ends in, after the SKILLBRD write and before the race / kit
+// percentages) then puts Pick Pockets back and answers new level x LEVEL_POINTS, so the pool is (new - old) x
+// LEVEL_POINTS, as a thief's. Set Traps stays as the engine sets it. Game thread only.
+constexpr std::uint32_t kPickPockets = 0x62;  // CCreatureFileHeader (CRE 0x6a), both builds (C4:44)
+
+struct BardLevelUp {
+    Word sprite = 0;
+    const Row* row = nullptr;  // IEX class with the bard as its first part, nullptr for the bard (5) itself
+    std::uint8_t pickPockets = 0;
+    bool armed = false;
+};
+thread_local BardLevelUp t_bardLevelUp;
+
+std::uint32_t SpriteField(const char* name)
+{
+    std::uint32_t off = 0;
+    const TypeDesc* d = engineTypes.Get("CGameSprite");
+    return d && d->Find(name, off) ? off : 0;
+}
+
+std::uint8_t ClassLevelUpSkills(const void* type)
+{
+    const std::uint8_t cls = EngineClass(type);
+    const Row* r = Find(cls);
+    const std::uint8_t branch = LevelUpSkillsBranch(cls, r);
+    if (branch == kBard && t_bardLevelUp.sprite) {
+        t_bardLevelUp.row = r;
+        t_bardLevelUp.armed = true;
+    }
+    return branch;
+}
+
+// The bard's pick pocket cursor (CInfButtonArray5.cpp:551) for a bard part without a thief part; a thief part gets
+// the full thieving cursor. fullThieving (a mod's EEex_Actionbar_Hook_HasFullThieving: Skills and Abilities' M_MOTHI1,
+// Aura) can give the thief's cursor to a bard.
 std::uint8_t ClassBardNoThief(const void* type)
 {
     const std::uint8_t cls = EngineClass(type);
     const Row* r = Find(cls);
-    if (!r)
-        return cls;
-    return Has(*r, kBard) && !Has(*r, kThief) ? kBard : cls;
+    const std::uint8_t answer = r ? (Has(*r, kBard) && !Has(*r, kThief) ? kBard : cls) : cls;
+    if (answer == kBard && hp::Active(hp::kFullThieving)) {
+        // the button's creature: GetAIType() of the selected sprite (m_typeAI)
+        static const std::uint32_t typeAI = SpriteField("m_typeAI");
+        if (typeAI && FullThievingFor(reinterpret_cast<Word>(type) - typeAI))
+            return kThief;
+    }
+    return answer;
 }
 
 // GetClass() at a site that picks the paper doll family: the leading part (as GetAnimationType).
@@ -295,7 +338,22 @@ int HookMemorizeSpell(void* sprite, int level, int index, int* slot)
 constexpr std::uint32_t kPreviousLevel = 0x9d8;  // Windows too: ResetLevelUpPanel 0x2bfb72 mov [r15 + 0x9d8], eax
 Word g_resetLevelUp = 0;
 
+void ResetLevelUpPanel(void* screen, void* sprite);
+
 void HookResetLevelUpPanel(void* screen, void* sprite)
+{
+    static const std::uint32_t baseStats = SpriteField("m_baseStats");
+    const BardLevelUp saved = t_bardLevelUp;
+    t_bardLevelUp = BardLevelUp{};
+    if (sprite && baseStats && hp::Active(hp::kSaBardSkillPoints)) {
+        t_bardLevelUp.sprite = reinterpret_cast<Word>(sprite);
+        t_bardLevelUp.pickPockets = Read<std::uint8_t>(t_bardLevelUp.sprite + baseStats + kPickPockets);
+    }
+    ResetLevelUpPanel(screen, sprite);
+    t_bardLevelUp = saved;
+}
+
+void ResetLevelUpPanel(void* screen, void* sprite)
 {
     const auto engine = reinterpret_cast<void (*)(void*, void*)>(g_resetLevelUp);
     const Word s = reinterpret_cast<Word>(sprite);
@@ -363,7 +421,7 @@ const LevelFields& LevelOffsets()
     return f;
 }
 
-// CDerivedStats::m_nLevel, the XP stat (include/ee/sprite.h:536, +0x60; not in the .iexd types).
+// CDerivedStats::m_nLevel, the XP stat (+0x60; not in the .iexd types).
 constexpr std::uint32_t kDerivedXP = 0x60;
 constexpr std::uint32_t kTimingPermanent = 1;  // include/ee/container.h:1560
 
@@ -438,7 +496,26 @@ void HookDrainAdd(void* effect, void* sprite)
 
 } // namespace
 
-// Rest (CGameSprite::Rest, the 2.7.3 binaries) restores spells by class with one
+bool BardLevelUpStart(void* sprite, int& level)
+{
+    BardLevelUp& b = t_bardLevelUp;
+    if (!b.armed || b.sprite != reinterpret_cast<Word>(sprite))
+        return false;
+    b.armed = false;
+    static const std::uint32_t baseStats = SpriteField("m_baseStats");
+    static const std::uint32_t stats = SpriteField("m_derivedStats");
+    if (!baseStats || !stats)
+        return false;
+    const Levels now = LevelsOf(b.sprite + stats);  // GetNextLevel already wrote the new levels
+    level = b.row ? LevelOf(*b.row, now, kBard) : now.level[0];
+    Write<std::uint8_t>(b.sprite + baseStats + kPickPockets, b.pickPockets);
+    static int logged = 0;
+    if (logged < 5 && ++logged)
+        Log("[hooks] saBardSkillPoints: bard level %d, Pick Pockets %d kept", level, b.pickPockets);
+    return true;
+}
+
+// Rest (CGameSprite::Rest) restores spells by class with one
 // GetClass test: a sorcerer rebuilds its memorized wizard spells from its known spells, a shaman its priest spells,
 // any other class re-arms the first <slots> memorized spells of both books. The test is a site.as19_21 site, so an
 // IEX class with a sorcerer part takes the sorcerer path (shaman otherwise) and its other book is left as it was.

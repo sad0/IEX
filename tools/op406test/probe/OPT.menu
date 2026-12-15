@@ -1,0 +1,13 @@
+menu
+{
+	name "OPT_TICK"
+	ignoreesc
+
+	-- Its enabled check runs every frame and drives the opcode 406 / 407 probe (M_OPT.lua).
+	label
+	{
+		name "OPTLABEL"
+		area 0 0 0 0
+		enabled "OPT_Tick()"
+	}
+}

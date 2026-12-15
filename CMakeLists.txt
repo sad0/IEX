@@ -45,6 +45,9 @@ set(IEX_CORE_SOURCES
     src/core/engine_fixes.cpp
     src/core/startup_movies.cpp
     src/core/opcodes.cpp
+    src/core/flying_render.cpp
+    src/core/opcode_apply.cpp
+    src/core/eeex_opcodes.cpp
     src/core/lua_ui.cpp
     src/core/lua_scripting.cpp
     src/core/lua_sprite_hooks.cpp
@@ -59,6 +62,7 @@ set(IEX_CORE_SOURCES
     src/core/item_usable.cpp
     src/core/morpheus_fixpack.cpp
     src/core/sa_feats.cpp
+    src/core/sa_skills.cpp
     src/core/pathfinding.cpp
     src/core/settings.cpp
     src/core/lua_ini.cpp
@@ -119,6 +123,9 @@ if(IEX_BUILD_TESTS)
     add_executable(xp_cap_rules_test tools/xpcaptest/xp_cap_rules_test.cpp)
     target_include_directories(xp_cap_rules_test PRIVATE src/core)
     add_test(NAME xp_cap_rules COMMAND xp_cap_rules_test)
+    add_executable(op406_rules_test tools/op406test/rules_test.cpp)
+    target_include_directories(op406_rules_test PRIVATE src/core)
+    add_test(NAME op406_rules COMMAND op406_rules_test)
     add_executable(summon_rules_test tools/summontest/summon_rules_test.cpp)
     target_include_directories(summon_rules_test PRIVATE src/core)
     add_test(NAME summon_rules COMMAND summon_rules_test)
@@ -158,6 +165,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME actionbar_custom COMMAND ${IEX_LUA_EXE} tools/actionbar/test_actionbar.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME actionbar_parts COMMAND ${IEX_LUA_EXE} tools/actionbar/test_actionbar_parts.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME actionbar_override COMMAND ${IEX_LUA_EXE} tools/actionbar/test_override.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

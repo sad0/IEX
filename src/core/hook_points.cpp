@@ -147,6 +147,13 @@ const Info kPoints[kCount] = {
     {"damageApplyAfter", "effects", Kind::Listener, Result::None,
      "CGameEffectDamage::ApplyEffect (opcode 12) return, after the damage (also a call that applied nothing yet): "
      "(effect, target)"},
+    {"saBardSkillPoints", "chargen", Kind::Switch, Result::None,
+     "CScreenCreateChar::ResetLevelUpPanel, Bard branch (also an IEX class whose first part is the bard): thief "
+     "skill points of the level-up = THIEFSKL LEVEL_POINTS x bard levels gained, as a thief's, and the invested Pick "
+     "Pockets points are kept (no SKILLBRD overwrite)"},
+    {"fullThieving", "ui", Kind::Listener, Result::AnyTrue,
+     "CInfButtonArray::OnLButtonPressed, Thieving button of a bard (no thief part): (sprite) -> true = the thief's "
+     "cursor (open locks, disarm traps, pick pockets) instead of the bard's pick pocket cursor"},
     {"spellSlots99", "chargen", Kind::Switch, Result::None,
      "CRuleTables::GetMageSpell / GetPriestSpell: class spell lists read slots 01-99 instead of 01-50"},
     {"spellLists", "chargen", Kind::Switch, Result::None,

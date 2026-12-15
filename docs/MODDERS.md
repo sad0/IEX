@@ -29,7 +29,8 @@ Use the label check above if the component only needs the Lua API.
 
 - The Lua API: EEex_* functions, listeners, engine objects and fields. `IEX/IEX_API.txt` lists every EEex name IEX
   defines; calling one it does not define logs it once in `IEX/missing_api.txt` and in `IEX.log`.
-- Opcodes 400-403 and 408, `EEex_LuaTrigger`, `EEex_LuaAction`, `EEex_LuaObject`, `EEex_Target`, op214 in Lua mode.
+- Opcodes 400-409: 404 / 405 (action bar overrides, docs/OP404_405.md), 406 (render as flying), 407 (cast a spell
+  on removal; both: docs/OP406_407.md), and EEex 1.3.1's changes to existing opcodes (docs/EEEX_OPCODE_PARITY.md), `EEex_LuaTrigger`, `EEex_LuaAction`, `EEex_LuaObject`, `EEex_Target`, op214 in Lua mode.
 - STATS.IDS extensions through X-STATS.2DA (opcode 401).
 
 ## What IEX does not support

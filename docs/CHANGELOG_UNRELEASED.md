@@ -4,6 +4,39 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- **Quick slots readable from Lua** (Windows + Linux): `sprite.m_quickWeapons`, `sprite.m_quickSpells`,
+  `sprite.m_quickItems` (arrays of `CButtonData`, as with EEex), e.g. `sprite.m_quickSpells:get(0).m_abilityId.m_res:get()`.
+  Mods that take spells away and give them back (5E Spellcasting) can now remember and restore what each quick
+  spell button held. Reported by Endarire.
+- **Skills and Abilities: thief skills for Bards** (Windows + Linux, reported by Endarire): the engine patches the
+  mod gets from EEex are now native. "Assign Skills to Bards" (#11 / #12): a Bard's level-up gives THIEFSKL
+  points like a thief's (15 per level with the mod's BARD 20 15; before, the pool went negative from the second
+  level-up) and keeps the points put into Pick Pockets (the engine reset them to SKILLBRD.2DA). The Thieving button
+  of a bard opens locks and disarms traps when a mod asks for it through EEex_Actionbar_Hook_HasFullThieving
+  (S&A M_MOTHI1.lua, Aura). Native points `saBardSkillPoints` (turned on when M_MOTHI9.lua is installed) and
+  `fullThieving`. Needs the multiclass call sites (on by default). See docs/SA_SKILLS.md.
+- Added: opcodes 406 (render as flying) and 407 (cast spell on removal), used by OlvynSpells. Reported by Endarire.
+  406 (parameter 2 = 0): while active, the creature is drawn above the other creatures and is not hidden by walls,
+  like a flying creature (pathing, selection and saves unchanged). 407: when the effect ends (duration, dispel,
+  removal by opcode or script, death), the creature casts the effect's resource on itself at the effect's caster
+  level, with no casting animation; saving, loading and area changes do not trigger it. Windows + Linux; nothing is
+  hooked until a mod applies one of them. Lua `IEX_Op406Info()`, `IEX_Op407Info()`. See docs/OP406_407.md.
+- Added: opcodes 404 (override button type) and 405 (override button index). Reported by Endarire. While the
+  selected creature has the effect, its action bar shows the overridden buttons: 404 turns every button of kind
+  parameter 1 into kind parameter 2; 405 sets button parameter 1 (0-11) to kind parameter 2 on the button
+  configuration `special` (-1 = any class bar, never a charmed / summoned creature's bar). Works with the
+  customizable bar and IEX multiclasses; the bar comes back when the effect ends. Windows + Linux; nothing runs
+  until a mod applies one. See docs/OP404_405.md.
+- **EEex 1.3.1 opcode changes** (Windows + Linux; each only acts when a mod sets the field it names, nothing changes
+  otherwise): 146 / 148 special bit 0 with parameter 2 = 0 cast with SpellNoDec / SpellPointNoDec; 219 parameter 3
+  replaces the +2 bonus; 280 parameter 1 forces the wild surge number and special ≠ 0 hides the surge text and
+  visuals; 319 power 2 = "not usable by" / power 3 = "usable by" a SPLPROT.2DA row (parameter 2, value parameter 1);
+  326 special bit 0 tests the caster instead of the target; 333 parameter 3 bit 0 rolls the save only once; saving
+  throw bit 23 passes opcode 101; 248 / 249 special bit 0: the EFF still reaches a target whose opcode 120 stops the
+  hit; 342 parameter 2 = 5 replaces the animation's combat_round_<parameter 1> with the BMP resource while active;
+  the item description lists a 319 power 3 line under "Usable by". Lua
+  `IEX_EeexOpcodeInfo()`; `EEex_GameObject_ApplyEffect` takes `effectAmount2` (parameter 3). See
+  docs/EEEX_OPCODE_PARITY.md.
 - `EEex_Sprite_IterateSelectedIDs(fn)` and `EEex_GameObject_IterateSelectedIDs(fn)`: fn(id) for each selected
   creature, a truthy return stops (Skills and Abilities Barbarian: the level-15 rage choice).
 - **Career rules: `aprLevel`** (Windows + Linux): `IEX_Career_Set(sprite, slot, {aprLevel = 1})` makes that part
@@ -112,6 +145,10 @@ New:
 
 Fixed:
 
+- **Windows: crash when a save is loaded** (seen under Wine, `Access violation at game+0x3ff7d0`, about 7 loads in
+  8, IEX alone): `IEX_MenuLoadFile` adds menus while menus are open, and the engine sorts its menu array again, so the
+  open menus' entries pointed at other menus (one became the loot panel `WORLD_CONTAINER`, drawn with no container
+  open). The open, background and overlay menus are now found again by name after each menu file load.
 - **Quick spells chosen from Bubb's Spell Menu** (Windows + Linux): the slot stayed empty. The engine's tolua
   registration replaced the global `CInfButtonArray` table, so `EEex_CInfButtonArray.SetQuickSlot` failed; IEX's
   static engine functions are now put back after it (`IEX_RestoreMethodTables`). Reported by twicetested.444.

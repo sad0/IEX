@@ -21,6 +21,7 @@
 #include "lua_methods.h"
 #include "lua_resources.h"
 #include "opcodes.h"
+#include "eeex_opcodes.h"
 #include "settings.h"
 #include "kit_limit.h"
 #include "caster_level.h"
@@ -214,6 +215,7 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaFrameRate(L);
     OpenLuaActionbar(L);
     OpenLuaOpcodes(L);
+    OpenLuaEeexOpcodes(L);
     OpenLuaUi(L);
     OpenLuaScripting(L);
     OpenLuaSpriteHooks(L);
@@ -388,7 +390,9 @@ void Startup(const HostInfo& host)
     InstallObjectIds();  // after InstallEventHooks: drives its CGameObjectArray::Add hook
     InstallDamageListener();  // before InstallEffectHooks: decoded opcode 12 effects find its vtable slot
     InstallOp214Lua();        // same for opcode 214 (Lua mode)
+    InstallEeexOpcodes();     // registers the EEex 1.3.1 ApplyEffect wrappers (first such effect hooks them)
     InstallEffectHooks();
+    InstallEeexOpcodes();     // its call-site hooks
     InstallProjectileMutators();
     InstallFrameRateHooks();
     InstallActionbarHooks();

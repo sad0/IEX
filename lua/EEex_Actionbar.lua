@@ -117,6 +117,14 @@ IEX_AddListener('ActionbarStateChanged', function()
 	local ok, err = pcall(IEX_Dispatch, 'ActionbarState', IEX_ActionbarConfig(state), state)
 	inStateListeners = false
 	if not ok then IEX_Log('Action bar listeners failed: ' .. tostring(err)) end
+	-- Opcodes 404 / 405 (lua/IEX_ActionbarOverride.lua) win over every listener.
+	if IEX_ActionbarApplyOverrides then
+		local array = EEex_Actionbar_GetArray()
+		if array then
+			local okO, errO = pcall(IEX_ActionbarApplyOverrides, array, state)
+			if not okO then IEX_Log('Action bar overrides (opcodes 404 / 405) failed: ' .. tostring(errO)) end
+		end
+	end
 end)
 
 -- --- Opcode 214 (select spell) from Lua ---

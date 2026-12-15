@@ -428,6 +428,9 @@ field m_equipment 0xfc0 struct:CGameSpriteEquipment
 field m_derivedStats 0x1120 struct:CDerivedStats
 field m_tempStats 0x1dc8 struct:CDerivedStats
 field m_bonusStats 0x2a70 struct:CDerivedStats
+field m_quickWeapons 0x371c array:4:struct:CButtonData
+field m_quickSpells 0x37ec array:3:struct:CButtonData
+field m_quickItems 0x3888 array:3:struct:CButtonData
 field m_sName 0x3928 cstring
 field m_nModalState 0x3a29 u8
 field m_animation 0x3c40 struct:CGameAnimation
@@ -6417,3 +6420,74 @@ callsite 0x3593f0 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
 callsite 0x359435 _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
 callsite 0x35946b _ZN8CInfGame16SwapItemPersonalEssRP5CItemRjthP11CGameSprite
 symbol _ZN8CInfGame15CheckItemUsableEsP5CItemRji 0x2717b0
+# menu stack (src/core/lua_engine.cpp IEX_MenuLoadFile), 2026-12-15, raw disassembly: uiPushMenu 0x3c3d80 (called by
+# uiPush 0x3daf90) bounds-checks the int at 0x717630 against 0x100 and stores the uiMenu* in the array at 0x716e30
+# ( g_menuStackTop / g_menuStack).
+symbol g_menuStackTop 0x717630
+symbol g_menuStack 0x716e30
+callsite 0x194bf1 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x1eb263 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x1f2eef _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x234487 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x234838 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x234d65 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x235234 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x2355f5 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x235972 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x235cbf _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x255098 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x2a4367 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32bd15 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32c0e5 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32c7d3 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32ce9e _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32d2e3 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32d619 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32dc1b _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32dfc1 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32e21d _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32e926 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32ed35 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32f231 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32f751 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x32fc61 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x3300b3 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x330459 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x3308ea _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x330c15 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x370d85 _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x37106d _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+callsite 0x37151c _ZN9CInfinity21FXRenderClippingPolysEiiiRK6CPointRK5CRecthj
+# EEex 1.3.1 opcode extensions (src/core/eeex_opcodes.cpp, docs/EEEX_OPCODE_PARITY.md); ee-decomp, checked in the
+# 2.7.3 binaries (call targets, same code shape as Linux): CRuleTables::IsProtectedFromSpell, the opcode 319 test
+# CGameEffectUsability::CheckUsability (its 2 callers: CInfGame::CheckItemUsable 0x2718b0, SwapItemPersonal
+# 0x28ff20), the opcode 101 CImmunitiesEffect::OnList call of CGameEffect::CheckAdd (0x1cc6c0), the 4
+# CGameSprite::WildSpell callers, the byte CWildSurge::m_curSurgeNum (read at 0x3bfa8d, then shr 1 as on Linux),
+# the wild surge FeedBack and SPFLESHS CVisualEffect::Load calls inside WildSpell.
+symbol _ZNK11CRuleTables20IsProtectedFromSpellEiP11CGameSpriteS1_i 0x24a3c0
+symbol _ZN20CGameEffectUsability14CheckUsabilityEP11CGameSprite 0x1cdf30
+callsite 0x27193a _ZN20CGameEffectUsability14CheckUsabilityEP11CGameSprite
+callsite 0x2900ea _ZN20CGameEffectUsability14CheckUsabilityEP11CGameSprite
+symbol _ZN17CImmunitiesEffect6OnListEP11CGameEffect 0x1f8e30
+const IEX.eeex.op101Site 0x1cd0a8
+callsite 0x16cf01 _ZN11CGameSprite9WildSpellEP6CSpellP11CGameAIBaseRK6CPointi
+callsite 0x16e01b _ZN11CGameSprite9WildSpellEP6CSpellP11CGameAIBaseRK6CPointi
+callsite 0x3b5739 _ZN11CGameSprite9WildSpellEP6CSpellP11CGameAIBaseRK6CPointi
+callsite 0x3b735c _ZN11CGameSprite9WildSpellEP6CSpellP11CGameAIBaseRK6CPointi
+symbol _ZN13CVisualEffect4LoadE7CStringP9CGameAreaR6CPointiRKS3_iii 0x258da0
+const IEX.eeex.curSurgeNum 0x70fe28
+const IEX.eeex.surgeFeedBackSite 0x3c0372
+const IEX.eeex.surgeVefSite 0x3c1080
+# EEex 1.3.1 248 / 249 special bit 0 (src/core/eeex_opcodes.cpp): CDerivedStats apply-on-hit lists (opcode 248 / 249
+# ApplyEffect AddTail, 0x1b9f11 / 0x1bebe6) and CImmunitiesWeapon::OnList calls of CGameSprite::Swing (melee 0x3b9212,
+# ranged 0x3b8dde: OnList true -> m_curAction id 0x62 test). Windows has one ranged copy.
+const IEX.eeex.applyEffectList0 0xb70
+const IEX.eeex.applyEffectList1 0xba8
+const IEX.eeex.swingMeleeImmunitySite 0x3b9212
+const IEX.eeex.swingRangedImmunitySite 0x3b8dde
+# 319 description (CItem::GetUsabilityText callers)
+callsite 0x1ffe74 _ZN5CItem16GetUsabilityTextEv
+callsite 0x2e3551 _ZN5CItem16GetUsabilityTextEv
+callsite 0x3c8442 _ZN5CItem16GetUsabilityTextEv
+callsite 0x3c8b26 _ZN5CItem16GetUsabilityTextEv
+callsite 0x3c8cb2 _ZN5CItem16GetUsabilityTextEv

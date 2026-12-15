@@ -433,6 +433,9 @@ IEX_ModFilePoints = IEX_ModFilePoints or {
 	M_MOSVFB = { point = 'moSaveFeedback' },
 	M_MOCPIN = { point = 'moNpcLevel', needs = 'MO_KeepNpcTemplate', listener = 'IEX_MoNpcLevel' },
 	M_MOWHND = { point = 'moWeaponHand' },
+	-- Skills and Abilities #11 / #12, bard thief skill points (EEex_HookRelativeJumpWithLabels at the labels of its
+	-- MO_BardSkillPoints.db): src/core/sa_skills.cpp
+	M_MOTHI9 = { point = 'saBardSkillPoints' },
 }
 local function modFilePoints()
 	for file, p in pairs(IEX_ModFilePoints) do

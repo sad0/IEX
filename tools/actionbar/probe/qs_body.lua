@@ -73,6 +73,14 @@ local function becomes(id, level)
 		sourceID = sp.m_id, sourceTarget = sp.m_id })
 end
 local function select0() pcall(Infinity_OnPortraitLClick, 1) pcall(Infinity_OnPortraitLClick, 0) end
+local function findKitRow(class)
+	local t = EEex_Resource_Load2DA('KITLIST')
+	local _, rows = t:getDimensions()
+	local col, name = t:findColumnLabel('CLASS'), t:findColumnLabel('ROWNAME')
+	for y = 0, rows - 1 do
+		if col >= 0 and tonumber(t:getAtPoint(col, y)) == class then return tonumber(t:getRowLabel(y)), t:getAtPoint(name, y) end
+	end
+end
 local function findSorcererKitRow()
 	local t = EEex_Resource_Load2DA('KITLIST')
 	local _, rows = t:getDimensions()
@@ -89,8 +97,26 @@ EEex_Actionbar_AddListener(function(config, state)
 	local sp = EEex_GameObject_GetSelected()
 	local kit = sp and sp:getActiveStats().m_nKit
 	if state == 1 then S.kitSeen[#S.kitSeen + 1] = kit end
+	-- AB_EXTRA_LUA = Shadow Magic's own m_c0sas1.lua (kit IDS as AB_SHADOW_ADEPT / AB_SHADOW_DISCIPLE): its listeners
+	-- do the work instead
+	if ArtisanShadowAdeptActionbarListener then return end
 	if state == 1 and S.sorcKit and kit == S.sorcKit then EEex_Actionbar_SetButton(5, 11) end
 end)
+
+-- Every function IEX's Lua (or a mod) put in a global engine class table (CGameEffect.DecodeEffect, CGameSprite.getClass...)
+-- at load time: the engine's tolua registration may replace those tables later (the CInfButtonArray.SetQuickSlot bug).
+local function classFunctions()
+	local t = {}
+	for name, tbl in pairs(_G) do
+		if type(name) == 'string' and name:match('^C[A-Z]') and type(tbl) == 'table' then
+			for k, v in pairs(tbl) do
+				if type(k) == 'string' and type(v) == 'function' then t[name .. '.' .. k] = true end
+			end
+		end
+	end
+	return t
+end
+S.loadFunctions = S.loadFunctions or classFunctions()
 
 local SPELL = 'SPWI112'
 local STEPS = {
@@ -98,6 +124,34 @@ local STEPS = {
 		local fn = type(CInfButtonArray) == 'table' and rawget(CInfButtonArray, 'SetQuickSlot')
 		check('CInfButtonArray.SetQuickSlot reachable in game', type(fn) == 'function', type(fn))
 		check('IEX_RestoreMethodTables present', type(IEX_RestoreMethodTables) == 'function')
+		local now, lost, n = classFunctions(), {}, 0
+		for k in pairs(S.loadFunctions) do
+			n = n + 1
+			if not now[k] then lost[#lost + 1] = k end
+		end
+		table.sort(lost)
+		-- an instance method (game:UnselectAll() in PartyStash / M_SQRECR) is still fine when the object reaches it
+		local games = { EngineGlobals = function() return EngineGlobals.g_pBaldurChitin.m_pObjectGame end,
+			EEex = function() return EEex_EngineGlobal_CBaldurChitin.m_pObjectGame end }
+		local really = {}
+		for _, k in ipairs(lost) do
+			local cls, fn = k:match('^(.-)%.(.*)$')
+			local reached = false
+			if cls == 'CInfGame' then
+				reached = true
+				for gname, get in pairs(games) do
+					local ok, f = pcall(function() return get()[fn] end)
+					if not (ok and type(f) == 'function') then reached = false out(('%s from %s: %s'):format(k, gname, tostring(f))) end
+				end
+			end
+			if not reached then really[#really + 1] = k end
+		end
+		out(('class functions replaced by the engine tables: %s'):format(table.concat(lost, ' ')))
+		check(('engine class table functions from load time still callable in game (%d)'):format(n), #really == 0, table.concat(really, ' '))
+		for gname, get in pairs(games) do
+			local ok, e = pcall(function() local g = get() g:UnselectAll() g:SelectCharacter(P(0).m_id, false) end)
+			check(gname .. ' game:UnselectAll() + game:SelectCharacter() (PartyStash)', ok and EEex_GameObject_GetSelected() ~= nil, e)
+		end
 		becomes(1)  -- mage
 		-- instant: the probe keeps the game paused, so a queued action would never run
 		pcall(EEex_Action_ExecuteResponseStringOnAIBaseInstantly, ('AddSpecialAbility("%s")'):format(SPELL), P(0))
@@ -150,6 +204,115 @@ local STEPS = {
 			end
 		end
 		check('quick spell slot 0 holds ' .. SPELL, quickSpell(0) == SPELL, quickSpell(0))
+		-- the typed fields (engine/*.iexd CGameSprite.m_quickSpells / m_quickWeapons / m_quickItems) read the same slots
+		local sp = P(0)
+		local okF, viaField = pcall(function() return sp.m_quickSpells:get(0).m_abilityId.m_res:get() end)
+		check('sprite.m_quickSpells:get(0) holds ' .. SPELL, okF and viaField == SPELL, tostring(viaField))
+		local okW, nW = pcall(function() return sp.m_quickWeapons.size .. '/' .. sp.m_quickSpells.size .. '/' .. sp.m_quickItems.size end)
+		check('quick slot arrays are 4/3/3', okW and nW == '4/3/3', tostring(nW))
+		if QUICK_SPELLS then
+			check('m_quickSpells offset matches the probe', IEX_Address(sp.m_quickSpells:get(0)) == IEX_Address(sp) + QUICK_SPELLS,
+				('0x%x'):format(IEX_Address(sp.m_quickSpells:get(0)) - IEX_Address(sp)))
+		end
+		return true
+	end,
+	-- 5E Spellcasting case: opcode 172 takes the innate away, the mod gives it back and puts it in the quick slot it
+	-- remembered (snapshot of sprite.m_quickSpells) with SetQuickSlot.
+	-- Opcode 172 is an effect: the engine runs it from the sprite's effect list in its AI update, which does not run
+	-- while the game is paused. So the probe applies it, unpauses, and checks at the next step (onKey pauses again).
+	function()
+		local sp = P(0)
+		S.qsSnap = sp.m_quickSpells:get(0).m_abilityId.m_res:get()
+		S.qsRemoved = nil
+		EEex_Sprite_AddQuickListNotifyRemovedListener(function(s, res) if s.m_id == sp.m_id then S.qsRemoved = res end end)
+		-- diagnostic: every CheckQuickLists call the engine makes for this sprite until the check step
+		S.qsChecked = {}
+		EEex_Sprite_AddQuickListsCheckedListener(function(s, res, change)
+			if S.qsChecked and s.m_id == sp.m_id then S.qsChecked[#S.qsChecked + 1] = tostring(res) .. ':' .. tostring(change) end
+		end)
+		-- as 5E Spellcasting does on each cast: opcode 172 takes the innate away, AddSpecialAbility gives it back
+		local okR, eR = pcall(EEex_GameObject_ApplyEffect, sp, { effectID = 172, res = SPELL, durationType = 1,
+			sourceID = sp.m_id, sourceTarget = sp.m_id })
+		S.qsApply = okR and 'ok' or tostring(eR)
+		out(('opcode 172 applied (%s); paused: NotifyRemoved %s, slot 0 %q'):format(S.qsApply, tostring(S.qsRemoved),
+			sp.m_quickSpells:get(0).m_abilityId.m_res:get()))
+		pcall(function() if worldScreen:CheckIfPaused() then worldScreen:TogglePauseGame(true) end end)
+		return true
+	end,
+	function()
+		local sp = P(0)
+		local names = {}
+		pcall(function()
+			local l = sp:GetQuickButtons(4, 0)
+			EEex_Utility_IterateCPtrList(l, function(d) names[#names + 1] = d.m_abilityId.m_res:get() end)
+			EEex_Utility_FreeCPtrList(l)
+		end)
+		out('innates after opcode 172 (unpaused): ' .. table.concat(names, ' '))
+		out('CheckQuickLists calls for Player1 since opcode 172: ' .. (#S.qsChecked > 0 and table.concat(S.qsChecked, ' ') or 'none'))
+		check('opcode 172 took ' .. SPELL .. ' out of the innate list', S.qsApply == 'ok' and not (' ' .. table.concat(names, ' ') .. ' '):find(' ' .. SPELL .. ' ', 1, true), table.concat(names, ' '))
+		-- 2.7.3 CGameSprite::RemoveSpecialAbility calls CheckQuickLists(ability, -1, bRemove 0, bClearEmptySpells 0):
+		-- the quick spell slot keeps the spell (count lowered), so it is not cleared and no removal is reported.
+		local seen = (' ' .. table.concat(S.qsChecked, ' ') .. ' '):find(' ' .. SPELL .. ':-1 ', 1, true)
+		check('QuickListsChecked listener saw ' .. SPELL .. ' -1 (RemoveSpecialAbility)', seen ~= nil, table.concat(S.qsChecked, ' '))
+		check('engine keeps quick spell slot 0 (no bRemove on this path)', sp.m_quickSpells:get(0).m_abilityId.m_res:get() == SPELL, sp.m_quickSpells:get(0).m_abilityId.m_res:get())
+		-- IEX reports NotifyRemoved only on bRemove, which no 2.7.3 spell path sets: informative, not a check
+		out('NotifyRemoved for ' .. SPELL .. ' after opcode 172: ' .. tostring(S.qsRemoved))
+		clearQuick(0)  -- so the restore below is what fills the slot
+		pcall(EEex_Action_ExecuteResponseStringOnAIBaseInstantly, ('AddSpecialAbility("%s")'):format(SPELL), sp)
+		local list = sp:GetQuickButtons(4, 0)
+		EEex_Utility_IterateCPtrList(list, function(d)
+			if d.m_abilityId.m_res:get() == S.qsSnap then EEex_CInfButtonArray.SetQuickSlot(d, 0, 2) return true end
+		end)
+		EEex_Utility_FreeCPtrList(list)
+		S.qsChecked = nil
+		check('slot restored from the snapshot', sp.m_quickSpells:get(0).m_abilityId.m_res:get() == SPELL, sp.m_quickSpells:get(0).m_abilityId.m_res:get())
+		return true
+	end,
+	-- Full 5E Spellcasting cast cycle without its opcode 144 button lock and without SetQuickSlot: slot 0 holds the
+	-- innate, opcode 172 takes it away, AddSpecialAbility twice gives it back (one copy per slot left), the AI update
+	-- runs between steps (unpaused). Does the quick slot stay usable on its own?
+	function()
+		local sp = P(0)
+		S.qs5e = {}
+		local function slot(tag)
+			local d = sp.m_quickSpells:get(0)
+			local v = ('%s res=%s count=%d disabled=%d'):format(tag, d.m_abilityId.m_res:get(), d.m_count, d.m_bDisabled)
+			S.qs5e[#S.qs5e + 1] = v
+			out('5E cycle: ' .. v)
+			return d
+		end
+		S.qs5eSlot = slot
+		slot('start')
+		local okR, eR = pcall(EEex_GameObject_ApplyEffect, sp, { effectID = 172, res = SPELL, durationType = 1,
+			sourceID = sp.m_id, sourceTarget = sp.m_id })
+		if not okR then out('5E cycle: opcode 172 error ' .. tostring(eR)) end
+		pcall(function() if worldScreen:CheckIfPaused() then worldScreen:TogglePauseGame(true) end end)
+		return true
+	end,
+	function()
+		local sp = P(0)
+		S.qs5eAfter172 = S.qs5eSlot('after opcode 172')
+		local d = S.qs5eAfter172
+		S.qs5eA = { res = d.m_abilityId.m_res:get(), count = d.m_count, disabled = d.m_bDisabled }
+		for _ = 1, 2 do pcall(EEex_Action_ExecuteResponseStringOnAIBaseInstantly, ('AddSpecialAbility("%s")'):format(SPELL), sp) end
+		S.qs5eSlot('right after AddSpecialAbility x2 (paused)')
+		pcall(function() if worldScreen:CheckIfPaused() then worldScreen:TogglePauseGame(true) end end)
+		return true
+	end,
+	function()
+		local sp = P(0)
+		local names = {}
+		pcall(function()
+			local l = sp:GetQuickButtons(4, 0)
+			EEex_Utility_IterateCPtrList(l, function(b) names[#names + 1] = b.m_abilityId.m_res:get() .. 'x' .. b.m_count .. (b.m_bDisabled ~= 0 and 'D' or '') end)
+			EEex_Utility_FreeCPtrList(l)
+		end)
+		out('5E cycle: innate list after AddSpecialAbility x2 + AI update: ' .. table.concat(names, ' '))
+		local d = S.qs5eSlot('after AddSpecialAbility x2 + AI update')
+		check('5E cycle: after opcode 172 slot 0 still names ' .. SPELL, S.qs5eA.res == SPELL, S.qs5eA.res)
+		check('5E cycle: slot 0 holds ' .. SPELL .. ' at the end (no SetQuickSlot)', d.m_abilityId.m_res:get() == SPELL, d.m_abilityId.m_res:get())
+		check('5E cycle: slot 0 count > 0 at the end', d.m_count > 0, d.m_count)
+		check('5E cycle: slot 0 not disabled at the end', d.m_bDisabled == 0, d.m_bDisabled)
 		return true
 	end,
 	-- the real Bubb's Spell Menu function, when the mod is installed (AB_KEEP_MODS=1 on a modded base)
@@ -226,7 +389,7 @@ local STEPS = {
 			local kits = IEX_Multiclass_PartKits and IEX_Multiclass_PartKits(P(0))
 			for _, k in ipairs(kits or {}) do
 				out(('part %d kit 0x%x'):format(k.class, k.kit))
-				if k.class == 19 then S.sorcKit = k.kit end
+				if k.class == 19 then S.sorcKit = k.kit AB_SHADOW_DISCIPLE = k.kit end
 			end
 		end
 		return true
@@ -243,9 +406,42 @@ local STEPS = {
 		S.status('SHOT 1-fsorc-kit-stealth - keys')
 		return true
 	end,
+	-- single-class kitted mage (Shadow Adept is a mage kit): the mod listener alone, IEX's bar untouched
 	function()
 		EEex_Sprite_SetLocalInt(P(0), 'IEXMCKIT2', 0)
-		clearQuick(0)
+		pcall(clearQuick, 0)
+		local row, name = findKitRow(1)
+		out(('mage kit row %s (%s)'):format(tostring(row), tostring(name)))
+		becomes(1)
+		if row then
+			local b = P(0).m_baseStats
+			b.m_mageSpecUpperWord, b.m_mageSpecialization = 0x4000, row
+			S.sorcKit = 0x40000000 + row
+			pcall(EEex_GameObject_ApplyEffect, P(0), { effectID = 0, durationType = 0, duration = 1, effectAmount = 0,
+				sourceID = P(0).m_id, sourceTarget = P(0).m_id })
+		end
+		return true
+	end,
+	function() select0() return true end,
+	function()
+		local b, st = bar()
+		local kit = P(0):getActiveStats().m_nKit
+		out(('kitted mage bar %s state %d kit 0x%x'):format(b, st, kit))
+		S.sorcKit = kit ~= 0x4000 and kit or S.sorcKit
+		AB_SHADOW_ADEPT = S.sorcKit
+		out('Shadow Magic\'s own listeners: ' .. tostring(ArtisanShadowAdeptActionbarListener ~= nil))
+		return true
+	end,
+	function() select0() return true end,
+	function()
+		local b, st = bar()
+		check('single-class kitted mage: the mod listener\'s Stealth is on the bar', hasKind(11) ~= nil, b .. ' state ' .. st)
+		S.status('SHOT 2-mage-kit-stealth - keys')
+		return true
+	end,
+	function()
+		local b = P(0).m_baseStats
+		b.m_mageSpecUpperWord, b.m_mageSpecialization = 0x4000, 0
 		return true
 	end,
 }

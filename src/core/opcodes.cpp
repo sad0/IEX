@@ -5,7 +5,9 @@
 //     were re-evaluated during the call, dispatch "OpcodeListsResolved" with the sprite;
 //   - the CDerivedStats::operator= call inside ProcessEffectList that starts a re-evaluation: marks the sprite
 //     and resets its extended stats to their defaults (opcode 401 effects then apply on top);
-//   - inert effects' ApplyEffect slot: opcode 401 (extended stat), 402 (call the Lua global named by the resref);
+//   - inert effects' ApplyEffect slot: opcode 401 (extended stat), 402 (call the Lua global named by the resref),
+//     404 / 405 (action bar overrides, lua/IEX_ActionbarOverride.lua), 406 (render as flying, flying_render.cpp);
+//     OnRemove slot: 400 (script back), 407 (spell cast on removal);
 //   - CGameSprite vtable AddEffect: opcode 403 screening (each 403 effect on the sprite gets
 //     FN(op403, incoming, sprite); true blocks the incoming effect), then the round's save rolls (dice.cpp);
 //   - EvaluateStatusTrigger vtable slots (sprite + other script objects): EEex_LuaTrigger, EEex_IsImmuneToOpcode;
@@ -18,12 +20,14 @@
 #include "effects.h"
 #include "engine_types.h"
 #include "events.h"
+#include "flying_render.h"
 #include "haste_level.h"
 #include "iex_core.h"
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
 #include "metamagic.h"
+#include "op406_407_rules.h"
 #include "platform_memory.h"
 #include "reg_hook.h"
 
@@ -56,7 +60,7 @@ constexpr std::int16_t kActionDone = -1;
 constexpr std::size_t kEffTiming = 0x24, kEffDone = 0x114;  // m_done: past the record (both AddEffect copies)
 constexpr std::size_t kEffOpcode = 0x10, kEffParam1 = 0x1c, kEffParam2 = 0x20, kEffRes = 0x30, kEffSave = 0x40,
                       kEffSpecial = 0x48, kEffSchool = 0x4c, kEffResist = 0x5c, kEffSourceType = 0x90,
-                      kEffSourceRes = 0x94, kEffProjectile = 0xa0, kEffSlotNum = 0xa4, kEffSecondary = 0xd0;
+                      kEffSourceRes = 0x94, kEffProjectile = 0xa0, kEffSlotNum = 0xa4, kEffSecondary = 0xd0, kEffParam3 = 0x60;
 // CAITrigger (same on both builds, read from both EvaluateStatusTrigger copies): id +0, int1 +4, object +8,
 // flags +0x20, string1 +0x30 (CString).
 constexpr std::size_t kTrigInt1 = 0x4, kTrigObject = 0x8, kTrigString1 = 0x30;
@@ -93,6 +97,7 @@ struct Offsets {
     std::uint32_t listHead = 0, nodeNext = 0, nodeData = 0;
     bool ok = false;
 } g_off;
+std::uint32_t g_offArea = 0;  // CGameObject::m_pArea
 
 bool LoadOffsets()
 {
@@ -103,6 +108,7 @@ bool LoadOffsets()
     g_off.timedList = FieldOffset("CGameSprite", "m_timedEffectList");
     g_off.equipedList = FieldOffset("CGameSprite", "m_equipedEffectList");
     g_off.listHead = FieldOffset("CPtrList", "m_pNodeHead");
+    g_offArea = FieldOffset("CGameObject", "m_pArea");
     g_off.nodeNext = 0;
     g_off.nodeData = 0x10;
     const TypeDesc* node = engineTypes.Get("CPtrList::CNode");
@@ -411,11 +417,119 @@ void ApplyTemporaryScript(Word effect, Word sprite)
     SetScriptLevel(sprite, level, ResRef(effect + kEffRes), false);
 }
 
+bool g_actionbarOverrides = false;  // an opcode 404 / 405 effect was applied (the action bar starts checking)
 Word g_baseOnRemove = 0;
 std::uint64_t g_onRemoveSlot = 0;
 
+// --- Opcode 407 (cast a spell when the effect is removed) ---
+// The inert effect does nothing while active. Its OnRemove (called by the engine only when an effect really ends,
+// see op407::QueuesSpell) queues its resource; the queue is cast after the running ProcessEffectList call returns,
+// outside every engine walk of the effect lists, as an opcode 146 effect (parameter 2 = 2: cast at once at the caster
+// level in parameter 1, no casting animation) the creature applies to itself.
+
+std::vector<op407::Pending> g_pending407;
+op407::Limiter g_limit407;
+bool g_flushing407 = false;
+std::uint64_t g_queued407 = 0, g_cast407 = 0, g_dropped407 = 0;
+std::string g_last407;
+constexpr std::size_t kEffCasterLevel = 0xc8;
+
+void QueueOnRemoveSpell(Word effect, Word sprite)
+{
+    const std::string spell = ResRef(effect + kEffRes);
+    const bool inArea = g_offArea && Read<Word>(sprite + g_offArea) != 0;
+    if (!op407::QueuesSpell(407, spell, IsSprite(sprite), inArea))
+        return;
+    op407::Pending p;
+    p.sprite = ObjectId(sprite);
+    p.spell = spell;
+    p.level = op407::CastLevel(Read<std::int32_t>(effect + kEffCasterLevel));
+    g_pending407.push_back(p);
+    ++g_queued407;
+}
+
+Word SpriteOfId(std::int32_t id)
+{
+    static const auto getShare = Engine<std::uint8_t (*)(int, Word*, bool)>(
+        "_ZN16CGameObjectArray8GetShareEiPP11CGameObjectb");
+    Word object = 0;
+    if (id == -1 || !getShare || getShare(id, &object, false) != 0)
+        return 0;
+    return IsSprite(object) ? object : 0;
+}
+
+// The creature casts `spell` on itself: opcode 146, parameter 2 = 2, through the sprite's (hooked) AddEffect, timed
+// list, resolved at once (as EEex_GameObject_ApplyEffect does).
+void CastOnSelf(Word sprite, const op407::Pending& p)
+{
+    static std::uint64_t addEffectSlot = 0;
+    if (!addEffectSlot && !engineTypes.Const("IEX.vt.AddEffect", addEffectSlot))
+        return;
+    std::uint8_t item[0x30] = {};
+    const std::uint16_t opcode = 146;
+    std::memcpy(item + 0x0, &opcode, 2);
+    item[0x2] = 1;                                 // target: self
+    std::memcpy(item + 0x4, &p.level, 4);          // parameter 1: caster level
+    const std::uint32_t mode = 2;                  // parameter 2: cast at once at that level
+    std::memcpy(item + 0x8, &mode, 4);
+    item[0xc] = 1;                                 // timing: instant / permanent
+    item[0xd] = 2;                                 // not dispellable, bypasses magic resistance
+    item[0x12] = 100;                              // probability 0..100
+    std::memcpy(item + 0x14, p.spell.data(), p.spell.size() < 8 ? p.spell.size() : 8);
+    const std::int32_t none[2] = {-1, -1};
+    const Word effect = DecodeEffectAny(reinterpret_cast<Word>(item), reinterpret_cast<Word>(none),
+                                        static_cast<Word>(static_cast<std::uint32_t>(p.sprite)),
+                                        reinterpret_cast<Word>(none),
+                                        static_cast<Word>(static_cast<std::uint32_t>(p.sprite)));
+    if (!effect)
+        return;
+    const Word vtable = Read<Word>(sprite);
+    reinterpret_cast<void (*)(Word, Word, Word, Word, Word)>(Read<Word>(vtable + addEffectSlot))(sprite, effect, 1, 0, 1);
+}
+
+// CInfGame::m_worldTime (game ticks; 0 when unknown).
+std::int32_t CurrentGameTime()
+{
+    static const std::uint32_t chitinRva = engineTypes.Symbol("g_pBaldurChitin");
+    static const std::uint32_t gameOffset = FieldOffset("CBaldurChitin", "m_pObjectGame");
+    static const std::uint32_t timeOffset = FieldOffset("CInfGame", "m_worldTime");
+    if (!chitinRva || !gameOffset || !timeOffset)
+        return 0;
+    const Word chitin = Read<Word>(EngineImageBase() + chitinRva);
+    const Word game = chitin ? Read<Word>(chitin + gameOffset) : 0;
+    return game ? Read<std::int32_t>(game + timeOffset) : 0;
+}
+
+void FlushOnRemoveSpells()
+{
+    if (g_flushing407 || g_pending407.empty())
+        return;
+    g_flushing407 = true;
+    // A cast may remove more 407 effects (its own opcode 321...): those wait for the next flush.
+    std::vector<op407::Pending> batch;
+    batch.swap(g_pending407);
+    const std::int32_t tick = CurrentGameTime();
+    for (const op407::Pending& p : batch) {
+        const Word sprite = SpriteOfId(p.sprite);
+        if (!sprite || (g_offArea && !Read<Word>(sprite + g_offArea)))
+            continue;
+        if (!g_limit407.Allow(p.sprite, p.spell, tick)) {
+            if (g_dropped407++ < 10)
+                Log("Opcode 407: %s cast again by creature %d in the same tick, dropped (loop guard)",
+                    p.spell.c_str(), p.sprite);
+            continue;
+        }
+        CastOnSelf(sprite, p);
+        ++g_cast407;
+        g_last407 = p.spell;
+    }
+    g_flushing407 = false;
+}
+
 Word InertOnRemove(Word effect, Word sprite)
 {
+    if (effect && sprite && Read<std::uint32_t>(effect + kEffOpcode) == 407)
+        QueueOnRemoveSpell(effect, sprite);
     if (effect && sprite && Read<std::uint32_t>(effect + kEffOpcode) == 400 &&
         Read<std::uint32_t>(effect + kEffAmount5) == kOp400Applied) {
         Put32(effect + kEffAmount5, 0);
@@ -441,6 +555,13 @@ Word InertApplyEffect(Word effect, Word sprite)
         break;
     case 401:
         ApplyExtendedStat(effect, sprite, permanent);
+        break;
+    case 404:  // override button type / index: lua/IEX_ActionbarOverride.lua reads the effects
+    case 405:
+        g_actionbarOverrides = true;
+        break;
+    case 406:
+        FlyingRenderApply(effect, sprite);
         break;
     case 402: {
         const std::string fn = ResRef(effect + kEffRes);
@@ -596,6 +717,7 @@ Word HookStatsCopy(Word dst, Word src)
     g_reevaluated.insert(sprite);
     g_spriteAddrs.insert(sprite);
     ResetExtendedStats(sprite);
+    FlyingRenderBeginPass(sprite);
     return result;
 }
 
@@ -640,6 +762,7 @@ Word HookProcessEffectList(Word sprite, Word arg)
             if (!g_dispatching.count(sprite))
                 DispatchListsResolved(sprite);
         }
+        FlushOnRemoveSpells();
         return result;
     }
     const double t0 = PerfNowUs();
@@ -655,6 +778,7 @@ Word HookProcessEffectList(Word sprite, Word arg)
         g_perf.dispatchUs += PerfNowUs() - t1;
     }
     g_perf.totalUs += PerfNowUs() - t0;
+    FlushOnRemoveSpells();
     return result;
 }
 
@@ -964,6 +1088,10 @@ int LuaApplyEffect(lua_State* L)
         Put<std::uint32_t>(e, kEffResist, FieldInt(L, 2, "m_flags", 0));
     if (FieldInt(L, 2, "noSave", 0))
         Put<std::uint32_t>(e, kEffSave, 0);
+    // Parameter 3 (EFF V2 only; opcodes 219 / 333 under EEex 1.3.1 rules, see docs/EEEX_OPCODE_PARITY.md).
+    for (const char* key : {"effectAmount2", "m_effectAmount2"})
+        if (FieldPresent(L, 2, key))
+            Put<std::int32_t>(e, kEffParam3, static_cast<std::int32_t>(FieldInt(L, 2, key, 0)));
 
     // Through the (hooked) vtable, so opcode 403 screens apply: AddEffect(effect, timed list, 0, resolve now).
     static std::uint64_t addEffectSlot = 0;
@@ -994,6 +1122,53 @@ int LuaIsImmuneToOpcode(lua_State* L)
     const Word sprite = ToObjectAddress(L, 1);
     lua.pushboolean(L, sprite && IsSprite(sprite) &&
                            ImmuneToOpcode(sprite, static_cast<std::uint32_t>(lua.tointegerx(L, 2, nullptr))));
+    return 1;
+}
+
+// IEX_ActionbarOverridesSeen() -> true once an opcode 404 / 405 effect was applied (lua/IEX_ActionbarOverride.lua).
+int LuaActionbarOverridesSeen(lua_State* L)
+{
+    lua.pushboolean(L, g_actionbarOverrides ? 1 : 0);
+    return 1;
+}
+
+// IEX_Op407Info() -> {queued=, cast=, dropped=, pending=, last=}: opcode 407 counters (tests, diagnostics).
+int LuaOp407Info(lua_State* L)
+{
+    lua.createtable(L, 0, 5);
+    lua.pushinteger(L, static_cast<lua_Integer>(g_queued407));
+    lua.setfield(L, -2, "queued");
+    lua.pushinteger(L, static_cast<lua_Integer>(g_cast407));
+    lua.setfield(L, -2, "cast");
+    lua.pushinteger(L, static_cast<lua_Integer>(g_dropped407));
+    lua.setfield(L, -2, "dropped");
+    lua.pushinteger(L, static_cast<lua_Integer>(g_pending407.size()));
+    lua.setfield(L, -2, "pending");
+    lua.pushstring(L, g_last407.c_str());
+    lua.setfield(L, -2, "last");
+    return 1;
+}
+
+// IEX_Op406Info([sprite]) -> {hooked=, flyers=, clipSites=, drawnLate=, clipsSkipped= [, flying=]}.
+int LuaOp406Info(lua_State* L)
+{
+    const FlyingRenderInfo info = GetFlyingRenderInfo();
+    const Word sprite = lua.gettop(L) >= 1 ? ToObjectAddress(L, 1) : 0;
+    lua.createtable(L, 0, 6);
+    lua.pushboolean(L, info.hooked ? 1 : 0);
+    lua.setfield(L, -2, "hooked");
+    lua.pushinteger(L, info.flyers);
+    lua.setfield(L, -2, "flyers");
+    lua.pushinteger(L, info.clipSites);
+    lua.setfield(L, -2, "clipSites");
+    lua.pushinteger(L, static_cast<lua_Integer>(info.drawnLate));
+    lua.setfield(L, -2, "drawnLate");
+    lua.pushinteger(L, static_cast<lua_Integer>(info.clipsSkipped));
+    lua.setfield(L, -2, "clipsSkipped");
+    if (sprite) {
+        lua.pushboolean(L, sprite && IsSprite(sprite) && SpriteRendersFlying(ObjectId(sprite)) ? 1 : 0);
+        lua.setfield(L, -2, "flying");
+    }
     return 1;
 }
 
@@ -1034,6 +1209,12 @@ void OpenLuaOpcodes(lua_State* L)
     lua.setglobal(L, "IEX_GetExtendedStat");
     lua.pushcclosure(L, LuaIsImmuneToOpcode, 0);
     lua.setglobal(L, "IEX_IsImmuneToOpcode");
+    lua.pushcclosure(L, LuaActionbarOverridesSeen, 0);
+    lua.setglobal(L, "IEX_ActionbarOverridesSeen");
+    lua.pushcclosure(L, LuaOp407Info, 0);
+    lua.setglobal(L, "IEX_Op407Info");
+    lua.pushcclosure(L, LuaOp406Info, 0);
+    lua.setglobal(L, "IEX_Op406Info");
     lua.pushcclosure(L, LuaPerfNow, 0);
     lua.setglobal(L, "IEX_PerfNow");
     lua.pushcclosure(L, LuaPerfCounters, 0);
@@ -1063,6 +1244,10 @@ void InstallOpcodeHooks()
                         (g_baseOnRemove = GetInertSlot(static_cast<std::size_t>(g_onRemoveSlot))) != 0 &&
                         SetInertSlot(static_cast<std::size_t>(g_onRemoveSlot), reinterpret_cast<const void*>(&InertOnRemove));
     Log("Opcode 400: %s", remove && g_setScriptSlot && engineTypes.Symbol(kScriptCtor) ? "on" : "off");
+    std::uint64_t addEffectSlot = 0;
+    Log("Opcode 407 (cast on removal): %s",
+        remove && g_offArea && engineTypes.Const("IEX.vt.AddEffect", addEffectSlot) ? "on" : "off");
+    Log("Opcode 406 (render as flying): hooked with the first 406 effect");
 
     // Lists resolved + extended stat reset.
     int pel = 0, jumps = 0;

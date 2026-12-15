@@ -54,6 +54,8 @@ enum Point : int {
     // Skills and Abilities' 3.5 feats (sa_feats.cpp)
     kPointBlankDefender, kRangedMeleePenalty, kBackstabMultiplied, kTickEffectAdd, kMeleeWeaponDamage,
     kDamageApplyBefore, kDamageApplyAfter,
+    // Skills and Abilities' class skills (sa_skills.cpp, multiclass_sites.cpp)
+    kSaBardSkillPoints, kFullThieving,
     // spell lists (spell_slots.cpp, spell_lists.cpp)
     kSpellSlots99, kSpellLists,
     // rendering (hd_tiles.cpp)

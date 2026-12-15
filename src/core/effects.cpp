@@ -9,6 +9,8 @@
 #include "caster_level.h"
 #include "damage_listener.h"
 #include "op214_lua.h"
+#include "opcode_apply.h"
+#include "eeex_opcodes.h"
 #include "engine_types.h"
 #include "iex_core.h"
 #include "log.h"
@@ -96,13 +98,20 @@ Word InertCopy(Word self)
 
 Word HookDecodeEffect(Word item, Word source, Word sourceId, Word target, Word arg5)
 {
-    const auto opcode = *reinterpret_cast<const std::uint16_t*>(item);
+    auto opcode = *reinterpret_cast<const std::uint16_t*>(item);
+    if (opcode == 215 && QuietWildSurge()) {
+        // Opcode 280 with special != 0: the wild surge's random visual becomes an AC +0 effect (nothing shown).
+        std::memset(reinterpret_cast<void*>(item), 0, 2);      // opcode 0
+        std::memset(reinterpret_cast<void*>(item + 4), 0, 8);  // parameters 1 and 2
+        opcode = 0;
+    }
     if (KnownOpcode(opcode) || !g_inertVtablePoint) {
         const Word effect =
             Engine<Word (*)(Word, Word, Word, Word, Word)>(kDecodeEffect)(item, source, sourceId, target, arg5);
         NoteNewEffect(effect);
         NoteOp214Effect(effect);
         NoteCasterLevelEffect(effect);
+        NoteOpcodeApplyEffect(effect);
         return effect;
     }
 

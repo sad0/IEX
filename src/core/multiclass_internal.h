@@ -128,6 +128,13 @@ void VirtualTargets(std::vector<VirtualTarget>& out);
 // XPLEVEL.2DA experience of a base class at a level (-1 when the table is not known on this build).
 int LevelXP(std::uint8_t cls, int level);
 
+// Skills and Abilities' bard thief skill points (point saBardSkillPoints, multiclass_sites.cpp): true once, in the
+// level-up whose bard branch IEX armed for `sprite`, called from GetThiefSkillsStart; `level` = the bard's new level
+// (the invested Pick Pockets points are put back first).
+bool BardLevelUpStart(void* sprite, int& level);
+// fullThieving (sa_skills.cpp): the listeners' answer for a bard's Thieving button (true = the thief's cursor).
+bool FullThievingFor(Word sprite);
+
 // CLSRCREQ for an IEX class (its row when a mod gave it one, else the race rule), whether or not it has an ID.
 bool RaceAllowed(const Row& r, std::uint8_t race);
 

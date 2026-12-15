@@ -314,7 +314,13 @@ Word g_thiefStart, g_thiefLevelUp, g_thiefPercent, g_innateSkill, g_snareLimit;
 int HookThiefSkillsStart(const void* rules, void* sprite)
 {
     AbilityScope scope(sprite);
-    return reinterpret_cast<int (*)(const void*, void*)>(g_thiefStart)(rules, sprite);
+    const int start = reinterpret_cast<int (*)(const void*, void*)>(g_thiefStart)(rules, sprite);
+    // saBardSkillPoints (multiclass_sites.cpp): the level-up's bard branch computes start - old level x LEVEL_POINTS;
+    // start = new level x LEVEL_POINTS gives the thief's (new - old) x LEVEL_POINTS.
+    int bardLevel = 0;
+    if (BardLevelUpStart(sprite, bardLevel))
+        return bardLevel * reinterpret_cast<int (*)(const void*, void*)>(g_thiefLevelUp)(rules, sprite);
+    return start;
 }
 
 int HookThiefSkillsLevelUp(const void* rules, void* sprite)
@@ -347,7 +353,7 @@ int HookInnateClassSkill(const void* rules, void* sprite, void* skill)
 
 bool RaceAllowed(const Row& r, std::uint8_t race)
 {
-    // CRuleTables::m_tCLSRCREQ (include/ee/ruletables.h:852, EE_CHECK_OFFSET line 1335; Windows the same: constructor
+    // CRuleTables::m_tCLSRCREQ (EE_CHECK_OFFSET line 1335; Windows the same: constructor
     // 0x2369a1, read at 0x249f46).
     constexpr std::uint32_t kClsRcReq = 0x3708;
     static const char* const kRaces[] = {"", "HUMAN", "ELF", "HALF_ELF", "DWARF", "HALFLING", "GNOME", "HALFORC"};

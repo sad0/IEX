@@ -90,3 +90,35 @@ IEX_HookBridges['Skills and Abilities Empower'] = function(fn)
 	if ok then empowerBound[fn] = true end
 	return ok, why
 end
+
+--[[
+Skills and Abilities' thief skills for classes without them (docs/SA_SKILLS.md, src/core/sa_skills.cpp):
+- EEex_Actionbar_Hook_HasFullThieving(sprite): EEex asks it when a bard presses the Thieving button; true gives the
+  thief's cursor (open locks, disarm traps) instead of the bard's pick pocket cursor. IEX gives no default (the engine
+  answer stays); when a mod defined the global (Skills and Abilities M_MOTHI1.lua, Aura), IEX's point fullThieving
+  asks it. Bound once the game's Lua files (M_*.lua) have run.
+- Bard skill points (M_MOTHI9.lua): the point saBardSkillPoints, turned on by IEX_ModFilePoints
+  (lua/IEX_HookRequests.lua).
+--]]
+local fullThievingBound = false
+local function bindFullThieving()
+	if fullThievingBound or type(rawget(_G, 'EEex_Actionbar_Hook_HasFullThieving')) ~= 'function' then return end
+	local errors = 0
+	local ok, why = IEX_NativeHook_AddListener('fullThieving', function(sprite)
+		local f = rawget(_G, 'EEex_Actionbar_Hook_HasFullThieving')
+		if type(f) ~= 'function' then return nil end
+		local okCall, r = pcall(f, sprite)
+		if not okCall then
+			errors = errors + 1
+			if errors <= 20 then IEX_Log('[hooks] Lua error in EEex_Actionbar_Hook_HasFullThieving: ' .. tostring(r)) end
+			return nil
+		end
+		return r and true or nil
+	end)
+	fullThievingBound = ok and true or false
+	IEX_Log('[hooks] EEex_Actionbar_Hook_HasFullThieving defined by a mod -> fullThieving' ..
+		(ok and '' or (', NOT AVAILABLE: ' .. tostring(why))))
+end
+if EEex_GameState_AddInitializedListener then
+	EEex_GameState_AddInitializedListener(function() pcall(bindFullThieving) end)
+end

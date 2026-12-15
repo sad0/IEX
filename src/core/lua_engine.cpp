@@ -11,6 +11,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace iex {
 
@@ -31,19 +32,63 @@ std::uintptr_t* EngineGlobal(const char* name)
 
 constexpr int kResTypeMenu = 0x408;
 
+// A menu remembered by its key. The engine keeps its menus in one array sorted by (name, panel, state) and a menu file
+// adds its menus to it and sorts it again, so a uiMenu* taken before the load may name another menu after it: an
+// open menu of the stack then stays there under the wrong name (uiPop of its name no longer finds it) and is drawn
+// every frame. Under Wine a start screen entry became WORLD_CONTAINER, drawn on the world screen with no container
+// open: loot.containerIcon nil, uiVariantAsString NULL, CResRef(NULL) in drawItem, crash at Baldur.exe+0x3ff7d0.
+struct MenuKey {
+    std::string name;
+    std::int32_t panel = 0;
+    std::int32_t state = 0;
+    bool set = false;
+};
+
+struct MenuLayout {
+    std::uint32_t name = 0, panel = 0, state = 0;
+    bool ok = false;
+};
+
+MenuLayout MenuFields()
+{
+    MenuLayout m;
+    const TypeDesc* type = engineTypes.Get("uiMenu");
+    m.ok = type && type->Find("name", m.name) && type->Find("panel", m.panel) && type->Find("state", m.state);
+    return m;
+}
+
+MenuKey TakeMenuKey(std::uintptr_t menu, const MenuLayout& m)
+{
+    MenuKey key;
+    if (!menu || !m.ok)
+        return key;
+    const char* name = *reinterpret_cast<const char* const*>(menu + m.name);
+    if (!name)
+        return key;
+    key.name = name;
+    key.panel = *reinterpret_cast<const std::int32_t*>(menu + m.panel);
+    key.state = *reinterpret_cast<const std::int32_t*>(menu + m.state);
+    key.set = true;
+    return key;
+}
+
 // IEX_MenuLoadFile(name) -> bool: parses <name>.MENU and adds its menus to the UI.
 // uiLoadMenu() is the engine's loader for UI.MENU; it also records the file as the one to re-parse on a UI
 // reload and resets the background/overlay menus, so those are restored afterwards: the main UI stays in
-// charge, and mods load their files again from the MainFileReloaded event.
+// charge, and mods load their files again from the MainFileReloaded event. The open menus (the stack, the
+// background, the overlay) are found again by their keys after the load (see MenuKey).
 int LuaMenuLoadFile(lua_State* L)
 {
     const char* name = lua.tolstring(L, 1, nullptr);
     const auto makeResRef = Engine<void (*)(void*, const char*)>("_ZN7CResRefC1EPKc");
     const auto getResObject = Engine<void* (*)(const void*, int, bool)>("_Z16dimmGetResObjectRK7CResRefib");
     const auto loadMenu = Engine<void (*)(void*)>("_Z10uiLoadMenuP8CResText");
+    const auto findMenu = Engine<std::uintptr_t (*)(const char*, int, int)>("findMenu");
     std::uintptr_t* menuSrc = EngineGlobal("menuSrc");
     std::uintptr_t* background = EngineGlobal("g_backgroundMenu");
     std::uintptr_t* overlay = EngineGlobal("g_overlayMenu");
+    auto* stackTop = reinterpret_cast<std::int32_t*>(EngineGlobal("g_menuStackTop"));
+    std::uintptr_t* stack = EngineGlobal("g_menuStack");
     if (!name || !makeResRef || !getResObject || !loadMenu || !menuSrc || !background || !overlay)
         LuaError(L, "IEX_MenuLoadFile: not available for this game build");
 
@@ -55,13 +100,49 @@ int LuaMenuLoadFile(lua_State* L)
         lua.pushboolean(L, 0);
         return 1;
     }
+    const MenuLayout layout = MenuFields();
+    const bool rekey = layout.ok && findMenu && stackTop && stack;
+    static bool warned = false;
+    if (!rekey && !warned) {
+        warned = true;
+        Log("IEX_MenuLoadFile: menu stack symbols or uiMenu layout missing: open menus are not found again after a load");
+    }
     const std::uintptr_t savedSrc = *menuSrc, savedBackground = *background, savedOverlay = *overlay;
+    MenuKey backgroundKey, overlayKey;
+    std::vector<MenuKey> stackKeys;
+    if (rekey) {
+        backgroundKey = TakeMenuKey(savedBackground, layout);
+        overlayKey = TakeMenuKey(savedOverlay, layout);
+        const int top = *stackTop;
+        for (int i = 0; i >= 0 && i < top && i < 256; ++i)
+            stackKeys.push_back(TakeMenuKey(stack[i], layout));
+    }
     loadMenu(res);
     *menuSrc = savedSrc;
-    if (!*background)
-        *background = savedBackground;
-    if (!*overlay)
-        *overlay = savedOverlay;
+    if (rekey) {
+        if (!*background && backgroundKey.set)
+            *background = findMenu(backgroundKey.name.c_str(), backgroundKey.panel, backgroundKey.state);
+        if (!*overlay && overlayKey.set)
+            *overlay = findMenu(overlayKey.name.c_str(), overlayKey.panel, overlayKey.state);
+        int moved = 0;
+        const int top = *stackTop;
+        for (int i = 0; i < top && i < static_cast<int>(stackKeys.size()); ++i) {
+            if (!stackKeys[i].set)
+                continue;
+            const std::uintptr_t menu = findMenu(stackKeys[i].name.c_str(), stackKeys[i].panel, stackKeys[i].state);
+            if (menu && menu != stack[i]) {
+                stack[i] = menu;
+                ++moved;
+            }
+        }
+        if (moved)
+            Log("IEX_MenuLoadFile %s: %d open menu(s) found again after the menu array was sorted", name, moved);
+    } else {
+        if (!*background)
+            *background = savedBackground;
+        if (!*overlay)
+            *overlay = savedOverlay;
+    }
     lua.pushboolean(L, 1);
     return 1;
 }

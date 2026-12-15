@@ -527,6 +527,7 @@ void RegisterPoints()
     RegisterItemUsablePoint();
     RegisterMorpheusFixpackPoints();
     RegisterSaFeatsPoints();
+    RegisterSaSkillsPoints();
 }
 
 void Register(lua_State* L, const char* name, lua_CFunction fn)
