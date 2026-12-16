@@ -412,6 +412,7 @@ field m_objectId 0x0 i16
 field m_pObject 0x8 ptr:CGameObject
 type CGameSprite 0x5370 base=CGameAIBase@0x0
 field m_bAllowEffectListCall 0x4e8c i32
+field m_bInvisible 0x3f5b u8
 field m_bounceList 0x4eb0 struct:CPtrList
 field m_nLastDamageTaken 0x52cc i32
 field m_nCopyParent 0x51fc i32
@@ -2864,6 +2865,9 @@ symbol IEX_VtSlot_BaseExecuteAction_4 0xcef348
 symbol IEX_VtSlot_BaseExecuteAction_5 0xcf1c08
 symbol IEX_VtSlot_BaseExecuteAction_6 0xcf1db8
 symbol IEX_VtSlot_ContainerRender 0xcef120
+# Invisibility module (src/core/invis_targets.cpp): CGameSprite vtable slot 14 (CGameObject::IsOver, after the
+# destructor pair), ee-decomp-private include/ee/gameobject.h slot order; checked at run time against IsOver.
+symbol IEX_VtSlot_SpriteIsOver 0xcf95a0
 symbol IEX_VtSlot_ForceVisibleApply 0xcbe500
 symbol IEX_VtSlot_SpriteAddEffect 0xcf9618
 symbol IEX_VtSlot_SpriteEvalTrigger 0xcf9600

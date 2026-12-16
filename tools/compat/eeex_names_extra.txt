@@ -1,0 +1,33 @@
+# rules_version 7: EEex_* globals defined in EEex's Lua source (Bubb13/EEex a6d21ab, 2026-10-07) that
+# lua/IEX_EEexNames.lua (measured under EEex, DIFFTEST 2026-10-29) does not list. With it: the names EEex defines.
+EEex_Debug_Hook_LogAction
+EEex_Debug_Private_LogEventTrigger
+EEex_Fix_Private_InitializeSignedSplprotStatBitmap
+EEex_HookJump
+EEex_HookJumpAuto
+EEex_HookJumpAutoFail
+EEex_HookJumpAutoSucceed
+EEex_HookJumpOnFail
+EEex_HookJumpOnSuccess
+EEex_HookRelativeBranch
+EEex_Key_Private_CaptureFunc
+EEex_Keybinds_Private_InternalCastResref
+EEex_Keybinds_Private_PendingOnReleaseKeybind
+EEex_LuaAction_Object
+EEex_LuaDecode_Object
+EEex_LuaObject
+EEex_LuaTrigger_Object
+EEex_LuaTrigger_Trigger
+EEex_Menu_HookGlobal_TemplateMenuOverride
+EEex_Options_Private_EditCaptured
+EEex_Options_Private_EditPendingFocus
+EEex_Options_Private_KeybindFocusedInstance
+EEex_Options_Private_KeybindPendingFocusedInstance
+EEex_Options_Private_NeedsUnpauseWhenClosed
+EEex_Options_Private_WasOpenBeforeReload
+EEex_Sprite_Hook_OnConstruct
+EEex_Sprite_Hook_OnDestruct
+EEex_Sprite_Private_SavedDamageEffectTargetStartingHP
+EEex_StutterDetector_Private_LastMicroseconds
+EEex_Utility_AugmentIterator
+EEex_Utility_AugmentItr

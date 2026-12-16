@@ -38,6 +38,8 @@
 #include "lua_scripting.h"
 #include "lua_sprite_hooks.h"
 #include "modules.h"
+#include "ui_scale.h"
+#include "invis_targets.h"
 #include "native_hooks.h"
 #include "marshal.h"
 #include "native_stick.h"
@@ -223,6 +225,8 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaProjectileMutators(L);
     OpenLuaOp214(L);
     OpenLuaModules(L);
+    OpenLuaUiScale(L);
+    OpenLuaInvisTargets(L);
     OpenLuaStickHooks(L);
     OpenLuaVision(L);
     OpenLuaObjectIds(L);
@@ -400,6 +404,8 @@ void Startup(const HostInfo& host)
     InstallUiHooks();
     InstallSpriteHooks();
     InstallModuleHooks();
+    InstallUiScaleHook();
+    InstallInvisTargetHooks();
     InstallStickHooks();  // after InstallSpriteHooks: chains its Damage / attack roll hooks
     InstallScriptingHooks();
     InstallVisionHooks();

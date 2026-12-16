@@ -8,6 +8,11 @@
 --   Effect Menu       a key (Left Shift) held over a creature lists the spells affecting it
 --   Attack Info       to-hit chances of the selected party against the creature under an attack cursor
 --                     (Left Alt: the creature against the party)
+--   Scale             a custom UI scale (an option of the options screen, B3Scale_SetPercentage / SetWidth for UI
+--                     mods such as Infinity UI++; native side: src/core/ui_scale.cpp)
+--   Hotkey            spell / portrait hotkeys with key sequences and modifiers, written in override/B3Hotkey.lua
+--   Invisibility      while a selected party member sees invisible (opcode 193), invisible creatures can be picked
+--                     with the cursor and show their selection circle (native side: src/core/invis_targets.cpp)
 
 IEXModules = IEXModules or {}
 local MOD = IEXModules
@@ -20,7 +25,9 @@ local function log(msg)
 	if IEX_Log then pcall(IEX_Log, '[Modules] ' .. tostring(msg)) end
 end
 
-local function iniEnabled(section)
+-- EEex.ini [<section>] Enable=1 or `["<name>"] = true` in override/EEex_Modules.lua (lua/IEX_Settings.lua).
+local function moduleEnabled(name, section)
+	if IEX_ModuleEnabled then return IEX_ModuleEnabled(name, section) end
 	local ini = IEX_Settings and IEX_Settings.eeexIni
 	local s = type(ini) == 'table' and ini[section]
 	return type(s) == 'table' and tonumber(s.enable) == 1
@@ -77,12 +84,13 @@ local function numOption(id, default, min, max, storageKey, onChange)
 	}))
 	return EEex_Options_Get(id)
 end
-local function toggleOption(id, default, storageKey)
+local function toggleOption(id, default, storageKey, onChange)
 	EEex_Options_Register(id, EEex_Options_Option.new({
 		['default'] = default,
 		['type'] = EEex_Options_ToggleType.new(),
 		['accessor'] = EEex_Options_ClampedAccessor.new({ ['min'] = 0, ['max'] = 1 }),
 		['storage'] = EEex_Options_NumberLuaStorage.new({ ['section'] = 'EEex Modules', ['key'] = storageKey }),
+		['onChange'] = onChange,
 	}))
 	return EEex_Options_Get(id)
 end
@@ -509,6 +517,165 @@ local function setupAttackInfo()
 	S.EEex_Options_TRANSLATION_AttackInfo_TabTitle = 'Module: Attack Info'
 end
 
+
+-----------------------------------------------------------------------
+-- Scale
+-----------------------------------------------------------------------
+
+-- The UI size between the engine's two: 0 = its 'Scale UI' size (768 high), 1 = one UI pixel per screen pixel
+-- (as with 'Scale UI' off). B3Scale_SetWidth gives the UI width instead. Kept until the next call or the end of
+-- the session; the option of the Scale tab is applied at start and when it changes.
+local SC = {}
+MOD.scale = SC
+local function scaleSet(mode, value)
+	if not IEX_UIScale_Set then return false end
+	local ok, r = pcall(IEX_UIScale_Set, mode, value)
+	if not ok then log('Scale: ' .. tostring(r)) return false end
+	if not r and not SC.warned then
+		SC.warned = true
+		local info = IEX_UIScale_Get and IEX_UIScale_Get() or {}
+		log('Scale: the engine hook is not available (' .. tostring(info.why) .. ')')
+	end
+	return r
+end
+local function applyScaleOption()
+	if optValue(SC.custom, 0) ~= 0 then
+		scaleSet('percent', optValue(SC.percent, 0) / 100)
+	else
+		scaleSet('engine', 0)
+	end
+end
+local function setupScale()
+	function B3Scale_SetPercentage(p)
+		p = tonumber(p) or 0
+		return scaleSet('percent', math.max(0, math.min(1, p)))
+	end
+	function B3Scale_SetWidth(w)
+		w = tonumber(w)
+		if not w or w <= 0 then return false end
+		return scaleSet('width', w)
+	end
+	function B3Scale_Reset() return scaleSet('engine', 0) end
+	-- { mode, value, width, height, engineWidth, engineHeight, available }
+	function B3Scale_GetInfo() return IEX_UIScale_Get and IEX_UIScale_Get() or { available = false } end
+	SC.custom = toggleOption('B3Scale_Custom', 0, 'Scale Custom',
+		function(o, old) if old ~= nil then applyScaleOption() end end)
+	SC.percent = numOption('B3Scale_Percentage', 0, 0, 100, 'Scale Percentage',
+		function(o, old) if old ~= nil then applyScaleOption() end end)
+	EEex_Options_AddTab('EEex_Options_TRANSLATION_Scale_TabTitle', function() return { {
+		entry('B3Scale_Custom', 'Custom UI Scale',
+			'Uses the size below instead of the game\'s own UI size ("Scale UI" in the graphics options).',
+			EEex_Options_ToggleWidget.new()),
+		entry('B3Scale_Percentage', 'UI Size (%)',
+			'0: the game\'s scaled UI (768 pixels high, the largest buttons and text). 100: one UI pixel per screen ' ..
+			'pixel (the smallest). Values between make the UI smaller step by step.',
+			EEex_Options_EditWidget.new()),
+	} } end)
+	S.EEex_Options_TRANSLATION_Scale_TabTitle = 'Module: Scale'
+	IEX_AddListener('GameStateInitialized', function()
+		if optValue(SC.custom, 0) ~= 0 then applyScaleOption() end
+	end)
+end
+
+-----------------------------------------------------------------------
+-- Hotkey
+-----------------------------------------------------------------------
+
+-- override/B3Hotkey.lua (IEX installs a commented example when there is none) calls these. keys: key names
+-- (EEex_Key_GetFromName names: 'a', '1', 'F5', 'Left Shift'...); the Ctrl / Shift / Alt keys among them must be
+-- held, the others are pressed in order and kept down (EEex keybinds). The hotkeys work on the game screen only.
+local HK = { count = 0 }
+MOD.hotkey = HK
+local MODIFIERS = { ['Left Shift'] = true, ['Right Shift'] = true, ['Left Ctrl'] = true, ['Right Ctrl'] = true,
+	['Left Alt'] = true, ['Right Alt'] = true }
+local function addHotkey(keys, fn, what)
+	if type(keys) == 'string' then keys = { keys } end
+	if type(keys) ~= 'table' or #keys == 0 then
+		log('Hotkey: ' .. what .. ': a list of key names is expected')
+		return false
+	end
+	local main, mods = {}, {}
+	for _, name in ipairs(keys) do
+		local code = keyCode(name)
+		if not code or code == 0 then
+			log('Hotkey: ' .. what .. ': unknown key "' .. tostring(name) .. '"')
+			return false
+		end
+		if MODIFIERS[name] then mods[#mods + 1] = code else main[#main + 1] = code end
+	end
+	if #main == 0 then
+		log('Hotkey: ' .. what .. ': no key besides Ctrl / Shift / Alt')
+		return false
+	end
+	HK.count = HK.count + 1
+	EEex_Keybinds_Update('B3Hotkey_' .. HK.count, {
+		keys = main, modifierKeys = mods, fireType = EEex_Keybinds_FireType.DOWN,
+		callback = function()
+			if not worldActive() or Infinity_IsMenuOnStack('EEex_Options') then return end
+			fn()
+		end,
+	})
+	return true
+end
+local function setupHotkey()
+	-- B3Hotkey_Cast(keys, resref [, secondResref]): the leader of the selection casts its memorized spell /
+	-- innate ability resref; with secondResref, resref opens a spell list (opcode 214) and secondResref is
+	-- picked from it.
+	function B3Hotkey_Cast(keys, resref, secondResref)
+		return addHotkey(keys, function()
+			if secondResref then EEex_Keybinds_CastTwoStep(resref, secondResref) else EEex_Keybinds_Cast(resref) end
+		end, tostring(resref))
+	end
+	-- B3Hotkey_SelectPortrait(keys, portraitIndex [, dontUnselect]): portraitIndex 0-5 (0 = first portrait).
+	function B3Hotkey_SelectPortrait(keys, portraitIndex, dontUnselect)
+		return addHotkey(keys, function() EEex_Keybinds_SelectPortrait(portraitIndex, dontUnselect) end,
+			'portrait ' .. tostring(portraitIndex))
+	end
+	-- B3Hotkey_Run(keys, fn): any Lua function.
+	function B3Hotkey_Run(keys, fn)
+		if type(fn) ~= 'function' then return false end
+		return addHotkey(keys, fn, 'function')
+	end
+	local loaded = false
+	IEX_AddListener('GameStateInitialized', function()
+		if loaded then return end
+		loaded = true
+		local ok, err = pcall(EEex_DoFile, 'B3Hotkey')
+		if ok then log('Hotkey: B3Hotkey.lua loaded, ' .. HK.count .. ' hotkeys')
+		else log('Hotkey: B3Hotkey.lua: ' .. tostring(err)) end
+	end)
+end
+
+-----------------------------------------------------------------------
+-- Invisibility
+-----------------------------------------------------------------------
+
+-- True when a selected creature sees invisible creatures (opcode 193 sets m_bSeeInvisible).
+function B3Invis_CanSelectedSeeInvis()
+	local found = false
+	if not EEex_Sprite_IterateSelected then return false end
+	EEex_Sprite_IterateSelected(function(sprite)
+		if found then return end
+		local ok, v = pcall(function() return sprite:getActiveStats().m_bSeeInvisible end)
+		if ok and v and v ~= 0 then found = true end
+	end)
+	return found
+end
+local function setupInvisibility()
+	if not IEX_SetInvisTargets then error('IEX_SetInvisTargets is missing') end
+	local info = IEX_InvisTargetsInfo and IEX_InvisTargetsInfo() or {}
+	if not info.available then log('Invisibility: the engine hook is not available (' .. tostring(info.why) .. ')') end
+	local last = nil
+	MOD.ticks[#MOD.ticks + 1] = function()
+		local on = B3Invis_CanSelectedSeeInvis()
+		if on ~= last then
+			last = on
+			IEX_SetInvisTargets(on)
+		end
+	end
+	IEX_AddListener('GameStateDestroyed', function() last = nil IEX_SetInvisTargets(false) end)
+end
+
 -----------------------------------------------------------------------
 -- Start
 -----------------------------------------------------------------------
@@ -519,13 +686,16 @@ local SETUP = {
 	{ 'B3Timer', 'timer module', setupTimer },
 	{ 'B3EffMen', 'effect menu module', setupEffectMenu },
 	{ 'B3AttackInfo', 'attack info module', setupAttackInfo },
+	{ 'B3Scale', 'scale module', setupScale },
+	{ 'B3Hotkey', 'hotkey module', setupHotkey },
+	{ 'B3Invis', 'invisibility module', setupInvisibility },
 }
 for _, m in ipairs(SETUP) do IEX_ModulesAvailable[m[1]] = true end
 
 if not MOD.started then
 	MOD.started = true
 	for _, m in ipairs(SETUP) do
-		if iniEnabled(m[2]) then
+		if moduleEnabled(m[1], m[2]) then
 			local ok, err = pcall(m[3])
 			if ok then
 				EEex_Modules[m[1]] = true

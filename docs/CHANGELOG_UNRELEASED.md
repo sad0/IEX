@@ -4,6 +4,29 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- **The last three EEex modules: Scale, Hotkey and Invisibility** (IEX issue #4, reported by Endarire). IEX now
+  has all eight modules of EEex 1.3.1. A module is on when the Modules tab of the options screen (EEex.ini) turns
+  it on, or when its line in `override/EEex_Modules.lua` says true: IEX installs that file (all off) when there is
+  none and reads it at start, so mods that patch it work as under EEex (Infinity UI++ and Bubb's IUI turn Scale on,
+  High Power turns Invisibility on).
+  - **Scale**: a custom UI size. Tab "Module: Scale": "Custom UI Scale" and "UI Size (%)", 0 = the game's scaled UI
+    (768 pixels high), 100 = one UI pixel per screen pixel. For UI mods: `B3Scale_SetPercentage(0..1)`,
+    `B3Scale_SetWidth(uiWidth)`, `B3Scale_Reset()`, `B3Scale_GetInfo()`. Infinity UI++'s UI zoom setting now
+    reaches the game. Also `EEex_Menu_ScaleX/Y/XY` and `EEex_Menu_UnscaleX/Y/XY`.
+  - **Hotkey**: spell and portrait hotkeys with key sequences and Ctrl / Shift / Alt, one line each in
+    `override/B3Hotkey.lua` (IEX installs one with commented examples): `B3Hotkey_Cast(keys, spell [, secondSpell])`,
+    `B3Hotkey_SelectPortrait(keys, portrait [, keepSelection])`, `B3Hotkey_Run(keys, fn)`. Mods get
+    `EEex_Keybinds_Cast`, `EEex_Keybinds_CastTwoStep` and `EEex_Keybinds_SelectPortrait`. EEex's own B3Hotkey.lua
+    format was not looked at (clean room): an EEex-era file may call names IEX lacks, which go to missing_api.txt.
+  - **Invisibility**: while a selected party member sees invisible creatures (opcode 193), invisible creatures can
+    be picked with the cursor and show their selection circle and health bar. They are still not drawn, and AI and
+    attack rules do not change. Lua `B3Invis_CanSelectedSeeInvis()`, `IEX_InvisTargetsInfo()`.
+  Windows + Linux builds, tried in game on BG2EE 2.7.3 (Linux native and the Windows build under Wine, not yet on a
+  Windows PC; tools/modulestest/run_ingame.sh). The Windows addresses of the new hooks come from ee-decomp-private
+  and are checked when the game starts: a hook whose site does not match is skipped and logged in IEX.log.
+  Hotkeys name the key's character on the keyboard layout (on AZERTY the key left of 2 is '&'), and a key the game
+  already uses still does its own action too (Alt+J also opens the journal).
+
 - **Quick slots readable from Lua** (Windows + Linux): `sprite.m_quickWeapons`, `sprite.m_quickSpells`,
   `sprite.m_quickItems` (arrays of `CButtonData`, as with EEex), e.g. `sprite.m_quickSpells:get(0).m_abilityId.m_res:get()`.
   Mods that take spells away and give them back (5E Spellcasting) can now remember and restore what each quick
@@ -144,6 +167,25 @@ New:
   level tabs of the wizard and priest books, groundwork for extra spell levels. docs/SPELL_PAGES.md
 
 Fixed:
+
+- **Extended stats without an X-STATS.2DA row** (Windows + Linux): every STATS.IDS id from 203 on is now an
+  extended stat (opcode 401, EEex_GetActorStat, CheckStat), with or without an X-STATS.2DA row; without one it has no
+  bounds and starts at 0. OlvynSpells only appends STATS.IDS (ME_SPIRIT_OF_POWER 691 and 80 others), so its stats
+  stayed at 0 under IEX and Spirit of Power's avatar never came. Reported by Endarire.
+
+- **LuaJIT `bit` library always available** (Windows + Linux): mods written for EEex's LuaJIT call `bit.band`,
+  `bit.bor`... and some end up installed with those calls under IEX (Olvyn's shared M__MEFUN.LUA in OlvynSpells,
+  High Power, Better HoF: Spirit of Power's avatar failed with "attempt to index global 'bit'"). IEX now opens `bit`
+  (tobit, bnot, band, bor, bxor, lshift, rshift, arshift, rol, ror, bswap, tohex) whenever no `bit` exists, with
+  LuaJIT's signed 32-bit results and rounding; before, only with LuaPatchMode=EXTERNAL. Lua 5.2's `bit32` is
+  unchanged. Reported by Endarire.
+
+- **Mod scan (`iex_api.json`, rules_version 7): fewer false "unsupported" verdicts.** Raw engine memory,
+  `EEex_Label` and code protection are provided by IEX and no longer count as hard usage (reported apart); legacy
+  32-bit EEex assembly files (OlvynSpells' `EEex_Pro.lua`, never loaded on the x64 games) are not scanned; EEex names
+  that EEex itself does not define (legacy v0.x API) are not reported as missing in IEX (new `eeex_own_names`).
+  OlvynSpells' Metamagic, Chain Lightning, Delayed Blast Fireball and Bless components are no longer flagged.
+  Reported by twicetested. Details: docs/MOD_SCAN_RULES.md.
 
 - **Attack Info and Effect Menu popups in the top left corner** (Windows + Linux, IEX issue #3, reported by
   Summer201D): they now open beside the cursor and stay on screen (they flip to the other side of the cursor near an

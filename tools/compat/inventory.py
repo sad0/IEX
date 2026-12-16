@@ -17,7 +17,7 @@ extracts:
   module_flag EEex_Modules switches the mod sets
   setting     option keys: Infinity_GetINIValue / SetINIValue, EEex_Options_*, EEex.ini / InfinityLoader.ini keys
               written by tp2 code, Baldur.lua keys written by tp2 code
-  hard        x64 asm / hooks / labels / raw memory (scan_mods.HARD) with the engine labels they target
+  hard        x64 asm / hooks / labels / raw memory (scan_mods.HARD_OR_RAW) with the engine labels they target
   requirement how the mod checks for EEex (REQUIRE_COMPONENT, MOD_IS_INSTALLED, FILE_EXISTS, Lua checks) and
               whether tools/compat/patch_mod.py rewrites the check for IEX
 and gives each item an IEX status (provided / partial / missing / unsupported / script / unknown).
@@ -503,7 +503,7 @@ def analyze_source(src, items, side, own, mod_methods, mod_menus=frozenset(), mo
     # h) hard usage, with the Lua function it sits in and the engine labels it names
     fdefs = [(fm.start(), fm.group(1) or fm.group(2)) for fm in RX_FUNC_DEF.finditer(code)]
     fpos = [p for p, _ in fdefs]
-    for m in sm.HARD.finditer(code):
+    for m in sm.HARD_OR_RAW.finditer(code):
         name = m.group(0)
         if name in own:
             continue
@@ -749,9 +749,9 @@ def tp2_meta(folder):
 def status(cat, key, rec, side):
     ex = rec['extra']
     if cat in ('eeex', 'listener', 'hard'):
-        if sm.HARD.fullmatch(key) and key in side['defined']:
+        if sm.HARD_OR_RAW.fullmatch(key) and key in side['defined']:
             return 'provided', 'IEX has it (raw memory / code protection / symbol lookup); addresses and offsets the mod passes are its own'
-        if sm.HARD.fullmatch(key):
+        if sm.HARD_OR_RAW.fullmatch(key):
             return 'unsupported', 'x64 asm / hooks / raw memory'
         if key in side['partial']:
             return 'partial', side['partial'][key]

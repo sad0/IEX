@@ -1,4 +1,4 @@
-# Mod scan rules (scan_mods.py, schema 1, rules_version 6)
+# Mod scan rules (scan_mods.py, schema 1, rules_version 7)
 
 Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat/scan_mods.py`.
 
@@ -16,7 +16,8 @@ Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat
 | Engine-object methods | `[\w\]\)]\s*:\s*([a-z][A-Za-z0-9]+)\s*\(` minus Lua string/table/io methods (`format gsub match gmatch find sub upper lower len rep byte reverse insert remove concat sort unpack pack close read write lines seek char`) | Lua side |
 | Engine fields | `\.(m_[A-Za-z0-9_]+)` | Lua side |
 | EEex opcodes | `\b(?:opcode\|match_opcode\|effectID)\s*=\s*(40\d)\b` (case-insensitive) | WeiDU side |
-| Hard usage | `\bEEex_(?:JIT\w*\|Hook\w*\|Label\|WriteU?\d+\|Write(?:Pointer\|Ptr\|String\|Byte\|Word\|DWord)\w*\|DisableCodeProtection\|EnableCodeProtection\|AllocNear\|Malloc\|Memcpy\|FlattenTable\|GenLuaCall)\b` | all files |
+| Hard usage (rules_version 7) | `\bEEex_(?:JIT\w*\|Hook\w*\|FlattenTable\|GenLuaCall)\b` | all files |
+| Raw memory (rules_version 7, reported only) | `\bEEex_(?:Label\|WriteU?\d+\|Write(?:Pointer\|Ptr\|String\|Byte\|Word\|DWord)\w*\|DisableCodeProtection\|EnableCodeProtection\|AllocNear\|Malloc\|Memcpy)\b` | all files |
 
 ## Comparison with IEX (`iex_api.json`)
 
@@ -29,7 +30,7 @@ Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat
 
 ## Classification (suggested badges)
 
-- **unsupported**: at least one hard-usage match (x64 code, hooks, labels or raw memory writes bound to one exe).
+- **unsupported**: at least one hard-usage match (x64 code IEX does not run: hooks / JIT not routed, rules_version 7).
 - **partial**: no hard usage, but missing names or unknown fields.
 - **compatible**: nothing missing.
 
@@ -55,7 +56,7 @@ Mod managers (Candlekeep) port these rules; keep them in sync with `tools/compat
   it tests for IEX or calls IEX functions. Report it; it does not by itself clear a hard-usage verdict (a catalog
   override `iex_support: native|partial` settles it). Scan the mod before applying install-time patches (the
   patcher adds `~IEX/IEX.TP2~` itself).
-- `iex_api.json` carries `"rules_version": 6` (5 before the rules below).
+- `iex_api.json` carries `"rules_version": 7` (6 before the last section, 5 before rules_version 6).
 
 ## Fewer false positives (rules_version 5)
 
@@ -136,3 +137,25 @@ methods with inferred classes, field chains with classes, opcodes 400-409 with p
 EEex_Options ids, EEex.ini / InfinityLoader.ini lines), engine labels named in strings, EEex detection checks (with
 whether patch_mod.py rewrites them). Output: docs/API_INVENTORY.md and inventory.json (schema 1); details in
 docs/API_INVENTORY.md "Method".
+
+## What IEX really provides (rules_version 7)
+
+Found on OlvynSpells (twicetested, Candlekeep with IEX 0.6.10, 2026-12-16): Metamagic, Improve Chain Lightning,
+Delayed Blast Fireball and Bless "A and B" were "unsupported" (EEex_DisableCodeProtection, EEex_HookAfterRestore,
+EEex_Label...), yet they install and run under IEX (metamagic on opcode 408, docs/PROJECTILE_MUTATORS.md).
+
+- **Raw memory is not hard.** IEX provides the raw memory API (src/core/lua_memory.cpp: `EEex_Read*` / `EEex_Write*`,
+  `EEex_Malloc`, `EEex_Memcpy`, `EEex_AllocNear`, code protection, `EEex_Label` = engine symbols and
+  IEX_AsmLabelTable labels) at the addresses of the exe the game runs, as EEex does on Windows. Those matches are
+  counted apart (`raw`, regex in the table above) and do not change a verdict; they are bound to one exe (the Linux
+  build's struct offsets differ from Windows). Hard usage is only x64 code IEX does not run: `EEex_Hook*`, `EEex_JIT*`,
+  `EEex_GenLuaCall`, `EEex_FlattenTable` (with the routed-label rule of rules_version 6).
+- **Legacy x86 files are not scanned.** A Lua file with a legacy EEex (v0.x, game 2.5, 32-bit) assembly macro
+  (`!\w*?_e(?:[abcd]x|[sd]i|[sb]p)(?:_\w+)?\b`: `!push_ebp`, `!add_esp_byte`, `!mov_eax`) is x86 code that no
+  extender of the 2.6+ x64 games loads (Olvyn's `EEex_Pro.lua`, never loaded under EEex 1.3.1 either:
+  DIFFTEST_HOOKS_2026-10-29.md). It counts for nothing: names, definitions, hard and raw usage, fields.
+- **Names EEex does not define either are not missing.** `eeex_own_names` in `iex_api.json`: the EEex_* globals EEex
+  defines (lua/IEX_EEexNames.lua, measured under EEex, plus tools/compat/eeex_names_extra.txt, from EEex's source). A
+  name the mod uses that neither IEX nor that list defines (legacy v0.x API such as `EEex_ReadDword`,
+  `EEex_AddActionHook`; a probe of an EEex file name) fails the same way under EEex: reported apart ("undefined under
+  EEex too"), not counted as missing. Without `eeex_own_names` (older lists), every undefined name is missing.

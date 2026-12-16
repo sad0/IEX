@@ -584,6 +584,8 @@ local function registerOwn()
 		{ 'B3AttackInfo', 'Attack Info Module', 'Attack Info' },
 		{ 'B3EffMen', 'Effect Menu Module', 'Effect Menu' },
 		{ 'B3EmptyContainer', 'Empty Container Module', 'Empty Container' },
+		{ 'B3Hotkey', 'Hotkey Module', 'Hotkey' },
+		{ 'B3Invis', 'Invisibility Module', 'Invisibility' },
 		{ 'B3Scale', 'Scale Module', 'Scale' },
 		{ 'B3TimeStep', 'Time Step Module', 'Time Step' },
 		{ 'B3Timer', 'Timer Module', 'Timer' },
@@ -593,7 +595,7 @@ local function registerOwn()
 		local id = 'IEX_Options_Module_' .. m[1]
 		local available = IEX_ModulesAvailable and IEX_ModulesAvailable[m[1]]
 		S[id] = 'Enable ' .. m[3] .. ' Module'
-		S[id .. '_DESC'] = 'EEex.ini [' .. m[2] .. '] Enable. Read when the game starts.' ..
+		S[id .. '_DESC'] = 'EEex.ini [' .. m[2] .. '] Enable (or override/EEex_Modules.lua). Read when the game starts.' ..
 			(available and '' or ' IEX does not have this module yet: the switch is kept for the mods that set it.')
 		EEex_Options_Register(id, EEex_Options_Option.new({
 			['default'] = 0,

@@ -458,6 +458,7 @@ field m_effectProbabilityRoll 0x4c86 u8
 field m_startedSwing 0x4ca0 i32
 field m_useDerivedStats 0x4ea4 i32
 field m_bAllowEffectListCall 0x4ea4 i32
+field m_bInvisible 0x3f73 u8
 field m_pLocalVariables 0x4eb8 ptr:CVariableHash
 field m_contingencyCountdown 0x5040 i32
 field m_persistantEffects 0x4a50 list:CPersistantEffect
@@ -1118,6 +1119,24 @@ symbol IEX_VtSlot_BaseExecuteAction_3 0x5915e8
 symbol IEX_VtSlot_BaseExecuteAction_4 0x599d20
 symbol IEX_VtSlot_BaseExecuteAction_5 0x599ea8
 symbol IEX_VtSlot_ContainerRender 0x590e60
+# Invisibility module (src/core/invis_targets.cpp), 2026-12-16 from ee-decomp-private (inventory/functions.csv
+# win_rva, not yet checked on Baldur.exe): CGameSprite vtable slot 13 (IsOver; MSVC has one destructor slot, same
+# base as IEX_VtSlot_SpriteDestructor), checked at run time against IsOver 0x35f800. m_bInvisible +0x3f73: Linux
+# +0x3f5b + 0x18, the shift of every CGameSprite field from m_quickWeapons to m_nBounceCounter. Call sites are
+# looked for at run time (E8 to these exact addresses), nothing is patched when they do not match.
+symbol IEX_VtSlot_SpriteIsOver 0x598bd0
+symbol _ZN13CObjectMarker6RenderEP9CGameAreaP8CVidMode 0x3c22e0
+symbol _ZN11CGameSprite13RenderMarkersEP8CVidMode 0x36f170
+symbol _ZN11CGameSprite15RenderHealthBarEP8CVidMode 0x36e820
+# UI scale (src/core/ui_scale.cpp), same source: the DrawResetDevice call of CChitin::OnResizeWindow (0x41a830) is
+# found at run time by its E8 target.
+symbol _Z15DrawResetDeviceiib 0x4134a0
+symbol _Z18DrawResetDevice_GLiib 0x42ce80
+# CVidMode::SCREENWIDTH / SCREENHEIGHT (the UI size, std::uint16_t): MSVC stores them from registers in
+# OnResizeWindow (66 89 05 / 66 89 0d at 0x41a926 / 0x41a932, width from 0x400, height from 0x300), not the
+# immediate stores ScanStores knows. Checked in game under Wine 2026-12-16 (tools/modulestest/run_ingame.sh).
+symbol _ZN8CVidMode11SCREENWIDTHE 0x65cc6c
+symbol _ZN8CVidMode12SCREENHEIGHTE 0x65cc70
 symbol IEX_VtSlot_ForceVisibleApply 0x5948a0
 symbol IEX_VtSlot_SpriteAddEffect 0x598c50
 symbol IEX_VtSlot_SpriteEvalTrigger 0x598c30

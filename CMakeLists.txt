@@ -55,6 +55,8 @@ set(IEX_CORE_SOURCES
     src/core/projectile_mutators.cpp
     src/core/op214_lua.cpp
     src/core/modules.cpp
+    src/core/ui_scale.cpp
+    src/core/invis_targets.cpp
     src/core/vision.cpp
     src/core/object_ids.cpp
     src/core/native_hooks.cpp
@@ -135,6 +137,12 @@ if(IEX_BUILD_TESTS)
     add_executable(spell_levels_test tools/spelllevels/unit_test.cpp)
     target_include_directories(spell_levels_test PRIVATE src/core)
     add_test(NAME spell_levels COMMAND spell_levels_test)
+    add_executable(modules_rules_test tools/modulestest/modules_rules_test.cpp)
+    target_include_directories(modules_rules_test PRIVATE src/core)
+    add_test(NAME modules_rules COMMAND modules_rules_test)
+    add_executable(bit_ops_test tools/bittest/bit_ops_test.cpp)
+    target_include_directories(bit_ops_test PRIVATE src/core)
+    add_test(NAME bit_ops COMMAND bit_ops_test)
     add_executable(multiclass_test tools/multiclass/unit_test.cpp)
     target_include_directories(multiclass_test PRIVATE src/core)
     add_test(NAME multiclass COMMAND multiclass_test ${CMAKE_CURRENT_SOURCE_DIR}/weidu/IEX/multiclass/iexmulti.2da)
@@ -149,6 +157,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME damage_listener COMMAND ${IEX_LUA_EXE} tools/damagetest/test_damage.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME module_popups COMMAND ${IEX_LUA_EXE} tools/popuptest/test_popups.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME modules_scale_hotkey_invis COMMAND ${IEX_LUA_EXE} tools/modulestest/test_modules.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME sa_cleave_router COMMAND ${IEX_LUA_EXE} tools/safeats/test_cleave_router.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

@@ -250,13 +250,11 @@ void LoadExtendedStats()
     g_statDefs.clear();
     g_statIds.clear();
     std::FILE* ids = OpenOverride("STATS.IDS", "stats.ids");
-    std::FILE* table = OpenOverride("X-STATS.2DA", "x-stats.2da");
-    if (!ids || !table) {
-        if (ids)
-            std::fclose(ids);
+    std::FILE* table = OpenOverride("X-STATS.2DA", "x-stats.2da");  // optional: rows only set min / max / default
+    if (!ids) {
         if (table)
             std::fclose(table);
-        Log("Extended stats: no override STATS.IDS / X-STATS.2DA, none defined");
+        Log("Extended stats: no override STATS.IDS, none defined");
         return;
     }
     std::unordered_map<std::string, int> idOf;
@@ -268,8 +266,21 @@ void LoadExtendedStats()
         if (end && *end == 0 && id >= kFirstExtendedStat && id < kFirstExtendedStat + 0x10000)
             idOf[Upper(line[1])] = static_cast<int>(id);
     }
-    int defined = 0;
-    const auto lines = ReadTokens(table);
+    // Every STATS.IDS id from 203 on is a stat, with or without an X-STATS.2DA row: mods such as OlvynSpells only
+    // append STATS.IDS (ME_SPIRIT_OF_POWER 691...) and read / set the stat with opcode 401 and EEex_GetActorStat.
+    // Without a row: no clamping (whole int32 range) and default 0 (IEX's choice).
+    int rows = 0;
+    for (const auto& name_id : idOf) {
+        const std::size_t index = static_cast<std::size_t>(name_id.second - kFirstExtendedStat);
+        if (g_statDefs.size() <= index)
+            g_statDefs.resize(index + 1);
+        StatDef& d = g_statDefs[index];
+        d.min = INT_MIN;
+        d.max = INT_MAX;
+        d.def = 0;
+        g_statIds[name_id.first] = name_id.second;
+    }
+    const auto lines = table ? ReadTokens(table) : std::vector<std::vector<std::string>>();
     for (std::size_t i = 3; i < lines.size(); ++i) {  // 2DA V1.0 / default / column names
         const auto& row = lines[i];
         if (row.size() < 4)
@@ -277,18 +288,14 @@ void LoadExtendedStats()
         auto it = idOf.find(Upper(row[0]));
         if (it == idOf.end())
             continue;
-        const std::size_t index = static_cast<std::size_t>(it->second - kFirstExtendedStat);
-        if (g_statDefs.size() <= index)
-            g_statDefs.resize(index + 1);
-        StatDef& d = g_statDefs[index];
+        StatDef& d = g_statDefs[static_cast<std::size_t>(it->second - kFirstExtendedStat)];
         d.min = static_cast<std::int32_t>(std::strtol(row[1].c_str(), nullptr, 0));
         d.max = static_cast<std::int32_t>(std::strtol(row[2].c_str(), nullptr, 0));
         d.def = static_cast<std::int32_t>(std::strtol(row[3].c_str(), nullptr, 0));
-        g_statIds[it->first] = it->second;
-        ++defined;
+        ++rows;
     }
-    Log("Extended stats: %d defined (ids %d..%d)", defined, kFirstExtendedStat,
-        kFirstExtendedStat + static_cast<int>(g_statDefs.size()) - 1);
+    Log("Extended stats: %d defined, %d with an X-STATS.2DA row (ids %d..%d)", static_cast<int>(idOf.size()), rows,
+        kFirstExtendedStat, kFirstExtendedStat + static_cast<int>(g_statDefs.size()) - 1);
 }
 
 void ResetExtendedStats(Word sprite)

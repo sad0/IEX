@@ -29,13 +29,22 @@ RX_EEEX = re.compile(r'\b(?!(?<=~)EEex_[A-Za-z0-9_]*[A-Za-z0-9]~)(EEex_[A-Za-z0-
 RX_METHOD = re.compile(r'[\w\]\)]\s*:\s*([a-z][A-Za-z0-9]+)\s*\(')
 RX_FIELD = re.compile(r'\.(m_[A-Za-z0-9_]+)')
 RX_OPCODE = re.compile(r'\b(?:opcode|match_opcode|effectID)\s*=\s*(40\d)\b', re.I)
-HARD = re.compile(r'\bEEex_(?:JIT\w*|Hook\w*|Label|WriteU?\d+|Write(?:Pointer|Ptr|String|Byte|Word|DWord)\w*|'
-                  r'DisableCodeProtection|EnableCodeProtection|AllocNear|Malloc|Memcpy|FlattenTable|GenLuaCall)\b')
+# rules_version 7: hard = x64 code IEX does not run (hooks, JIT, the asm builders of hook requests).
+HARD = re.compile(r'\bEEex_(?:JIT\w*|Hook\w*|FlattenTable|GenLuaCall)\b')
+# rules_version 7: raw engine memory, labels and code protection. IEX provides them (src/core/lua_memory.cpp: reads,
+# writes, EEex_Malloc, EEex_Memcpy, EEex_AllocNear, EEex_Label = engine symbols, code protection) at the addresses of
+# the exe the game runs, as EEex does: reported (bound to one exe), not a verdict.
+RAW = re.compile(r'\bEEex_(?:Label|WriteU?\d+|Write(?:Pointer|Ptr|String|Byte|Word|DWord)\w*|'
+                 r'DisableCodeProtection|EnableCodeProtection|AllocNear|Malloc|Memcpy)\b')
+# Both (the inventory of tools/compat/inventory.py lists them together).
+HARD_OR_RAW = re.compile(r'(?:' + HARD.pattern + r')|(?:' + RAW.pattern + r')')
+# rules_version 7: legacy EEex (v0.x, game 2.5, 32-bit) assembly macros (`!push_ebp`, `!add_esp_byte`, `!mov_eax`).
+# A Lua file with one is x86 code for the 32-bit games: no extender of the 2.6+ x64 games loads or runs it (Olvyn's
+# EEex_Pro.lua), so it is not scanned for API use.
+RX_LEGACY_X86 = re.compile(r'!\w*?_e(?:[abcd]x|[sd]i|[sb]p)(?:_\w+)?\b')
 # rules_version 6: a quoted label in a Lua file ('SAF-PointBlank-Hit', "MOFS-WeaponClassCheck").
 RX_LABEL_STR = re.compile(r'''['"]([A-Za-z][A-Za-z0-9]*-[A-Za-z0-9_:()\-]+)['"]''')
 RX_JIT = re.compile(r'EEex_JIT\w*')
-# Hard names IEX never routes: raw memory.
-RX_RAW = re.compile(r'EEex_(?:WriteU?\d+|Write(?:Pointer|Ptr|String|Byte|Word|DWord)\w*|AllocNear|Malloc|Memcpy)')
 LUA_METHODS_BUILTIN = {'format', 'gsub', 'match', 'gmatch', 'find', 'sub', 'upper', 'lower', 'len', 'rep', 'byte',
                        'reverse', 'insert', 'remove', 'concat', 'sort', 'unpack', 'pack', 'close', 'read', 'write',
                        'lines', 'seek', 'char'}
@@ -82,6 +91,20 @@ def iex_routed_labels():
     return set(re.findall(r"^\s*\['([^']+)'\]\s*=\s*\{", body.group(1), re.M)) if body else set()
 
 
+def eeex_own_names():
+    """rules_version 7: the EEex_* names EEex itself defines (lua/IEX_EEexNames.lua, measured under EEex, plus
+    tools/compat/eeex_names_extra.txt, read from EEex's source). A name the mod uses that is in neither IEX nor this
+    list is undefined under EEex too (legacy EEex v0.x API, another mod's helper): not an IEX gap."""
+    names = set()
+    path = ROOT / 'lua' / 'IEX_EEexNames.lua'
+    if path.exists():
+        names |= set(re.findall(r'\b(EEex_\w+)=1', path.read_text(encoding='latin-1')))
+    extra = ROOT / 'tools' / 'compat' / 'eeex_names_extra.txt'
+    if extra.exists():
+        names |= {l.strip() for l in extra.read_text(encoding='utf-8').splitlines() if l.strip() and not l.startswith('#')}
+    return names
+
+
 def iex_script_names():
     """Script-level EEex names IEX adds through IDS entries in weidu/IEX/IEX.tp2 (actions, triggers, objects such as
     EEex_LuaTrigger, EEex_LuaAction, EEex_LuaObject, EEex_Target): provided when used in WeiDU-side files (.baf/.d
@@ -105,6 +128,8 @@ def self_defined(folder):
     for path in folder.rglob('*'):
         if path.is_file() and path.suffix.lower() in LUA_EXT | WEIDU_EXT and not TEST_DIRS & {part.lower() for part in path.relative_to(folder).parts[:-1]}:
             text = read_code(path)
+            if legacy_x86(path, text):  # rules_version 7: never runs, defines nothing
+                continue
             for m in RX_SELF_DEF.finditer(text):
                 name = m.group(1) or m.group(2)
                 if not re.match(r'\s*' + name + r'\s+or\b', text[m.end():m.end() + 80]):
@@ -176,19 +201,22 @@ def read_code(path):
     return strip_comments(path.read_text(encoding='latin-1', errors='replace'), path.suffix.lower())
 
 
+def legacy_x86(path, text):
+    """rules_version 7: a Lua file of legacy EEex x86 assembly (RX_LEGACY_X86): never loaded on the 2.6+ x64 games."""
+    return path.suffix.lower() in LUA_EXT and RX_LEGACY_X86.search(text) is not None
+
+
 def route_hard(text, hard, routed):
     """rules_version 6: hard usage of one Lua file that names a label IEX routes (`routed`, iex_api.json
     `routed_labels`). Its hook requests (EEex_Hook*, EEex_Label, EEex_GenLuaCall, code protection...) are the IEX
     stand-ins of lua/IEX_HookRequests.lua: not hard. EEex_JIT* names there are only missing (partial): the mod
-    tests its labels and turns that feature off. Raw memory writes stay hard. Returns (hard, partial) Counters and
-    the routed names (provided: IEX defines some of them at runtime only)."""
+    tests its labels and turns that feature off. Returns (hard, partial) Counters and the routed names (provided: IEX
+    defines some of them at runtime only). rules_version 7: raw memory is never hard (RAW)."""
     if not routed or not set(RX_LABEL_STR.findall(text)) & routed:
         return hard, collections.Counter(), set()
     keep, partial, gone = collections.Counter(), collections.Counter(), set()
     for n, c in hard.items():
-        if RX_RAW.fullmatch(n):
-            keep[n] += c
-        elif RX_JIT.fullmatch(n):
+        if RX_JIT.fullmatch(n):
             partial[n] += c
         else:
             gone.add(n)
@@ -198,7 +226,7 @@ def route_hard(text, hard, routed):
 def scan(folder, routed=frozenset()):
     use, lua_use = collections.Counter(), collections.Counter()
     methods, fields, opcodes, hard = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
-    jit_missing, routed_used = collections.Counter(), set()
+    jit_missing, routed_used, raw = collections.Counter(), set(), collections.Counter()
     for path in folder.rglob('*'):
         if not path.is_file():
             continue
@@ -206,6 +234,9 @@ def scan(folder, routed=frozenset()):
         if ext not in LUA_EXT and ext not in WEIDU_EXT:
             continue
         text = read_code(path)
+        if legacy_x86(path, text):
+            continue
+        raw.update(RAW.findall(text))
         for n in RX_EEEX.findall(text):
             use[n] += 1
         file_hard = collections.Counter(HARD.findall(text))
@@ -227,7 +258,7 @@ def scan(folder, routed=frozenset()):
                 opcodes[op] += 1
     for n in routed_used - set(hard):
         use.pop(n, None)  # a routed hook request in every file that uses it: provided
-    return use, lua_use, methods, fields, opcodes, hard, jit_missing
+    return use, lua_use, methods, fields, opcodes, hard, jit_missing, raw
 
 
 RX_BEGIN = re.compile(r'^\s*BEGIN\b', re.M | re.I)
@@ -260,9 +291,10 @@ def needs(own, tp2_name):
 RX_IEX_DECLARED = re.compile(r'IEX/IEX\.TP2|\bIEX_[A-Z][A-Za-z]+\s*\(', re.I)
 
 
-def text_stats(text, defined, known_fields, routed=frozenset()):
-    """missing EEex names, unknown fields and hard matches in one Lua text."""
-    missing = {n for n in RX_EEEX.findall(text) if n not in defined}
+def text_stats(text, defined, known_fields, routed=frozenset(), eeex_own=frozenset()):
+    """missing EEex names, unknown fields and hard matches in one Lua text. rules_version 7: a name EEex does not
+    define either (`eeex_own`, when given) is not missing."""
+    missing = {n for n in RX_EEEX.findall(text) if n not in defined and (not eeex_own or n in eeex_own)}
     unknown = {f for f in RX_FIELD.findall(text) if f not in known_fields}
     hard, partial, gone = route_hard(text, collections.Counter(HARD.findall(text)), routed)
     return (missing - gone) | set(partial), unknown, set(hard)
@@ -356,7 +388,7 @@ def component_blocks_own(folder):
             yield tp2, d.group(1) if d else str(i), lab.group(1) if lab else '', block, own, files
 
 
-def components(folder, defined, known_fields, routed=frozenset()):
+def components(folder, defined, known_fields, routed=frozenset(), eeex_own=frozenset()):
     """Per-component verdicts: for each tp2 BEGIN block, the .lua/.menu files it names (directly or through one
     level of INCLUDE) are scanned. Verdict without files: unknown (a folder or %variable% source could hold Lua) or
     no_lua (= compatible); with files: unsupported (hard usage) > partial (missing names or unknown fields) >
@@ -368,7 +400,10 @@ def components(folder, defined, known_fields, routed=frozenset()):
         files = set(files) | extra
         missing, unknown, hard = set(), set(), set()
         for f in files:
-            m, u, h = text_stats(read_code(f), defined, known_fields, routed)
+            text = read_code(f)
+            if legacy_x86(f, text):  # rules_version 7: never runs
+                continue
+            m, u, h = text_stats(text, defined, known_fields, routed, eeex_own)
             missing |= m
             unknown |= u
             hard |= h
@@ -415,10 +450,10 @@ def label(folder):
 def main():
     if sys.argv[1] == '--api-json':
         import json
-        api = {'schema': 1, 'rules_version': 6, 'version': (ROOT / 'VERSION').read_text().strip(), 'eeex_names': sorted(iex_defined()),
+        api = {'schema': 1, 'rules_version': 7, 'version': (ROOT / 'VERSION').read_text().strip(), 'eeex_names': sorted(iex_defined()),
                'script_names': sorted(iex_script_names()), 'fields': sorted(iex_fields()), 'features': sorted(iex_features()),
-               'routed_labels': sorted(iex_routed_labels()),
-               'hard_unsupported': 'x64 asm / hooks / labels / raw memory writes bound to one exe (regex HARD)'}
+               'routed_labels': sorted(iex_routed_labels()), 'eeex_own_names': sorted(eeex_own_names()),
+               'hard_unsupported': 'x64 code IEX does not run: hooks / JIT not routed to a native hook point (regex HARD)'}
         pathlib.Path(sys.argv[2]).write_text(json.dumps(api, indent=1), encoding='utf-8')
         print(f"{len(api['eeex_names'])} names, {len(api['fields'])} fields -> {sys.argv[2]}")
         return
@@ -426,31 +461,36 @@ def main():
     folders = [pathlib.Path(p) for p in sys.argv[2:]]
     defined, known_fields, script_names = iex_defined(), iex_fields(), iex_script_names()
     routed = frozenset(iex_routed_labels())
+    eeex_own = eeex_own_names()
     lines = ['# Mod scan: EEex usage vs IEX', '', f'IEX defines {len(defined)} EEex names/methods; '
              f'descriptions know {len(known_fields)} field names.', '',
-             '| Mod | badge | EEex names | missing in IEX | fields | unknown fields | EEex opcodes | hard (asm/raw memory) |',
-             '|---|---|---|---|---|---|---|---|']
+             '| Mod | badge | EEex names | missing in IEX | fields | unknown fields | EEex opcodes | hard (x64 code) | raw memory |',
+             '|---|---|---|---|---|---|---|---|---|']
     details = []
     all_missing = collections.Counter()
     mods_using = collections.defaultdict(set)  # missing name -> mods that use it
     for folder in folders:
-        use, lua_use, methods, fields, opcodes, hard, jit_missing = scan(folder, routed)
+        use, lua_use, methods, fields, opcodes, hard, jit_missing, raw = scan(folder, routed)
         own = self_defined(folder)
         # Script names (IDS) count as provided unless the name is also used from Lua files.
         missing = {n: c for n, c in use.items()
                    if n not in defined and n not in own and not (n in script_names and not lua_use[n])}
+        # rules_version 7: names EEex does not define either are not an IEX gap (same result under EEex).
+        not_eeex = {n: c for n, c in missing.items() if eeex_own and n not in eeex_own and not RX_JIT.fullmatch(n)}
+        missing = {n: c for n, c in missing.items() if n not in not_eeex}
         for n, c in jit_missing.items():  # rules_version 6: JIT in a file IEX routes (feature turned off)
             if n not in own:
                 missing[n] = missing.get(n, 0) + c
         for n in own:
             hard.pop(n, None)
+            raw.pop(n, None)
         unknown = {n: c for n, c in fields.items() if n not in known_fields}
         for n, c in missing.items():
             all_missing[n] += c
             mods_using[n].add(label(folder))
         badge = 'unsupported' if hard else ('partial' if missing or unknown else 'compatible')
         lines.append(f'| {label(folder)} | {badge} | {len(use)} | {len(missing)} | {len(fields)} | {len(unknown)} | '
-                     f'{", ".join(sorted(opcodes)) or "-"} | {sum(hard.values()) or "-"} |')
+                     f'{", ".join(sorted(opcodes)) or "-"} | {sum(hard.values()) or "-"} | {sum(raw.values()) or "-"} |')
         details += ['', f'## {label(folder)}', '',
                     '**Missing EEex names:** ' + (', '.join(f'`{n}`({c})' for n, c in sorted(missing.items(), key=lambda x: -x[1])) or 'none'),
                     '', '**Defined by the mod itself (not needed from the extender):** ' +
@@ -458,8 +498,10 @@ def main():
                     '', '**Unknown fields:** ' + (', '.join(f'`{n}`({c})' for n, c in sorted(unknown.items(), key=lambda x: -x[1])[:60]) or 'none'),
                     '', '**Engine-object methods called:** ' + (', '.join(f'`{n}`({c})' for n, c in methods.most_common(40)) or 'none'),
                     '', '**Hard usage:** ' + (', '.join(f'`{n}`({c})' for n, c in hard.most_common()) or 'none'),
+                    '', '**Undefined under EEex too (not an IEX gap):** ' + (', '.join(f'`{n}`({c})' for n, c in sorted(not_eeex.items(), key=lambda x: -x[1])[:60]) or 'none'),
+                    '', '**Raw memory (provided, bound to the exe):** ' + (', '.join(f'`{n}`({c})' for n, c in raw.most_common()) or 'none'),
                     '', '**Declares IEX support:** ' + ('yes' if declares_iex(folder) else 'no')]
-        comps = components(folder, defined | own | script_names, known_fields, routed)
+        comps = components(folder, defined | own | script_names, known_fields, routed, eeex_own)
         if comps:
             counts = collections.Counter(c['verdict'] for c in comps)
             details += ['', f'**Components:** {counts["compatible"]} compatible, {counts["partial"]} partial, '

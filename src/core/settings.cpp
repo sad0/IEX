@@ -3,10 +3,12 @@
 // Own implementation of the documented Lua 5.2 io / os library behavior (the engine's Lua has neither).
 #include "settings.h"
 
+#include "bit_ops.h"
 #include "engine_types.h"
 #include "iex_core.h"
 #include "log.h"
 #include "lua_api.h"
+#include "modules_rules.h"
 
 #include <cerrno>
 #include <cmath>
@@ -151,6 +153,26 @@ bool SafeRelative(const std::string& name)
 IniData g_loader;   // InfinityLoader.ini
 IniData g_modules;  // EEex.ini
 bool g_loaderFound = false, g_modulesFound = false;
+// override/EEex_Modules.lua: the module switches mods patch in place (Infinity UI++ turns `["B3Scale"] = false` into
+// true, High Power writes B3Invis). Only `["Name"] = true|false` and `Name = true|false` lines are read, never run.
+std::map<std::string, bool> g_modulesLua;
+bool g_modulesLuaFound = false;
+
+bool ParseModulesLua(const std::string& gameDir)
+{
+    std::vector<std::string> lines;
+    if (!ReadLines(gameDir + "/override/EEex_Modules.lua", lines) &&
+        !ReadLines(gameDir + "/override/eeex_modules.lua", lines) &&
+        !ReadLines(gameDir + "/override/EEEX_MODULES.LUA", lines))
+        return false;
+    for (const std::string& raw : lines) {
+        std::string name;
+        bool value = false;
+        if (modules::ParseModuleLine(raw, name, value))
+            g_modulesLua[name] = value;
+    }
+    return true;
+}
 
 std::string LoaderValue(const char* key)
 {
@@ -846,30 +868,15 @@ void OpenOs(lua_State* L)
     lua.setglobal(L, "os");
 }
 
-// --- bit library (LuaJIT BitOp: 32-bit operations, signed 32-bit results) ---
+// --- bit library (LuaJIT BitOp: 32-bit operations, signed 32-bit results; src/core/bit_ops.h) ---
 
-std::uint32_t ToBit(lua_State* L, int idx)
-{
-    const lua_Number n = lua.tonumberx(L, idx, nullptr);
-    // the low 32 bits of the integer part, as LuaJIT's bit.tobit
-    const double m = std::fmod(n, 4294967296.0);
-    const long long v = static_cast<long long>(m < 0 ? m + 4294967296.0 : m);
-    return static_cast<std::uint32_t>(v);
-}
+std::uint32_t ToBit(lua_State* L, int idx) { return bitop::ToBit(lua.tonumberx(L, idx, nullptr)); }
 
-void PushBit(lua_State* L, std::uint32_t v)
-{
-    lua.pushnumber(L, static_cast<lua_Number>(static_cast<std::int32_t>(v)));
-}
+void PushBit(lua_State* L, std::uint32_t v) { lua.pushnumber(L, bitop::Signed(v)); }
 
 int BitToBit(lua_State* L) { PushBit(L, ToBit(L, 1)); return 1; }
 int BitNot(lua_State* L) { PushBit(L, ~ToBit(L, 1)); return 1; }
-int BitBswap(lua_State* L)
-{
-    const std::uint32_t v = ToBit(L, 1);
-    PushBit(L, (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24));
-    return 1;
-}
+int BitBswap(lua_State* L) { PushBit(L, bitop::Bswap(ToBit(L, 1))); return 1; }
 template <int Op>
 int BitFold(lua_State* L)
 {
@@ -882,38 +889,17 @@ int BitFold(lua_State* L)
     PushBit(L, r);
     return 1;
 }
-template <int Op>
+template <bitop::Shift Op>
 int BitShift(lua_State* L)
 {
-    const std::uint32_t v = ToBit(L, 1);
-    const unsigned n = ToBit(L, 2) & 31u;
-    std::uint32_t r = 0;
-    switch (Op) {
-    case 0: r = v << n; break;                                                         // lshift
-    case 1: r = v >> n; break;                                                         // rshift
-    case 2: r = static_cast<std::uint32_t>(static_cast<std::int32_t>(v) >> n); break;  // arshift
-    case 3: r = n ? (v << n) | (v >> (32 - n)) : v; break;                             // rol
-    default: r = n ? (v >> n) | (v << (32 - n)) : v; break;                            // ror
-    }
-    PushBit(L, r);
+    PushBit(L, bitop::DoShift(Op, ToBit(L, 1), ToBit(L, 2)));
     return 1;
 }
 int BitToHex(lua_State* L)
 {
-    std::uint32_t v = ToBit(L, 1);
-    int n = lua.type(L, 2) == LUA_TNUMBER ? static_cast<int>(lua.tointegerx(L, 2, nullptr)) : 8;
-    const bool upper = n < 0;
-    if (upper)
-        n = -n;
-    if (n > 8)
-        n = 8;
-    if (n < 1)
-        n = 1;
-    if (n < 8)
-        v &= (1u << (4 * n)) - 1;
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), upper ? "%0*X" : "%0*x", n, v);
-    lua.pushstring(L, buf);
+    const std::int32_t n = lua.type(L, 2) == LUA_TNUMBER ? static_cast<std::int32_t>(ToBit(L, 2)) : 8;
+    const std::string s = bitop::ToHex(ToBit(L, 1), n);
+    lua.pushstring(L, s.c_str());
     return 1;
 }
 
@@ -925,11 +911,11 @@ void OpenBit(lua_State* L)
     SetFn(L, "band", BitFold<0>);
     SetFn(L, "bor", BitFold<1>);
     SetFn(L, "bxor", BitFold<2>);
-    SetFn(L, "lshift", BitShift<0>);
-    SetFn(L, "rshift", BitShift<1>);
-    SetFn(L, "arshift", BitShift<2>);
-    SetFn(L, "rol", BitShift<3>);
-    SetFn(L, "ror", BitShift<4>);
+    SetFn(L, "lshift", BitShift<bitop::Shift::Left>);
+    SetFn(L, "rshift", BitShift<bitop::Shift::Right>);
+    SetFn(L, "arshift", BitShift<bitop::Shift::Arith>);
+    SetFn(L, "rol", BitShift<bitop::Shift::Rol>);
+    SetFn(L, "ror", BitShift<bitop::Shift::Ror>);
     SetFn(L, "bswap", BitBswap);
     SetFn(L, "tohex", BitToHex);
     lua.setglobal(L, "bit");
@@ -992,6 +978,10 @@ void LoadSettings(const std::string& gameDir)
     g_gameDir = gameDir;
     g_loaderFound = ParseIni(gameDir + "/InfinityLoader.ini", g_loader);
     g_modulesFound = ParseIni(gameDir + "/EEex.ini", g_modules);
+    g_modulesLuaFound = ParseModulesLua(gameDir);
+    for (const auto& m : g_modulesLua)
+        if (m.second)
+            Log("override/EEex_Modules.lua: %s = true", m.first.c_str());
     if (g_loaderFound)
         Log("InfinityLoader.ini: LuaPatchMode=%s LogFile=%s", LoaderValue("LuaPatchMode").c_str(),
             LoaderValue("LogFile").c_str());
@@ -1067,6 +1057,14 @@ void OpenLuaSettings(lua_State* L)
     lua.setfield(L, -2, "loaderFound");
     lua.pushboolean(L, g_modulesFound);
     lua.setfield(L, -2, "eeexIniFound");
+    lua.createtable(L, 0, static_cast<int>(g_modulesLua.size()));
+    for (const auto& m : g_modulesLua) {
+        lua.pushboolean(L, m.second);
+        lua.setfield(L, -2, m.first.c_str());
+    }
+    lua.setfield(L, -2, "modulesLua");
+    lua.pushboolean(L, g_modulesLuaFound);
+    lua.setfield(L, -2, "modulesLuaFound");
     lua.setglobal(L, "IEX_Settings");
 
     lua.pushcclosure(L, LuaReadIniFile, 0);
@@ -1088,13 +1086,19 @@ void OpenLuaSettings(lua_State* L)
         lua.settop(L, lua.gettop(L) - 1);
         if (!hasOs)
             OpenOs(L);
-        lua.getglobal(L, "bit");
-        const bool hasBit = lua.type(L, -1) != LUA_TNIL;
-        lua.settop(L, lua.gettop(L) - 1);
-        if (!hasBit)
-            OpenBit(L);
         OpenLuaJitGlobals(L);
-        Log("LuaPatchMode=%s: Lua io / os / bit libraries opened", LoaderValue("LuaPatchMode").c_str());
+        Log("LuaPatchMode=%s: Lua io / os libraries opened", LoaderValue("LuaPatchMode").c_str());
+    }
+
+    // LuaJIT's `bit` library, always (when no `bit` global exists): mods written for EEex call bit.band & co, and
+    // some install them unchanged under IEX (Olvyn's shared M__MEFUN.LUA in OlvynSpells / High Power / Better HoF:
+    // "attempt to index global 'bit'"). Lua 5.2's own bit32 stays as it is (unsigned results).
+    lua.getglobal(L, "bit");
+    const bool hasBit = lua.type(L, -1) != LUA_TNIL;
+    lua.settop(L, lua.gettop(L) - 1);
+    if (!hasBit) {
+        OpenBit(L);
+        Log("bit library opened (LuaJIT BitOp semantics)");
     }
 
     const std::string logFile = LoaderValue("LogFile");

@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.10~
+VERSION ~v0.6.11~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -195,8 +195,9 @@ CLEAR_IDS_MAP
       <<<<<<<< .../iex-inlined/InfinityLoader.ini
 ; IEX (Infinity Extender) settings, in the InfinityLoader.ini format that EEex mods read and write.
 ; IEX reads [General]:
-;   LuaPatchMode: INTERNAL (default) or EXTERNAL / REPLACE_INTERNAL_WITH_EXTERNAL = the Lua io, os and bit
-;     libraries for mods (what EEex's LuaJIT mode gives them; IEX keeps the game's own Lua 5.2).
+;   LuaPatchMode: INTERNAL (default) or EXTERNAL / REPLACE_INTERNAL_WITH_EXTERNAL = the Lua io and os
+;     libraries for mods (what EEex's LuaJIT mode gives them; IEX keeps the game's own Lua 5.2). LuaJIT's bit
+;     library is always there.
 ;   LogFile: file (in the game folder) that receives a copy of every Lua print() line.
 ; LuaLibrary and LuaVersionExternal are kept for mods that check them; IEX does not load another Lua.
 
@@ -253,9 +254,69 @@ LogFile=
     END
   END
 
-  // The EEex options screen (IEX's own menu file).
+  // The EEex options screen (IEX's own menu file), and the module files players and mods edit.
   DEFINE_ACTION_FUNCTION ~IEX_INSTALL_UI~ BEGIN
     COPY ~IEX/ui~ ~override~
+    LAF ~IEX_INSTALL_MODULE_FILES~ END
+  END
+
+  // override/EEex_Modules.lua: EEex's module switches, the file mods patch (Infinity UI++ and Bubb's IUI replace
+  // `["B3Scale"] = false` with true, High Power writes B3Invis). IEX reads it at start (src/core/settings.cpp, the
+  // file is parsed, not run). override/B3Hotkey.lua: the Hotkey module's hotkeys (commented examples). Neither
+  // replaces an existing file (an earlier EEex or IEX install, or the player's own hotkeys).
+  DEFINE_ACTION_FUNCTION ~IEX_INSTALL_MODULE_FILES~ BEGIN
+    ACTION_IF NOT FILE_EXISTS ~override/EEex_Modules.lua~ BEGIN
+      <<<<<<<< .../iex-inlined/EEex_Modules.lua
+-- EEex module switches, read by IEX when the game starts (IEX parses the lines below, it does not run this file).
+-- A module is on when its line says true here, or when EEex.ini [<Name> Module] Enable=1 (the Modules tab of the
+-- options screen writes EEex.ini). Mods turn their module on by replacing false with true on its line.
+local switches = {
+	["B3AttackInfo"] = false,
+	["B3EffMen"] = false,
+	["B3EmptyContainer"] = false,
+	["B3Hotkey"] = false,
+	["B3Invis"] = false,
+	["B3Scale"] = false,
+	["B3TimeStep"] = false,
+	["B3Timer"] = false,
+}
+EEex_Modules = EEex_Modules or {}
+for name, on in pairs(switches) do
+	if EEex_Modules[name] == nil then EEex_Modules[name] = on end
+end
+>>>>>>>>
+      COPY ~.../iex-inlined/EEex_Modules.lua~ ~override/EEex_Modules.lua~
+    END
+    ACTION_IF NOT FILE_EXISTS ~override/B3Hotkey.lua~ BEGIN
+      <<<<<<<< .../iex-inlined/B3Hotkey.lua
+-- Hotkeys of the Hotkey module (IEX). Turn the module on in the options screen (Modules tab, then restart the
+-- game), write one line per hotkey below and restart the game. Lines starting with -- are ignored.
+--
+-- B3Hotkey_Cast(keys, spell [, secondSpell])
+--   The leader of the selected party members casts a spell or innate ability it has memorized, as its spell
+--   button would (the cursor then picks the target). With secondSpell, spell opens a list of spells (Spell
+--   Sequencer, Contingency, Wild Magic choices...) and secondSpell is picked from it.
+-- B3Hotkey_SelectPortrait(keys, portrait [, keepSelection])
+--   Selects the party member of portrait 0-5 (0 = first portrait). keepSelection: true keeps the others selected.
+-- B3Hotkey_Run(keys, function() ... end)
+--   Runs any Lua code.
+--
+-- keys: a list of key names. Ctrl, Shift and Alt ('Left Ctrl', 'Right Shift', 'Left Alt'...) must be held, the
+-- other keys are pressed in this order and kept down: { 'Left Shift', 'f' } is Shift+F, { 'q', 'w' } is Q held,
+-- then W.
+-- Names are SDL key names: letters and digits as they are ('a', '1'), 'F1'..'F12', 'Space', 'Tab', 'Keypad 1'...
+-- They name the key's character on your keyboard layout: on AZERTY the key left of 2 is '&', not '1'.
+-- A key the game already uses (1-6, J, I, F1-F12...) still does its own action too: Alt+J also opens the journal.
+--
+-- Examples:
+-- B3Hotkey_Cast({ 'Left Shift', 'f' }, 'SPWI304')            -- Shift+F: Fireball
+-- B3Hotkey_Cast({ 'q', 'w' }, 'SPWI112')                     -- Q held, then W: Magic Missile
+-- B3Hotkey_Cast({ 'Left Ctrl', 'h' }, 'SPPR103')             -- Ctrl+H: Cure Light Wounds
+-- B3Hotkey_SelectPortrait({ 'Left Alt', '1' }, 0)            -- Alt+1: first party member
+-- B3Hotkey_SelectPortrait({ 'Left Alt', 'Left Shift', '2' }, 1, true)  -- Alt+Shift+2: add the second one
+>>>>>>>>
+      COPY ~.../iex-inlined/B3Hotkey.lua~ ~override/B3Hotkey.lua~
+    END
   END
 
   // IEX multiclasses (docs/MULTICLASS.md): one class. CLASS.IDS gets the default ID (scripts can name the class),

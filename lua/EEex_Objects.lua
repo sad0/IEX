@@ -91,6 +91,25 @@ function EEex_Menu_GetMousePos()
 	return Infinity_GetMousePosition()
 end
 
+-- Raw screen (window pixel) coordinates <-> scaled UI coordinates (Infinity_GetScreenSize space): the UI size over
+-- the render size of the current video mode (cVideo.pCurrentMode.nWidth / nHeight). Same factor on both axes
+-- unless the window is letterboxed by the aspect ratio limits.
+local function uiFactors()
+	local sw, sh = Infinity_GetScreenSize()
+	local ok, w, h = pcall(function()
+		local mode = EEex_EngineGlobal_CBaldurChitin.cVideo.pCurrentMode
+		return mode.nWidth, mode.nHeight
+	end)
+	if not ok or type(w) ~= 'number' or w <= 0 or h <= 0 then return 1, 1 end
+	return sw / w, sh / h
+end
+function EEex_Menu_ScaleX(screenX) local fx = uiFactors() return screenX * fx end
+function EEex_Menu_ScaleY(screenY) local _, fy = uiFactors() return screenY * fy end
+function EEex_Menu_ScaleXY(screenX, screenY) local fx, fy = uiFactors() return screenX * fx, screenY * fy end
+function EEex_Menu_UnscaleX(uiX) local fx = uiFactors() return uiX / fx end
+function EEex_Menu_UnscaleY(uiY) local _, fy = uiFactors() return uiY / fy end
+function EEex_Menu_UnscaleXY(uiX, uiY) local fx, fy = uiFactors() return uiX / fx, uiY / fy end
+
 -- Game-world point of the visible area -> UI coordinates (same space as EEex_Menu_GetMousePos), using the
 -- camera's top-left world point and the world size of the view (zoom included). Nil without a visible area.
 function EEex_Menu_TranslateXYFromGame(x, y)
