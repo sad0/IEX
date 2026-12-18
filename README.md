@@ -69,3 +69,7 @@ Ideas, design and testing are by sad0. Most of the code, reverse engineering and
 
 GPL-3.0: see [LICENSE](LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Baldur's Gate and its Enhanced Editions are trademarks of their owners; no game files are included.
+
+## Support
+
+Everything here is free and stays free. If you want to say thanks, you can [buy me a coffee on Ko-fi](https://ko-fi.com/johnsad0) ☕ A tip gives no perks: no early access, no exclusive builds or features.
