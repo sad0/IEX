@@ -40,3 +40,9 @@ from mods' usage and public docs only, never copied from an EEex install.
 2026-10-29: an early assembly / JIT API was checked against code EEex generates at run time. That work broke the
 rule above (which was written because of it) and was removed in 0.3.0; IEX has had no assembly API since, and none
 of that code is in this repository, whose history starts at 0.4.0.
+
+2026-12-19 (IEX issue #4): X-MATOBJ.IDS and the two EEex_MatchObjectEx IDS lines are back, written by us: the flag
+names come from Bubb's public forum description (Beamdog forums, May 2022), the values from the Lua constant
+EEex_MatchObjectFlags read in game on EEex 1.3.1 (an observed Lua result). EEex's own X-MATOBJ.IDS was not opened.
+The search's behaviour comes from black-box runs on EEex 1.3.1 (tools on the maintainer's machine:
+_tests/iex-matchobject/findings.md) and the opcode 248 after-swing hook's call shape from StickLuaFunctions' own code.

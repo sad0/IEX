@@ -13,6 +13,7 @@
 //   - EvaluateStatusTrigger vtable slots (sprite + other script objects): EEex_LuaTrigger, EEex_IsImmuneToOpcode;
 //   - CGameAIBase::ExecuteAction (sprite default call + other objects' vtable slots): EEex_LuaAction.
 #include "opcodes.h"
+#include "game_files.h"
 
 #include "callsite_hook.h"
 #include "casting.h"
@@ -53,6 +54,10 @@ lua_State* g_L = nullptr;
 constexpr std::uint16_t kActionLuaAction = 472;
 constexpr std::uint16_t kTriggerLuaTrigger = 0x410E;
 constexpr std::uint16_t kTriggerIsImmuneToOpcode = 0x410F;
+// EEex_MatchObject(S:Chunk*) and EEex_MatchObjectEx(S:Chunk*,I:Nth*,I:Range*,I:Flags*X-MATOBJ) share these numbers
+// (the plain form leaves the integers at 0).
+constexpr std::uint16_t kTriggerMatchObject = 0x4110;
+constexpr std::uint16_t kActionMatchObject = 473;
 constexpr std::int16_t kActionDone = -1;
 
 // CGameEffect fields: the saved effect record (EFF V2 layout, IESDP offsets) starts at +0 of the object on both
@@ -63,9 +68,9 @@ constexpr std::size_t kEffOpcode = 0x10, kEffParam1 = 0x1c, kEffParam2 = 0x20, k
                       kEffSourceRes = 0x94, kEffProjectile = 0xa0, kEffSlotNum = 0xa4, kEffSecondary = 0xd0, kEffParam3 = 0x60;
 // CAITrigger (same on both builds, read from both EvaluateStatusTrigger copies): id +0, int1 +4, object +8,
 // flags +0x20, string1 +0x30 (CString).
-constexpr std::size_t kTrigInt1 = 0x4, kTrigObject = 0x8, kTrigString1 = 0x30;
+constexpr std::size_t kTrigInt1 = 0x4, kTrigObject = 0x8, kTrigInt2 = 0x24, kTrigInt3 = 0x28, kTrigString1 = 0x30;
 // CAIAction: m_string1 +0x60 (types).
-constexpr std::size_t kActString1 = 0x60;
+constexpr std::size_t kActInt1 = 0x50, kActInt2 = 0x54, kActInt3 = 0x58, kActString1 = 0x60;
 constexpr std::uint8_t kObjectTypeSprite = 0x31;
 
 template <typename T>
@@ -201,14 +206,10 @@ std::unordered_map<std::int32_t, std::vector<std::int32_t>> g_stats;  // sprite 
 std::unordered_map<std::int32_t, std::vector<std::int32_t>> g_base;   // sprite id -> permanent (timing 1) values
 std::unordered_map<std::string, int> g_statIds;                       // STATS.IDS name (upper case) -> id, defined ones
 
-std::FILE* OpenOverride(const char* upper, const char* lower)
+std::FILE* OpenOverride(const char* name)
 {
-    for (const char* name : {upper, lower}) {
-        const std::string path = std::string("override/") + name;
-        if (std::FILE* f = std::fopen(path.c_str(), "rb"))
-            return f;
-    }
-    return nullptr;
+    // Game folder, any case (not the working directory: the game may be started from elsewhere).
+    return std::fopen(GameFile(std::string("override/") + name).c_str(), "rb");
 }
 
 std::vector<std::vector<std::string>> ReadTokens(std::FILE* f)
@@ -249,8 +250,8 @@ void LoadExtendedStats()
 {
     g_statDefs.clear();
     g_statIds.clear();
-    std::FILE* ids = OpenOverride("STATS.IDS", "stats.ids");
-    std::FILE* table = OpenOverride("X-STATS.2DA", "x-stats.2da");  // optional: rows only set min / max / default
+    std::FILE* ids = OpenOverride("STATS.IDS");
+    std::FILE* table = OpenOverride("X-STATS.2DA");  // optional: rows only set min / max / default
     if (!ids) {
         if (table)
             std::fclose(table);
@@ -946,6 +947,18 @@ bool EvaluateOurTrigger(Word self, Word trigger, Word& result)
         }) ? 1 : 0;
         return true;
     }
+    if (id == kTriggerMatchObject) {
+        const char* chunk = CStringText(trigger + kTrigString1);
+        result = CallLua("IEX_Opcode_MatchObject", [&](lua_State* L) {
+            lua.pushstring(L, chunk);
+            PushObject(L, self, TypeOf(self));
+            lua.pushinteger(L, Read<std::int32_t>(trigger + kTrigInt1));
+            lua.pushinteger(L, Read<std::int32_t>(trigger + kTrigInt2));
+            lua.pushinteger(L, Read<std::int32_t>(trigger + kTrigInt3));
+            return 5;
+        }) ? 1 : 0;
+        return true;
+    }
     if (id == kTriggerIsImmuneToOpcode) {
         const Word target = IsMyself(trigger + kTrigObject) ? self : 0;
         result = target && IsSprite(target) &&
@@ -985,6 +998,18 @@ Word HookBaseExecuteAction(Word self)
             lua.pushstring(L, chunk);
             PushObject(L, self, TypeOf(self));
             return 2;
+        });
+        return static_cast<Word>(static_cast<std::uint16_t>(kActionDone));
+    }
+    if (Read<std::uint16_t>(action) == kActionMatchObject) {
+        const char* chunk = CStringText(action + kActString1);
+        CallLua("IEX_Opcode_MatchObject", [&](lua_State* L) {
+            lua.pushstring(L, chunk);
+            PushObject(L, self, TypeOf(self));
+            lua.pushinteger(L, Read<std::int32_t>(action + kActInt1));
+            lua.pushinteger(L, Read<std::int32_t>(action + kActInt2));
+            lua.pushinteger(L, Read<std::int32_t>(action + kActInt3));
+            return 5;
         });
         return static_cast<Word>(static_cast<std::uint16_t>(kActionDone));
     }

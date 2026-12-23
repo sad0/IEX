@@ -280,6 +280,8 @@ Word HookSwing(Word self, Word target)
     g_swing = &c;
     const Word r = reinterpret_cast<Word (*)(Word, Word)>(g_swingFn)(self, target);
     g_swing = prev;
+    if (!prev)
+        AfterSwingTick();  // EEex_Opcode_Hook_OnAfterSwingCheckedOp248 for this tick's melee blow (eeex_opcodes.h)
     return r;
 }
 

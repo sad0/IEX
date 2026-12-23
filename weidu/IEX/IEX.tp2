@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.11~
+VERSION ~v0.6.12~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -165,9 +165,29 @@ ACTION_IF NOT FILE_EXISTS_IN_GAME ~x-clserg.2da~ BEGIN
   BUT_ONLY
 END
 
+// Flags of EEex_MatchObjectEx (names from Bubb's public description, values read in game from EEex 1.3.1's
+// EEex_MatchObjectFlags; lua/EEex_Opcode.lua). An existing file (EEex's own) is left alone.
+ACTION_IF NOT FILE_EXISTS_IN_GAME ~x-matobj.ids~ BEGIN
+  <<<<<<<< .../iex-inlined/x-matobj.ids
+IDS V1.0
+0x1 IGNORE_LOS
+0x2 MATCH_NON_SPRITES
+0x4 IGNORE_INVISIBLE
+0x8 MATCH_INVISIBLE
+0x10 MATCH_SLEEPING
+0x20 MATCH_DEAD
+0x40 MATCH_BACKLIST
+0x80 PRIORITIZE_BACKLIST
+0x100 MATCH_ONLY_BACKLIST
+0x200 FARTHEST
+>>>>>>>>
+  COPY ~.../iex-inlined/x-matobj.ids~ ~override/X-MATOBJ.IDS~
+END
+
 // Script actions, triggers and object functions.
 APPEND ~action.ids~ ~472 EEex_LuaAction(S:Chunk*)~ UNLESS ~EEex_LuaAction(~
 APPEND ~action.ids~ ~473 EEex_MatchObject(S:Chunk*)~ UNLESS ~EEex_MatchObject(~
+APPEND ~action.ids~ ~473 EEex_MatchObjectEx(S:Chunk*,I:Nth*,I:Range*,I:Flags*X-MATOBJ)~ UNLESS ~EEex_MatchObjectEx(~
 APPEND ~action.ids~ ~474 EEex_SetTarget(S:Name*,O:Target*)~ UNLESS ~EEex_SetTarget(~
 APPEND ~action.ids~ ~476 EEex_SpellObjectOffset(O:Target*,I:Spell*Spell,P:Offset*)~ UNLESS ~EEex_SpellObjectOffset(~
 APPEND ~action.ids~ ~476 EEex_SpellObjectOffsetRES(S:RES*,O:Target*,P:Offset*)~ UNLESS ~EEex_SpellObjectOffsetRES(~
@@ -181,6 +201,7 @@ APPEND ~trigger.ids~ ~0x410D EEex_HasDispellableEffect(O:Object*)~ UNLESS ~EEex_
 APPEND ~trigger.ids~ ~0x410E EEex_LuaTrigger(S:Chunk*)~ UNLESS ~EEex_LuaTrigger(~
 APPEND ~trigger.ids~ ~0x410F EEex_IsImmuneToOpcode(O:Object*,I:Opcode*)~ UNLESS ~EEex_IsImmuneToOpcode(~
 APPEND ~trigger.ids~ ~0x4110 EEex_MatchObject(S:Chunk*)~ UNLESS ~EEex_MatchObject(~
+APPEND ~trigger.ids~ ~0x4110 EEex_MatchObjectEx(S:Chunk*,I:Nth*,I:Range*,I:Flags*X-MATOBJ)~ UNLESS ~EEex_MatchObjectEx(~
 APPEND ~object.ids~ ~115 EEex_LuaObject~ UNLESS ~EEex_LuaObject~
 APPEND ~object.ids~ ~116 EEex_MatchObject~ UNLESS ~EEex_MatchObject~
 APPEND ~object.ids~ ~117 EEex_Target~ UNLESS ~EEex_Target~

@@ -1,7 +1,9 @@
+#include "callsite_hook.h"
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
 #include "multiclass_internal.h"
+#include "platform_memory.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -369,6 +371,9 @@ int HookGetSecretDoorDetection(void* sprite)
     return chance;
 }
 
+// Set while CGameDialogEntry::Display shows a state none of whose replies holds (HookDialogDisplay below).
+bool g_dialogByParts = false;
+
 // --- CAIObjectType::OfType (@0x519cf0) -----------------------------------
 // `this` is the creature's type, `type` the specifier. Only the class block (482-538) changes for a creature of an
 // IEX class: a specifier class that is neither 0 nor the creature's ID matches by MatchesClassGroup. Every field
@@ -385,7 +390,7 @@ std::uint8_t HookOfType(const void* self, const void* type, int checkNonSprites,
     if (const Row* r = Find(mine)) {
         const std::uint8_t wanted = Read<std::uint8_t>(reinterpret_cast<Word>(type) + kTypeClass);
         if (wanted != 0 && wanted != mine) {
-            if (!MatchesClassGroup(*r, wanted))
+            if (!MatchesClassGroup(*r, wanted) && !(g_dialogByParts && MatchesClassByParts(*r, wanted)))
                 return 0;
             alignas(8) std::uint8_t copy[kAITypeSize];
             std::memcpy(copy, type, kAITypeSize);
@@ -411,7 +416,94 @@ int HookGetTurnUndeadLevel(void* sprite)
     return std::max(engine, paladin);
 }
 
+// --- Dialogue fallback: CGameDialogEntry::Display (@0x562870, win 0x195fd0) --------------------------------------
+// Display lists the replies of a state whose trigger holds (CGameDialogReply::Hold, @0x561b60, win 0x197580) and,
+// when none does, shows "NO VALID REPLIES OR LINKS": the dialogue ends there. Game and mod dialogues test the
+// protagonist's class against single classes and the engine's ten multiclasses, often with no reply for anything
+// else (GAELAN.DLG 70 ends chapter 1 that way: issue IEX #10). For such a state only, Display runs with
+// g_dialogByParts set, so a Class() test (CAIObjectType::OfType, HookOfType) of an IEX class also matches a class
+// it has every part of (MatchesClassByParts). A state with at least one valid reply is shown as the engine does.
+// Each reply is held once more beforehand: Display itself holds each one up to three times.
+// CGameDialogEntry is a CPtrArray of CGameDialogReply*: the MFC
+// fields come first after the vtable in both builds, m_pData +0x08, m_nSize +0x10.
+constexpr std::uint32_t kEntryReplies = 0x08, kEntryCount = 0x10;
+constexpr const char* kDialogDisplay = "_ZN16CGameDialogEntry7DisplayEP11CGameSpritejii7CResRef";
+constexpr const char* kReplyHold = "_ZN16CGameDialogReply4HoldEP11CGameSprite";
+
+Word g_dialogDisplay = 0, g_replyHold = 0;
+int g_dialogFallbacks = 0;
+
+bool AnyReplyHolds(void* entry, void* sprite)
+{
+    const auto hold = Engine<int (*)(void*, void*)>(g_replyHold);
+    const int count = Read<int>(reinterpret_cast<Word>(entry) + kEntryCount);
+    const Word replies = Read<Word>(reinterpret_cast<Word>(entry) + kEntryReplies);
+    if (count <= 0 || !replies)
+        return true;  // nothing to choose from: the engine's answer
+    for (int i = 0; i < count; ++i) {
+        const Word reply = Read<Word>(replies + static_cast<Word>(i) * sizeof(Word));
+        if (reply && hold(reinterpret_cast<void*>(reply), sprite))
+            return true;
+    }
+    return false;
+}
+
+// The last argument is the CResRef the engine passes by value (8 bytes): one register or stack slot in both ABIs,
+// handed on unchanged.
+void HookDialogDisplay(void* entry, void* sprite, std::uint32_t rgbNameColor, int unused, int noName,
+                       std::uint64_t itemRes)
+{
+    const auto display = Engine<void (*)(void*, void*, std::uint32_t, int, int, std::uint64_t)>(g_dialogDisplay);
+    if (g_dialogByParts || AnyReplyHolds(entry, sprite)) {
+        display(entry, sprite, rgbNameColor, unused, noName, itemRes);
+        return;
+    }
+    g_dialogByParts = true;
+    display(entry, sprite, rgbNameColor, unused, noName, itemRes);
+    g_dialogByParts = false;
+    // numbered: Log writes a repeated line only once
+    if (++g_dialogFallbacks <= 20)
+        Log("Multiclass: a dialogue state with no valid reply was shown with class tests by parts (issue #10, %d)",
+            g_dialogFallbacks);
+}
+
+std::int32_t Rel32(Word at)
+{
+    std::int32_t rel;
+    std::memcpy(&rel, reinterpret_cast<const void*>(at), 4);
+    return rel;
+}
+
 } // namespace
+
+// Installed after the multiclass hooks; on its own (a failure only leaves dialogues as the engine shows them).
+// Display's own calls of Reply::Hold confirm both addresses (the Windows one comes from the decompilation).
+void InstallDialogFallback()
+{
+    g_dialogDisplay = Sym(kDialogDisplay);
+    g_replyHold = Sym(kReplyHold);
+    if (!g_dialogDisplay || !g_replyHold) {
+        Log("Multiclass: dialogue fallback off (no Display / Reply::Hold in the engine description)");
+        return;
+    }
+    int holds = 0;
+    for (Word at = g_dialogDisplay; at < g_dialogDisplay + 0x1800; ++at)
+        if (Read<std::uint8_t>(at) == 0xE8 && at + 5 + Rel32(at + 1) == g_replyHold)
+            ++holds;
+    if (holds < 3) {
+        Log("Multiclass: dialogue fallback off (Display makes %d Reply::Hold calls, 3 expected)", holds);
+        return;
+    }
+    std::vector<Word> sites;
+    for (const auto& range : platform::ImageCodeRanges())
+        for (Word at = range.first; at + 5 <= range.second; ++at)
+            if (Read<std::uint8_t>(at) == 0xE8 && at + 5 + Rel32(at + 1) == g_dialogDisplay)
+                sites.push_back(at);
+    int hooked = 0;
+    for (Word site : sites)
+        hooked += HookCallSite(site, g_dialogDisplay, reinterpret_cast<const void*>(&HookDialogDisplay)) ? 1 : 0;
+    Log("Multiclass: dialogue fallback: %d of %zu Display calls redirected", hooked, sites.size());
+}
 
 // IEX_Sprite_GetExperience(sprite) -> text, table: the record screen's experience text and the table it fills
 // (classlevel.first / second / third = {details, xp, nextLvlXp[, active]}, level = {current, xp, nextLvlXp}), as

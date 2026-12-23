@@ -10,6 +10,11 @@ if CGameSprite then
 	function CGameSprite.applyEffect(sprite, args) IEX_ApplyEffect(sprite, args) end
 end
 
+-- Called by IEX once per melee blow that hit (C++: eeex_opcodes.cpp), after the damage and the opcode 248 on-hit
+-- effects were sent, or with bBlocked = true when the target's opcode 120 stopped the blow. Does nothing itself:
+-- mods replace or chain it (StickLuaFunctions' melee attack listeners).
+function EEex_Opcode_Hook_OnAfterSwingCheckedOp248(sourceSprite, targetSprite, bBlocked) end
+
 -- Extended stats (opcode 401, ids > 202 from X-STATS.2DA) through the usual stat getter.
 do
 	local getStat = EEex_Sprite_GetStat
@@ -122,4 +127,107 @@ function IEX_Opcode_LuaAction(chunk, object)
 	local ok, err = pcall(fn)
 	EEex_LuaAction_Object = previous
 	if not ok then IEX_Log('Error in EEex_LuaAction: ' .. tostring(err)) end
+end
+
+-- --- EEex_MatchObject / EEex_MatchObjectEx (trigger 0x4110, action 473, object 116 EEex_MatchObject) ---
+-- Behaviour observed on EEex 1.3.1 (black-box runs, 2026-12-19) and Bubb's public description: the chunk runs once per
+-- candidate with the global EEex_MatchObject set to it (EEex_LuaTrigger_Object and friends are not set) and answers
+-- true when it matches; among the matches the Nth (from 0) nearest is kept (farthest first with FARTHEST), and the
+-- caller's object EEex_MatchObject designates it from then on, also in later script rounds, per caller. Front list
+-- first; the back list only with the backlist flags (when nothing matched in the front list, before it with
+-- PRIORITIZE_BACKLIST, alone with MATCH_ONLY_BACKLIST), and its corpses with MATCH_DEAD (after the front list). Candidates and the range / sight / state filters: C++
+-- (IEX_MatchObjectCandidates). Flag values read in game from EEex 1.3.1.
+
+EEex_MatchObjectFlags = {
+	IGNORE_LOS = 0x1,
+	MATCH_NON_SPRITES = 0x2,
+	IGNORE_INVISIBLE = 0x4,
+	MATCH_INVISIBLE = 0x8,
+	MATCH_SLEEPING = 0x10,
+	MATCH_DEAD = 0x20,
+	MATCH_BACKLIST = 0x40,
+	PRIORITIZE_BACKLIST = 0x80,
+	MATCH_ONLY_BACKLIST = 0x100,
+	FARTHEST = 0x200,
+}
+
+local matchChunks = {}
+local function compileMatch(chunk)
+	local fn = matchChunks[chunk]
+	if fn == nil then
+		-- An expression ("EEex_MatchObject.m_id > 0") or a statement chunk ("return ...").
+		fn = load('return ' .. chunk, '=EEex_MatchObject') or load(chunk, '=EEex_MatchObject')
+		if not fn then
+			local _, err = load(chunk, '=EEex_MatchObject')
+			IEX_Log('EEex_MatchObject chunk does not compile: ' .. tostring(err) .. ' in ' .. chunk)
+			fn = false
+		end
+		matchChunks[chunk] = fn
+	end
+	return fn
+end
+
+local function hasFlag(flags, bit) return math.floor(flags / bit) % 2 == 1 end
+
+-- Pure selection (host-tested): front / back = matching ids, nearest first. -> the chosen id or nil.
+function IEX_MatchObject_Select(front, back, nth, flags)
+	local F = EEex_MatchObjectFlags
+	local order
+	if hasFlag(flags, F.MATCH_ONLY_BACKLIST) then
+		order = { back }
+	elseif hasFlag(flags, F.PRIORITIZE_BACKLIST) then
+		order = { back, front }
+	elseif hasFlag(flags, F.MATCH_BACKLIST) then
+		order = { front, back }
+	else
+		order = { front }
+	end
+	nth = (nth and nth > 0) and nth or 0
+	for _, list in ipairs(order) do
+		if #list > 0 then
+			local index = hasFlag(flags, F.FARTHEST) and (#list - nth) or (nth + 1)
+			return list[index]
+		end
+	end
+	return nil
+end
+
+function IEX_Opcode_MatchObject(chunk, caller, nth, range, flags)
+	if not caller then return false end
+	local fn = compileMatch(chunk)
+	if not fn then return false end
+	flags = flags or 0
+	local front, back, backDead = IEX_MatchObjectCandidates(caller, range or 0, flags)
+	local previous = rawget(_G, 'EEex_MatchObject')
+	local function matching(ids)
+		local out = {}
+		for _, id in ipairs(ids) do
+			local object = EEex_GameObject_Get(id)
+			if object then
+				EEex_MatchObject = object
+				local ok, result = pcall(fn)
+				if not ok then
+					IEX_Log('Error in EEex_MatchObject: ' .. tostring(result))
+				elseif result then
+					out[#out + 1] = id
+				end
+			end
+		end
+		return out
+	end
+	local F = EEex_MatchObjectFlags
+	local useBack = hasFlag(flags, F.MATCH_BACKLIST) or hasFlag(flags, F.PRIORITIZE_BACKLIST)
+		or hasFlag(flags, F.MATCH_ONLY_BACKLIST)
+	local selectFlags = flags
+	if not useBack and hasFlag(flags, F.MATCH_DEAD) then
+		-- Corpses lie in the back list: with MATCH_DEAD alone they are searched there, after the front list.
+		back, useBack, selectFlags = backDead or {}, true, flags + F.MATCH_BACKLIST
+	end
+	local frontMatches = hasFlag(flags, F.MATCH_ONLY_BACKLIST) and {} or matching(front)
+	local backMatches = useBack and matching(back) or {}
+	EEex_MatchObject = previous
+	local id = IEX_MatchObject_Select(frontMatches, backMatches, nth, selectFlags)
+	if not id then return false end
+	EEex_GetUDAux(caller)['EEex_MatchObject'] = id
+	return true
 end

@@ -654,8 +654,10 @@ void InstallNow()
     std::string why;
     g_installed = Install(why);
     g_why = why;
-    if (g_installed)
+    if (g_installed) {
         Log("Multiclass: %d call sites redirected (classes listed in %s.2DA get IEX's answers)", g_sites, kTableRes);
+        InstallDialogFallback();
+    }
     else
         Log("Multiclass: not installed: %s", why.c_str());
     hp::MarkInstalled(hp::kMulticlass, g_installed, g_sites, g_installed ? nullptr : g_why.c_str());

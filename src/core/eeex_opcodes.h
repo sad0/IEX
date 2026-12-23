@@ -23,6 +23,10 @@ std::uintptr_t Op342RoundRes(std::uintptr_t sprite, std::uintptr_t bitmap);
 // The frame type read from a replaced round bitmap (counters).
 void Op342RoundRead(std::uint8_t frameType);
 
+// End of a CGameSprite::Swing tick (native_stick.cpp): calls the Lua global EEex_Opcode_Hook_OnAfterSwingCheckedOp248
+// (sourceSprite, targetSprite, bBlocked) for the melee blow of that tick, if one hit.
+void AfterSwingTick();
+
 // IEX_EeexOpcodeInfo() -> counters per extension (tests).
 void OpenLuaEeexOpcodes(lua_State* L);
 

@@ -20,6 +20,7 @@
 #include <initializer_list>
 #include <string>
 #include <unordered_set>
+#include <algorithm>
 #include <vector>
 
 namespace iex {
@@ -98,11 +99,13 @@ constexpr std::size_t kGameNoDecodeList = 0xa8;
 constexpr std::size_t kAnimFlags = 0x8, kAnimPersonalSpace = 0x10;
 
 // CAIObjectType (0x18, both builds): name CString +0, instance id +0xc, object-function bytes +0x10..+0x14 (first =
-// innermost, 0 ends the list). OBJECT.IDS values: 1 Myself; 115 EEex_LuaObject, 117 EEex_Target, 118 EEex_LuaDecode
+// innermost, 0 ends the list). OBJECT.IDS values: 1 Myself; 115 EEex_LuaObject, 116 EEex_MatchObject, 117 EEex_Target,
+// 118 EEex_LuaDecode
 // (IEX.tp2).
 constexpr std::size_t kTypeName = 0x0, kTypeFields = 0x8, kTypeFieldsSize = 0x10, kTypeSpecial = 0x10;
 constexpr int kSpecialCount = 5;
-constexpr std::uint8_t kSpecialMyself = 1, kSpecialLuaObject = 115, kSpecialTarget = 117, kSpecialLuaDecode = 118;
+constexpr std::uint8_t kSpecialMyself = 1, kSpecialLuaObject = 115, kSpecialMatchObject = 116, kSpecialTarget = 117,
+                       kSpecialLuaDecode = 118;
 // CGameArea: search map (CSearchBitmap) at +0xa60 on both builds (CGameSprite::JumpToPoint); its squares are 16x12 px.
 constexpr std::size_t kAreaSearchMap = 0xa60;
 constexpr int kSquareWidth = 16, kSquareHeight = 12;
@@ -479,7 +482,8 @@ std::int32_t ResolveScriptObject(std::uint8_t kind, Word caller, const char* nam
     return id;
 }
 
-// CAIObjectType::Decode with IEX's object functions. When the type uses EEex_LuaObject, EEex_Target("name") or
+// CAIObjectType::Decode with IEX's object functions. When the type uses EEex_LuaObject, EEex_MatchObject (the object
+// the caller's last EEex_MatchObject(Ex) trigger / action found), EEex_Target("name") or
 // EEex_LuaDecode("chunk"), the object it names (Lua global EEex_LuaObject / the caller's stored scripting target / the
 // object the chunk returns, run with EEex_LuaDecode_Object = the caller) replaces the object chain at that
 // point: the engine then decodes Myself plus the outer functions relative to that object
@@ -490,7 +494,8 @@ void DecodeObjectType(Word type, Word caller)
     auto* special = reinterpret_cast<std::uint8_t*>(type + kTypeSpecial);
     int at = -1;
     for (int i = 0; i < kSpecialCount && special[i]; ++i)
-        if (special[i] == kSpecialLuaObject || special[i] == kSpecialTarget || special[i] == kSpecialLuaDecode)
+        if (special[i] == kSpecialLuaObject || special[i] == kSpecialMatchObject || special[i] == kSpecialTarget ||
+            special[i] == kSpecialLuaDecode)
             at = i;
     if (at < 0 || !caller) {
         decode(type, caller);
@@ -663,6 +668,148 @@ int LuaGetAllOfTypeInRange(lua_State* L)
     }
     removeAll(listAddress);
     return 1;
+}
+
+// --- EEex_MatchObject / EEex_MatchObjectEx candidates ---
+//
+// IEX_MatchObjectCandidates(caller, range, flags) -> front, back, backDead: ids of the objects of the caller's area that an
+// EEex_MatchObject(Ex) search may test, each list sorted nearest first (the caller itself left out). Behaviour
+// observed on EEex 1.3.1 (black-box runs 2026-12-19, docs/CLEAN_ROOM.md) and the X-MATOBJ flag values read there in
+// game: range 0 = the caller's visual range, -1 = the whole area (no line of sight test); distances as the engine's
+// own range searches measure them (CGameArea::GetAllInRange: y scaled by 4/3, pixels); line of sight from the
+// caller unless IGNORE_LOS (1); creatures only unless MATCH_NON_SPRITES (2); invisible creatures (STATE_INVISIBLE)
+// left out unless IGNORE_INVISIBLE (4) / MATCH_INVISIBLE (8) or the caller sees invisible; dead ones unless
+// MATCH_DEAD (32); sleeping ones always in (MATCH_SLEEPING changes nothing observable). Creatures must be active, as
+// for the engine's searches. front = the area's draw list (m_lVertSort), back = its back list (m_lVertSortBack),
+// backDead = the dead creatures of the back list (corpses lie there; EEex finds them with MATCH_DEAD alone).
+constexpr const char* kCheckLOS = "_ZN9CGameArea8CheckLOSERK6CPointS2_PKhhs";
+constexpr std::uint32_t kMatchIgnoreLOS = 1, kMatchNonSprites = 2, kMatchIgnoreInvisible = 4, kMatchInvisible = 8,
+                        kMatchDead = 32;
+constexpr std::uint32_t kStateInvisible = 0x10, kStateDead = 0x800;
+
+struct MatchOffsets {
+    std::uint32_t pos = 0, area = 0, id = 0, front = 0, back = 0, derived = 0, temp = 0, allowEffectList = 0,
+                  generalState = 0, seeInvisible = 0, active = 0, activeAI = 0, activeImprisonment = 0;
+    bool ok = false;
+};
+
+const MatchOffsets& MatchFields()
+{
+    static MatchOffsets o = [] {
+        MatchOffsets m;
+        m.pos = FieldOffset("CGameObject", "m_pos");
+        m.area = FieldOffset("CGameObject", "m_pArea");
+        m.id = FieldOffset("CGameObject", "m_id");
+        m.front = FieldOffset("CGameArea", "m_lVertSort");
+        m.back = FieldOffset("CGameArea", "m_lVertSortBack");
+        m.derived = FieldOffset("CGameSprite", "m_derivedStats");
+        m.temp = FieldOffset("CGameSprite", "m_tempStats");
+        m.allowEffectList = FieldOffset("CGameSprite", "m_bAllowEffectListCall");
+        m.generalState = FieldOffset("CDerivedStats", "m_generalState");  // +0 on both builds
+        m.seeInvisible = FieldOffset("CDerivedStats", "m_bSeeInvisible");
+        m.active = FieldOffset("CGameSprite", "m_active");
+        m.activeAI = FieldOffset("CGameSprite", "m_activeAI");
+        m.activeImprisonment = FieldOffset("CGameSprite", "m_activeImprisonment");
+        m.ok = m.pos && m.area && m.id && m.front && m.back && m.derived && m.temp && m.allowEffectList &&
+               m.seeInvisible && m.active && m.activeAI && m.activeImprisonment;
+        return m;
+    }();
+    return o;
+}
+
+Word ActiveStats(Word sprite, const MatchOffsets& o)
+{
+    return sprite + (Read<std::int32_t>(sprite + o.allowEffectList) ? o.derived : o.temp);
+}
+
+int LuaMatchObjectCandidates(lua_State* L)
+{
+    const Word caller = ToObjectAddress(L, 1);
+    const auto rangeArg = static_cast<std::int32_t>(lua.tointegerx(L, 2, nullptr));
+    const auto flags = static_cast<std::uint32_t>(lua.tointegerx(L, 3, nullptr));
+    const MatchOffsets& o = MatchFields();
+    const auto getShare = Engine<std::uint8_t (*)(int, Word*, bool)>(kObjectGetShare);
+    const Word area = caller && o.ok ? Read<Word>(caller + o.area) : 0;
+    if (!area || !getShare) {
+        lua.createtable(L, 0, 0);
+        lua.createtable(L, 0, 0);
+        lua.createtable(L, 0, 0);
+        return 3;
+    }
+    const bool unlimited = rangeArg < 0;
+    std::int32_t range = rangeArg;
+    if (range == 0) {
+        const auto fn = Engine<std::uint16_t (*)(Word)>(IsSprite(caller) ? kSpriteVisualRange : kBaseVisualRange);
+        range = fn ? static_cast<std::int16_t>(fn(caller)) : 0;
+    }
+    const auto checkLOS = Engine<std::int32_t (*)(Word, const std::int32_t*, const std::int32_t*, Word, Word, Word)>(kCheckLOS);
+    const Word terrain = VisibleTerrainTable(caller);
+    const bool los = !unlimited && !(flags & kMatchIgnoreLOS) && checkLOS && terrain;
+    const bool callerSprite = IsSprite(caller);
+    const bool seesInvisible =
+        callerSprite && Read<std::int32_t>(ActiveStats(caller, o) + o.seeInvisible) != 0;
+    const std::int32_t callerId = Read<std::int32_t>(caller + o.id);
+    std::int32_t from[2];
+    std::memcpy(from, reinterpret_cast<const void*>(caller + o.pos), sizeof(from));
+    const std::int64_t fromY = static_cast<std::int64_t>(from[1]) * 4 / 3;
+    const std::int64_t range2 = static_cast<std::int64_t>(range) * range;
+
+    std::vector<std::int32_t> backDead;  // back list entries that are dead creatures (MATCH_DEAD alone reaches them)
+    for (std::uint32_t listOffset : {o.front, o.back}) {
+        std::vector<std::pair<std::int64_t, std::int32_t>> found;  // distance², id
+        std::vector<std::int32_t> dead;
+        for (Word node = Read<Word>(area + listOffset + kListHead); node; node = Read<Word>(node)) {
+            const auto id = static_cast<std::int32_t>(Read<std::int64_t>(node + kNodeData));
+            Word object = 0;
+            if (id == callerId || getShare(id, &object, false) != 0 || !object)
+                continue;
+            const bool sprite = IsSprite(object);
+            if (!sprite && !(flags & kMatchNonSprites))
+                continue;
+            if (sprite) {
+                if (!Read<std::int32_t>(object + o.active) || !Read<std::int32_t>(object + o.activeAI) ||
+                    !Read<std::int32_t>(object + o.activeImprisonment))
+                    continue;
+                const std::uint32_t state = Read<std::uint32_t>(ActiveStats(object, o) + o.generalState);
+                if ((state & kStateDead) && !(flags & kMatchDead))
+                    continue;
+                if ((state & kStateInvisible) && !seesInvisible &&
+                    !(flags & (kMatchIgnoreInvisible | kMatchInvisible)))
+                    continue;
+            }
+            std::int32_t to[2];
+            std::memcpy(to, reinterpret_cast<const void*>(object + o.pos), sizeof(to));
+            const std::int64_t dx = static_cast<std::int64_t>(to[0]) - from[0];
+            const std::int64_t dy = static_cast<std::int64_t>(to[1]) * 4 / 3 - fromY;
+            const std::int64_t d2 = dx * dx + dy * dy;
+            if (!unlimited && d2 > range2)
+                continue;
+            if (los && !checkLOS(area, from, to, terrain, 0, static_cast<Word>(static_cast<std::uint16_t>(range))))
+                continue;
+            found.emplace_back(d2, id);
+        }
+        std::stable_sort(found.begin(), found.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (listOffset == o.back)
+            for (const auto& f : found) {
+                Word object = 0;
+                if (getShare(f.second, &object, false) == 0 && object && IsSprite(object) &&
+                    (Read<std::uint32_t>(ActiveStats(object, o) + o.generalState) & kStateDead))
+                    backDead.push_back(f.second);
+            }
+        lua.createtable(L, static_cast<int>(found.size()), 0);
+        int n = 0;
+        for (const auto& f : found) {
+            lua.pushinteger(L, f.second);
+            lua.rawseti(L, -2, ++n);
+        }
+    }
+    lua.createtable(L, static_cast<int>(backDead.size()), 0);
+    for (std::size_t i = 0; i < backDead.size(); ++i) {
+        lua.pushinteger(L, backDead[i]);
+        lua.rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    return 3;
 }
 
 // IEX_PersonalSpace(sprite) -> personal space of the creature's animation (search-map squares).
@@ -952,6 +1099,7 @@ void OpenLuaScripting(lua_State* L)
     Register(L, "IEX_FreeObjectType", LuaFreeObjectType);
     Register(L, "IEX_VisualRange", LuaVisualRange);
     Register(L, "IEX_GetAllOfTypeInRange", LuaGetAllOfTypeInRange);
+    Register(L, "IEX_MatchObjectCandidates", LuaMatchObjectCandidates);
     Register(L, "IEX_PersonalSpace", LuaPersonalSpace);
     Register(L, "IEX_TicksPerSecond", LuaTicksPerSecond);
     Register(L, "IEX_Alloc", LuaAlloc);

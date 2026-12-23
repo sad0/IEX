@@ -54,6 +54,7 @@ GetTableFn g_original = nullptr;
 LoadFn g_load = nullptr;
 Word g_pchNil = 0;  // address of the engine's empty CString data pointer
 bool g_installed = false;
+bool g_ready = false;  // g_load / g_pchNil set: IEX tables can be built (the sites are written after)
 int g_sites = 0;
 std::string g_why;
 
@@ -131,20 +132,26 @@ void* Table(const void* rules, unsigned row)
     return table;
 }
 
-const void* HookGetClassAbilityTable(const void* rules, std::uint8_t cls, std::uint32_t kit)
+// IEX's table for a kit past the engine array whose KITLIST CLASS is `cls`, nullptr when the engine answers itself.
+const void* PastArrayTable(const void* rules, std::uint8_t cls, std::uint32_t kit)
 {
     const std::uint32_t row = kit & ~0x4000u;
-    if (!(kit & 0x4000u) || row <= kEngineSlots || !rules)
-        return g_original(rules, cls, kit);
+    if (!g_ready || !(kit & 0x4000u) || row <= kEngineSlots || !rules)
+        return nullptr;
     const Word kitList = reinterpret_cast<Word>(rules) + kKitList;
     const std::int16_t columns = Read<std::int16_t>(kitList + 0x30);
     const std::int16_t rows = Read<std::int16_t>(kitList + 0x32);
     if (columns <= kColClass || rows <= 0 || row >= static_cast<std::uint32_t>(rows))
-        return g_original(rules, cls, kit);
+        return nullptr;
     const long kitClass = std::strtol(Cell(kitList, kColClass, static_cast<int>(row)), nullptr, 10);
     if (kitClass != static_cast<long>(cls))
-        return g_original(rules, cls, kit);  // the engine falls back to the class's default table
-    if (void* table = Table(rules, row))
+        return nullptr;  // the engine falls back to the class's default table
+    return Table(rules, row);
+}
+
+const void* HookGetClassAbilityTable(const void* rules, std::uint8_t cls, std::uint32_t kit)
+{
+    if (const void* table = PastArrayTable(rules, cls, kit))
         return table;
     return g_original(rules, cls, kit);
 }
@@ -201,6 +208,7 @@ bool Install(std::string& why)
     g_original = reinterpret_cast<GetTableFn>(fn);
     g_load = reinterpret_cast<LoadFn>(Sym(kLoad));
     g_pchNil = Sym(kPchNil);
+    g_ready = true;
     for (std::uint32_t s : sites) {
         if (!HookCallSite(base + s, fn, reinterpret_cast<const void*>(&HookGetClassAbilityTable))) {
             why = "code write failed";
@@ -274,6 +282,11 @@ int LuaKitLimit(lua_State* L)
 }
 
 } // namespace
+
+const void* KitLimitClassAbilityTable(const void* rules, std::uint8_t cls, std::uint32_t kit)
+{
+    return PastArrayTable(rules, cls, kit);
+}
 
 // Baldur.lua is read once the engine's Lua state is ready, before any character is created or levelled.
 void OpenLuaKitLimit(lua_State* L)

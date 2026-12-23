@@ -3,6 +3,8 @@
 // Memory primitives each platform layer implements (VirtualProtect/VirtualAlloc on Windows, mprotect/mmap on Linux).
 #include <cstddef>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace iex::platform {
 
@@ -15,6 +17,9 @@ bool PatchCode(void* dst, const void* src, std::size_t size);
 // Makes every executable segment of the game image writable (true) or restores it to read + execute (false),
 // flushing the instruction cache on restore. Returns false if a segment could not be changed.
 bool SetImageCodeWritable(bool writable);
+
+// The executable segments (Linux) / sections (Windows) of the game image, as [start, end) addresses.
+std::vector<std::pair<std::uintptr_t, std::uintptr_t>> ImageCodeRanges();
 
 // True if [address, address + size) is mapped readable (Linux: /proc/self/maps, cached, re-read on a miss).
 // Windows: always true (unchanged EEex behaviour). Used by EEex_Read* / EEex_Write* to turn reads of addresses that

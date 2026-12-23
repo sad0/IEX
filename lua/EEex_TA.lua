@@ -150,6 +150,11 @@ function IEX_ResolveScriptObject(kind, callerAddress, name)
 	if kind == 115 then
 		local object = rawget(_G, 'EEex_LuaObject')
 		return type(object) == 'userdata' and object.m_id or nil
+	elseif kind == 116 then
+		-- EEex_MatchObject: what the caller's last successful EEex_MatchObject(Ex) found (lua/EEex_Opcode.lua).
+		local aux = IEX_UDAux[callerAddress]
+		local id = aux and aux.EEex_MatchObject
+		return type(id) == 'number' and id or nil
 	elseif kind == 117 then
 		local aux = IEX_UDAux[callerAddress]
 		local targets = aux and aux.IEX_ScriptingTargets

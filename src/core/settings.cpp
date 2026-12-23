@@ -2,6 +2,7 @@
 // the Lua io / os libraries (LuaPatchMode), the print() log file (LogFile), EEex's module switches.
 // Own implementation of the documented Lua 5.2 io / os library behavior (the engine's Lua has neither).
 #include "settings.h"
+#include "game_files.h"
 
 #include "bit_ops.h"
 #include "engine_types.h"
@@ -161,9 +162,7 @@ bool g_modulesLuaFound = false;
 bool ParseModulesLua(const std::string& gameDir)
 {
     std::vector<std::string> lines;
-    if (!ReadLines(gameDir + "/override/EEex_Modules.lua", lines) &&
-        !ReadLines(gameDir + "/override/eeex_modules.lua", lines) &&
-        !ReadLines(gameDir + "/override/EEEX_MODULES.LUA", lines))
+    if (!ReadLines(ResolvePathNoCase(gameDir, "override/EEex_Modules.lua"), lines))
         return false;
     for (const std::string& raw : lines) {
         std::string name;
@@ -976,8 +975,8 @@ void PushIni(lua_State* L, const IniData& data)
 void LoadSettings(const std::string& gameDir)
 {
     g_gameDir = gameDir;
-    g_loaderFound = ParseIni(gameDir + "/InfinityLoader.ini", g_loader);
-    g_modulesFound = ParseIni(gameDir + "/EEex.ini", g_modules);
+    g_loaderFound = ParseIni(ResolvePathNoCase(gameDir, "InfinityLoader.ini"), g_loader);
+    g_modulesFound = ParseIni(ResolvePathNoCase(gameDir, "EEex.ini"), g_modules);
     g_modulesLuaFound = ParseModulesLua(gameDir);
     for (const auto& m : g_modulesLua)
         if (m.second)

@@ -116,6 +116,23 @@ bool SetImageCodeWritable(bool writable)
     return request.ok;
 }
 
+std::vector<std::pair<std::uintptr_t, std::uintptr_t>> ImageCodeRanges()
+{
+    std::vector<std::pair<std::uintptr_t, std::uintptr_t>> out;
+    dl_iterate_phdr(
+        [](dl_phdr_info* info, std::size_t, void* data) -> int {
+            auto* ranges = static_cast<std::vector<std::pair<std::uintptr_t, std::uintptr_t>>*>(data);
+            for (int i = 0; i < info->dlpi_phnum; ++i) {
+                const ElfW(Phdr)& ph = info->dlpi_phdr[i];
+                if (ph.p_type == PT_LOAD && (ph.p_flags & PF_X))
+                    ranges->emplace_back(info->dlpi_addr + ph.p_vaddr, info->dlpi_addr + ph.p_vaddr + ph.p_filesz);
+            }
+            return 1;  // main executable only
+        },
+        &out);
+    return out;
+}
+
 namespace {
 
 // Readable regions of the process (merged runs of /proc/self/maps lines with 'r'), re-read on a miss.

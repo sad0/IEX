@@ -5,6 +5,7 @@
 // Hopkins), read from its own Lua and documentation. The engine side (functions, fields, call sites) comes from
 // IEX's own analysis of both game binaries.
 #include "pathfinding.h"
+#include "game_files.h"
 
 #include "callsite_hook.h"
 #include "hook_points.h"
@@ -481,7 +482,7 @@ bool FileExists(const std::string& path)
 // bg-redux-movement.ini [Movement] key (the mod's own settings file), -1 if absent.
 int ModIniValue(const char* key)
 {
-    std::ifstream f(GameDir() + "/bg-redux-movement.ini");
+    std::ifstream f(GameFile("bg-redux-movement.ini"));
     std::string line;
     bool section = false;
     while (std::getline(f, line)) {
@@ -651,7 +652,7 @@ int HookSites(const char* target, const void* replacement, int& total)
 
 void InstallPathfindingHooks()
 {
-    g_modFound = FileExists(GameDir() + "/override/M_BGREDX.lua");
+    g_modFound = FileExists(GameFile("override/M_BGREDX.lua"));
     if (const char* dbg = std::getenv("IEX_PATH_DEBUG"); dbg && *dbg && *dbg != '0')
         g_debug = true;
     if (const char* parts = std::getenv("IEX_PATH_PARTS"); parts && *parts)

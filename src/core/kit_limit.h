@@ -20,9 +20,17 @@
 // Lua: IEX_Features.kitLimit = patched call sites (0 when off), IEX_KitLimit() -> {installed, sites, engineSlots,
 // maxRow, tables, why}.
 
+#include <cstdint>
+
 struct lua_State;
 
 namespace iex {
+
+// IEX's CLAB table for (class, kit) when the feature is on and kit is a KITLIST row past the engine's 256 slots whose
+// CLASS is `cls`; nullptr when the engine answers itself. For a hook that changes the kit after the call site's
+// kit-limit redirect: multiclass_kits.cpp gives each part its own kit (LOCALS IEXMCKIT2 / IEXMCKIT3), which may be
+// such a row while the CRE kit is not.
+const void* KitLimitClassAbilityTable(const void* rules, std::uint8_t cls, std::uint32_t kit);
 
 // Installs the feature on the first call, then IEX_Features.kitLimit and IEX_KitLimit().
 void OpenLuaKitLimit(lua_State* L);

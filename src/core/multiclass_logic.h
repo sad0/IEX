@@ -772,6 +772,45 @@ inline bool MatchesClassGroup(const Row& r, std::uint8_t specifier)
     }
 }
 
+// Dialogue fallback (docs/MULTICLASS.md, "Class tests in dialogues"). Used only while the engine shows a dialogue
+// state none of whose replies holds: then a single class or one of the engine's multiclasses (CLASS.IDS 1 to 21)
+// matches an IEX class that has every one of its classes as a part, with the engine's own stand-ins (OfType lets
+// MAGE take a sorcerer, FIGHTER a monk, DRUID a shaman): FIGHTER_MAGE matches a Fighter/Sorcerer. So a state such as GAELAN.DLG 70, which lists FIGHTER,
+// FIGHTER_MAGE... and no fallback, holds its FIGHTER and MAGE replies for a Fighter/Sorcerer; the engine keeps the last
+// text-less reply that holds (Display's Continue button), the MAGE one.
+inline bool MatchesClassByParts(const Row& r, std::uint8_t specifier)
+{
+    std::uint8_t need[3] = {};
+    int n = 0;
+    auto set = [&](std::uint8_t a, std::uint8_t b = 0, std::uint8_t c = 0) {
+        need[0] = a, need[1] = b, need[2] = c;
+        n = c ? 3 : b ? 2 : 1;
+    };
+    switch (specifier) {
+    case kMage: case kFighter: case kCleric: case kThief: case kBard: case kPaladin:
+    case kDruid: case kRanger: case kSorcerer: case kMonk: case kShaman: set(specifier); break;
+    case 7: set(kFighter, kMage); break;              // FIGHTER_MAGE
+    case 8: set(kFighter, kCleric); break;            // FIGHTER_CLERIC
+    case 9: set(kFighter, kThief); break;             // FIGHTER_THIEF
+    case 10: set(kFighter, kMage, kThief); break;     // FIGHTER_MAGE_THIEF
+    case 13: set(kMage, kThief); break;               // MAGE_THIEF
+    case 14: set(kCleric, kMage); break;              // CLERIC_MAGE
+    case 15: set(kCleric, kThief); break;             // CLERIC_THIEF
+    case 16: set(kFighter, kDruid); break;            // FIGHTER_DRUID
+    case 17: set(kFighter, kMage, kCleric); break;    // FIGHTER_MAGE_CLERIC
+    case 18: set(kCleric, kRanger); break;            // CLERIC_RANGER
+    default: return false;
+    }
+    for (int i = 0; i < n; ++i) {
+        const std::uint8_t p = need[i];
+        const bool covered = Has(r, p) || (p == kMage && Has(r, kSorcerer)) || (p == kFighter && Has(r, kMonk)) ||
+                              (p == kDruid && Has(r, kShaman));
+        if (!covered)
+            return false;
+    }
+    return true;
+}
+
 // CGameSprite::GetSecretDoorDetection classifies classes 0..21 with two
 // 32-bit masks (warrior / priest 0x2759cc tested first, rogue 0x10a630) and gives every ID > 21 the wizard row.
 // The masks put every engine class with a thief, bard or monk part in the rogue row (F/T, F/M/T, M/T, C/T), then

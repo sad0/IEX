@@ -1,4 +1,5 @@
 #include "engine_types.h"
+#include "kit_limit.h"
 #include "log.h"
 #include "multiclass_internal.h"
 
@@ -243,6 +244,10 @@ const void* HookGetClassAbilityTable(const void* rules, std::uint8_t cls, std::u
         g_getClassAbilityTable);
     if (t_abilitySprite && KitPartsOf(ClassOfSprite(t_abilitySprite)))
         kit = PartKit(t_abilitySprite, rules, cls);
+    // The kit-limit redirect before this hook saw the CRE kit only: a part kit on a KITLIST row past the engine's 256
+    // CLAB slots would make the engine read past its array (kit_limit.h).
+    if (const void* table = KitLimitClassAbilityTable(rules, cls, kit))
+        return table;
     return engine(rules, cls, kit);
 }
 

@@ -24,6 +24,12 @@ direct calls on both builds; no tail jump, no pointer to the function in data), 
 | no 0x4000 flag, row 0, row ≤ 256, row past KITLIST, KITLIST `CLASS` ≠ class | the engine's own answer |
 | otherwise | IEX's CLAB table for that row |
 
+Multiclass part kits (docs/MULTICLASS.md, "Kits"): the kit of a part kept in LOCALS `IEXMCKIT2` / `IEXMCKIT3` is
+swapped in after this redirect, by the multiclass hook further down the same call; that hook asks the same rule for
+the part's kit (`KitLimitClassAbilityTable`). Up to IEX 0.6.11 a part kit past row 256 went straight to the engine,
+which read past its array: no class abilities for that part (tested: Fighter/Mage and IEX Fighter/Sorcerer with
+KitLimitTest's KLT260, KITLIST row 301, as the fighter part: no innate from its CLAB before, levels 1-6 after).
+
 IEX's table is a `C2DArray` built as the engine's constructor builds its own (0x38 bytes, empty CString default),
 filled on first use by the engine's `C2DArray::Load` from KITLIST's `ABILITIES` column, and kept for the session
 (the engine never frees its own either). A missing CLAB or `*` gives an empty table, as for rows ≤ 256. IEX.log

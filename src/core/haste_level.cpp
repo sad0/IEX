@@ -6,6 +6,7 @@
 #include "haste_level.h"
 
 #include "engine_types.h"
+#include "game_files.h"
 #include "haste_rules.h"
 #include "iex_core.h"
 #include "log.h"
@@ -85,10 +86,8 @@ void AddDefaults()
 
 bool LoadTable()
 {
-    std::FILE* f = nullptr;
-    for (const char* name : {"override/IEXHASTE.2DA", "override/iexhaste.2da"})
-        if ((f = std::fopen(name, "rb")) != nullptr)
-            break;
+    // Game folder, any case (not the working directory: the game may be started from elsewhere).
+    std::FILE* f = std::fopen(GameFile("override/IEXHASTE.2DA").c_str(), "rb");
     if (!f)
         return false;
     std::string text;

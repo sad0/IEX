@@ -105,6 +105,27 @@ An IEX class is never dual-classed: the engine treats an unknown ID as one activ
 | secret door detection | the rogue row if any part is a rogue, else warrior / priest, else wizard |
 | object filters (`MAGE_ALL`, `FIGHTER_ALL`... 202 to 209) | match when a part belongs to the group (MAGE_ALL includes sorcerer, FIGHTER_ALL monk, DRUID_ALL shaman) |
 
+### Class tests in dialogues
+
+Game and mod dialogues test the protagonist's class against single classes and the engine's ten multiclasses, often
+with no reply for any other class. GAELAN.DLG state 70 (end of chapter 1: "Very well, I'll be back with the money")
+lists FIGHTER, FIGHTER_MAGE... THIEF, MAGE, CLERIC, PALADIN, RANGER, BARD, DRUID and nothing else, so an IEX
+Fighter/Sorcerer got "NO VALID REPLIES OR LINKS" and stayed in chapter 1 (issue IEX #10, twicetested).
+
+When a dialogue state has replies and none of them holds, IEX shows that state once more with class tests by parts
+(`CGameDialogEntry::Display` hook, `MatchesClassByParts`): there a single class or an engine multiclass (CLASS.IDS 1
+to 21) matches an IEX class that has each of its classes as a part, with the engine's own stand-ins (MAGE takes a
+sorcerer, FIGHTER a monk, DRUID a shaman). The engine then chooses as it always does: replies with text are all
+listed, and of several text-less replies (GAELAN.DLG 70) it keeps the last one that holds as the Continue button. So
+the Fighter/Sorcerer matches Gaelan's FIGHTER and MAGE replies, gets the MAGE line (the later one) and chapter 2
+starts. A state with at least one valid reply is shown as the engine shows it, and creatures of the game's own classes
+never see a difference. Scripts (BCS) and the choice of a dialogue's first state are not changed: a script block that
+does not match just does not run, it blocks nothing.
+
+The hook is installed with the multiclass module, on its own: if the engine build differs, the log says
+"dialogue fallback off" and dialogues stay as the engine shows them. Reply::Hold on Windows (0x197580) comes from the
+decompilation; IEX checks it against Display's own calls before writing anything.
+
 ### Class tables (virtual rows)
 
 Engine tables keyed by class name (THIEFSKL, CLASTHAC, NUMWSLOT, PROFSMAX, STRTGOLD, CLSRCREQ, ALIGNMNT, CLSWPBON...)

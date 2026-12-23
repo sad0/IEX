@@ -4,6 +4,24 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- **EEex_MatchObject and EEex_MatchObjectEx work** (Linux + Windows; IEX issue #4, reported by Endarire). Before,
+  IEX only added their lines to ACTION.IDS / TRIGGER.IDS / OBJECT.IDS: the trigger was always false and the
+  `EEex_MatchObject` object named nobody. Now `EEex_MatchObject("chunk")` and
+  `EEex_MatchObjectEx("chunk", nth, range, flags)` (trigger 0x4110 and action 473) run the Lua chunk once per
+  creature of the area with the global `EEex_MatchObject` set to it, and keep the nth nearest match (from 0; the
+  farthest first with FARTHEST); the caller's `EEex_MatchObject` object then names it, in later script rounds too.
+  Range 0 = the caller's visual range, -1 = the whole area; distances as the game's own range searches measure them.
+  Line of sight is needed unless IGNORE_LOS; invisible creatures only with IGNORE_INVISIBLE / MATCH_INVISIBLE or
+  when the caller sees invisible; dead ones only with MATCH_DEAD (corpses too, which lie in the area's back list). IEX installs `X-MATOBJ.IDS` (the 10 flags) and the
+  `EEex_MatchObjectEx` IDS lines; Lua `EEex_MatchObjectFlags`. Behaviour observed on EEex 1.3.1 in game (black box)
+  and from Bubb's public description; tried in game on BG2EE 2.7.3 (Linux and the Windows build under Wine): 28/28
+  steps as EEex. Not checked against EEex: MATCH_NON_SPRITES, the backlist flags, IGNORE_LOS behind a wall.
+- **`EEex_Opcode_Hook_OnAfterSwingCheckedOp248(sourceSprite, targetSprite, bBlocked)`** (Linux + Windows; IEX issue
+  #4): IEX calls it once per melee blow that hits, after the damage and the opcode 248 on-hit effects, or with
+  bBlocked = true when the target's opcode 120 stopped the blow. The damage is sent but not yet applied when it runs
+  (the target's hit points are still the ones before the blow). Mods replace or chain it: StickLuaFunctions' melee
+  attack listeners now run under IEX.
+
 - **The last three EEex modules: Scale, Hotkey and Invisibility** (IEX issue #4, reported by Endarire). IEX now
   has all eight modules of EEex 1.3.1. A module is on when the Modules tab of the options screen (EEex.ini) turns
   it on, or when its line in `override/EEex_Modules.lua` says true: IEX installs that file (all off) when there is
@@ -167,6 +185,34 @@ New:
   level tabs of the wizard and priest books, groundwork for extra spell levels. docs/SPELL_PAGES.md
 
 Fixed:
+
+- **Dialogues that test the protagonist's class no longer stop an IEX multiclass** (Windows + Linux; IEX issue #10,
+  reported by twicetested). Gaelan Bayle's "Very well, I'll be back with the money" ended in "No valid replies or
+  links" for an IEX Fighter/Sorcerer and chapter 2 never started: the state only lists the game's own classes. When
+  no reply of a dialogue state is valid, IEX now tests the IEX class by its parts there (a Fighter/Sorcerer counts as
+  FIGHTER, MAGE or FIGHTER_MAGE) and the engine picks among the matching replies as usual (of several text-less
+  replies it keeps the last: Gaelan gives a Fighter/Sorcerer his MAGE line). Every dialogue of the game and of mods is
+  covered; states with a valid reply and the game's own classes are unchanged. Twicetested's `gaelan_fix.d` is no
+  longer needed. docs/MULTICLASS.md
+- **Native Linux: `iex-launch.sh` starts the game from any IEX folder and from paths with spaces** (IEX-releases #6,
+  reported by MajesticSloth, Bazzite, Steam). Run from `IEX/bin/linux64/` it looked for the game next to itself; it
+  now finds `BaldursGateII` in its own folder or a folder above. In a path with spaces (Steam's
+  `Baldur's Gate II Enhanced Edition`) the loader split `LD_PRELOAD` and libiex.so never loaded; the script now
+  preloads it through a link in `~/.cache/IEX/` (or `/tmp`). It also works as a Steam launch option:
+  `"/path/to/game/iex-launch.sh" %command%`.
+- **Native Linux: IEX finds its files whatever their case** (case-sensitive btrfs / ext4): the `IEX/` folder and its
+  `engine/` descriptions and Lua files, and `override/IEXHASTE.2DA`, `STATS.IDS`, `X-STATS.2DA`,
+  `EEex_Modules.lua`, `M_BGREDX.lua`, `EEex.ini`, `InfinityLoader.ini`, in any case, as the game itself does.
+  Override tables are read from the game folder, no longer from the working directory.
+- **Native Linux: when IEX stays inactive it says so on the terminal**, with the game's build id (`[IEX] ... IEX
+  stays inactive`), and prints `[IEX] <version> active` when it starts. Before, the only sign was in `IEX.log`
+  while every EEex mod failed on `EEex_*` nil values.
+
+- **Class abilities of a multiclass part kit past KITLIST row 256** (Windows + Linux): with many kit mods
+  installed, a kit of a Fighter/Mage, Fighter/Sorcerer... part kept in LOCALS (IEXMCKIT2 / IEXMCKIT3, every kit but
+  the wizard part's) whose KITLIST row is above 256 gave that part no class abilities from its CLAB at creation and
+  level-up: the multiclass hook handed it to the engine after the Unlimited Kits redirect had already looked at the
+  creature's other kit. It now gets the same IEX CLAB table as a single-class kit on that row. docs/KIT_LIMIT.md
 
 - **Extended stats without an X-STATS.2DA row** (Windows + Linux): every STATS.IDS id from 203 on is now an
   extended stat (opcode 401, EEex_GetActorStat, CheckStat), with or without an X-STATS.2DA row; without one it has no

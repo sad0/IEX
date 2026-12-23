@@ -106,8 +106,10 @@ struct Offsets {
 struct Counters {
     std::uint64_t noDec = 0, protection = 0, surgeForced = 0, surgeQuiet = 0, usability = 0, splprotSwap = 0,
                   staticCharge = 0, bypass101 = 0, meleeBypass = 0, rangedBypass = 0, roundReads = 0, roundLast = 0,
-                  usabilityText = 0;
+                  usabilityText = 0, afterSwing = 0, afterSwingBlocked = 0;
 } g_n;
+
+lua_State* g_L = nullptr;
 
 Word Game()
 {
@@ -488,11 +490,58 @@ void SendBypassEffects(Word attacker, Word target, std::uint32_t op)
 
 Word g_meleeOnList = 0, g_rangedOnList = 0, g_rangedOnList2 = 0;
 
+// EEex_Opcode_Hook_OnAfterSwingCheckedOp248(sourceSprite, targetSprite, bBlocked): a Lua global that mods replace
+// (StickLuaFunctions chains it for its "melee attack hit" listeners). Called once per melee blow that hit, after
+// Swing has sent the damage and the on-hit effects (the opcode 248 list), or with bBlocked = true when the target's
+// opcode 120 stopped the blow. The melee opcode 120 check is only reached on a hit, so it marks the moment; the call
+// itself waits for the end of the Swing tick (AfterSwingTick, native_stick.cpp) so that it follows every message
+// Swing sends, as the name says.
+struct AfterSwing {
+    Word attacker = 0, target = 0;
+    bool blocked = false, pending = false;
+};
+thread_local AfterSwing g_afterSwing;
+constexpr const char* kAfterSwingHook = "EEex_Opcode_Hook_OnAfterSwingCheckedOp248";
+
+void CallAfterSwingHook(Word attacker, Word target, bool blocked)
+{
+    ++g_n.afterSwing;
+    if (blocked)
+        ++g_n.afterSwingBlocked;
+    if (!g_L)
+        return;
+    lua_State* L = g_L;
+    const int top = lua.gettop(L);
+    lua.getglobal(L, kAfterSwingHook);
+    if (lua.type(L, -1) != LUA_TFUNCTION) {
+        lua.settop(L, top);
+        return;
+    }
+    static const TypeDesc* sprite = engineTypes.Get("CGameSprite");
+    PushObject(L, attacker, sprite);
+    PushObject(L, target, sprite);
+    lua.pushboolean(L, blocked ? 1 : 0);
+    if (lua.pcallk(L, 3, 0, 0, 0, nullptr) != 0) {
+        const char* err = lua.tolstring(L, -1, nullptr);
+        Log("Lua error in %s: %s", kAfterSwingHook, err ? err : "(unknown)");
+    }
+    lua.settop(L, top);
+}
+
+void NoteMeleeBlow(Word attacker, Word target, bool blocked)
+{
+    if (!attacker || !target)  // no Swing context (native_stick's Swing hook is missing): no call
+        return;
+    g_afterSwing = {attacker, target, blocked, true};
+}
+
 Word HookMeleeImmune(Word immunities, Word weapon)
 {
     const Word r = reinterpret_cast<Word (*)(Word, Word)>(g_meleeOnList)(immunities, weapon);
-    if (static_cast<std::uint32_t>(r) != 0)
+    const bool blocked = static_cast<std::uint32_t>(r) != 0;
+    if (blocked)
         SendBypassEffects(CurrentSwingAttacker(), CurrentSwingTarget(), 248);
+    NoteMeleeBlow(CurrentSwingAttacker(), CurrentSwingTarget(), blocked);
     return r;
 }
 
@@ -613,13 +662,14 @@ bool HookOneSite(const char* siteConst, const char* target, const void* replacem
 
 int LuaInfo(lua_State* L)
 {
-    lua.createtable(L, 0, 13);
+    lua.createtable(L, 0, 15);
     const std::pair<const char*, std::uint64_t> fields[] = {
         {"noDec", g_n.noDec},           {"protection", g_n.protection}, {"surgeForced", g_n.surgeForced},
         {"surgeQuiet", g_n.surgeQuiet}, {"usability", g_n.usability},   {"splprotSwap", g_n.splprotSwap},
         {"staticCharge", g_n.staticCharge}, {"bypass101", g_n.bypass101}, {"meleeBypass", g_n.meleeBypass},
         {"rangedBypass", g_n.rangedBypass}, {"roundReads", g_n.roundReads}, {"roundLast", g_n.roundLast},
-        {"usabilityText", g_n.usabilityText}};
+        {"usabilityText", g_n.usabilityText}, {"afterSwing", g_n.afterSwing},
+        {"afterSwingBlocked", g_n.afterSwingBlocked}};
     for (const auto& f : fields) {
         lua.pushinteger(L, static_cast<lua_Integer>(f.second));
         lua.setfield(L, -2, f.first);
@@ -808,8 +858,18 @@ void InstallEeexOpcodes()
         usability, textSites, op101 ? "on" : "off", surge, quietText ? "on" : "off", quietVef ? "on" : "off", hitSites);
 }
 
+void AfterSwingTick()
+{
+    if (!g_afterSwing.pending)
+        return;
+    const AfterSwing a = g_afterSwing;
+    g_afterSwing = {};
+    CallAfterSwingHook(a.attacker, a.target, a.blocked);
+}
+
 void OpenLuaEeexOpcodes(lua_State* L)
 {
+    g_L = L;
     lua.pushcclosure(L, LuaInfo, 0);
     lua.setglobal(L, "IEX_EeexOpcodeInfo");
     lua.pushcclosure(L, LuaTestItemUsable, 0);

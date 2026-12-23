@@ -1,5 +1,5 @@
-// libiex.so entry: loaded into the game process through LD_PRELOAD (Steam launch option:
-//   LD_PRELOAD="$PWD/libiex.so:$LD_PRELOAD" %command%).
+// libiex.so entry: loaded into the game process through LD_PRELOAD by iex-launch.sh (Steam launch option:
+//   "/path/to/game/iex-launch.sh" %command%; LD_PRELOAD cannot hold a path with spaces, the script handles it).
 #include "iex_core.h"
 
 #include <elf.h>

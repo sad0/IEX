@@ -459,6 +459,9 @@ field m_startedSwing 0x4ca0 i32
 field m_useDerivedStats 0x4ea4 i32
 field m_bAllowEffectListCall 0x4ea4 i32
 field m_bInvisible 0x3f73 u8
+field m_active 0x3bf4 i32
+field m_activeAI 0x3bf8 i32
+field m_activeImprisonment 0x3bfc i32
 field m_pLocalVariables 0x4eb8 ptr:CVariableHash
 field m_contingencyCountdown 0x5040 i32
 field m_persistantEffects 0x4a50 list:CPersistantEffect
@@ -2227,6 +2230,7 @@ symbol _ZN16CBaldurProjector9PlayMovieERK7CResRef 0x14bce0
 symbol _ZN16CContingencyList8ClearAllEv 0x14dec0
 symbol _ZN16CContingencyListaSERKS_ 0x14db70
 symbol _ZN16CGameDialogEntry7DisplayEP11CGameSpritejii7CResRef 0x195fd0
+symbol _ZN16CGameDialogReply4HoldEP11CGameSprite 0x197580
 symbol _ZN16CGameEffectDeath11ApplyEffectEP11CGameSprite 0x1ae9b0
 symbol _ZN16CGameEffectDeath13DisplayStringEP11CGameSprite 0x1e3f00
 symbol _ZN16CGameEffectDeath13OnAddSpecificEP11CGameSprite 0x1e5a60

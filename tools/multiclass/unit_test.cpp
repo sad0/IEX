@@ -276,6 +276,23 @@ static void TestSprite()
     CHECK(MatchesClassGroup(MakeRow({kMonk, kMage}), kFighterAll));
     CHECK(!MatchesClassGroup(MakeRow({kPaladin, kMage}), kFighterAll));
     CHECK(MatchesClassGroup(MakeRow({kShaman, kThief}), kDruidAll));
+    // Dialogue fallback (issue IEX #10, GAELAN.DLG 70): a single class or an engine multiclass by the parts.
+    CHECK(MatchesClassByParts(MakeRow({kFighter, kSorcerer}), kFighter));
+    CHECK(MatchesClassByParts(MakeRow({kFighter, kSorcerer}), kMage));        // MAGE takes a sorcerer part
+    CHECK(MatchesClassByParts(MakeRow({kFighter, kSorcerer}), kSorcerer));
+    CHECK(MatchesClassByParts(MakeRow({kFighter, kSorcerer}), 7));            // FIGHTER_MAGE, the sorcerer as mage
+    CHECK(!MatchesClassByParts(MakeRow({kFighter, kSorcerer}), kThief));
+    CHECK(!MatchesClassByParts(MakeRow({kFighter, kSorcerer}), 9));
+    CHECK(MatchesClassByParts(MakeRow({kMonk, kThief}), kFighter));          // FIGHTER takes a monk part
+    CHECK(MatchesClassByParts(MakeRow({kMonk, kThief}), 9));                 // FIGHTER_THIEF, the monk as fighter
+    CHECK(!MatchesClassByParts(MakeRow({kMonk, kMage}), 9));
+    CHECK(MatchesClassByParts(MakeRow({kShaman, kRanger}), kDruid));
+    CHECK(MatchesClassByParts(MakeRow({kCleric, kRanger, kThief}), 18));     // CLERIC_RANGER
+    CHECK(MatchesClassByParts(MakeRow({kFighter, kMage, kCleric}), 17));
+    CHECK(MatchesClassByParts(MakeRow({kPaladin, kMage}), kPaladin));
+    CHECK(!MatchesClassByParts(MakeRow({kPaladin, kMage}), kFighter));       // as the engine: a paladin is no FIGHTER
+    CHECK(!MatchesClassByParts(MakeRow({kFighter, kSorcerer}), kMageAll));   // groups stay MatchesClassGroup's
+    CHECK(!MatchesClassByParts(MakeRow({kFighter, kSorcerer}), 30));         // another IEX class never
     CHECK(SecretDoorRow(MakeRow({kPaladin, kRanger})) == DoorRow::WarriorPriest);
     CHECK(SecretDoorRow(MakeRow({kMage, kSorcerer})) == DoorRow::Wizard);
     CHECK(SecretDoorRow(MakeRow({kRanger, kMonk})) == DoorRow::Rogue);

@@ -72,6 +72,8 @@ struct HookTarget {
 void CoreTargets(std::vector<HookTarget>& out);
 void RulesTargets(std::vector<HookTarget>& out);
 void SpriteTargets(std::vector<HookTarget>& out);
+// Dialogue states with no valid reply: Class() tests by parts (multiclass_sprite.cpp, issue #10).
+void InstallDialogFallback();
 void KitTargets(std::vector<HookTarget>& out);
 void TableTargets(std::vector<HookTarget>& out);
 void CreationTargets(std::vector<HookTarget>& out);

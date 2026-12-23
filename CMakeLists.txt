@@ -76,6 +76,7 @@ set(IEX_CORE_SOURCES
     src/core/metamagic.cpp
     src/core/haste_level.cpp
     src/core/hook_points.cpp
+    src/core/game_files.cpp
 )
 
 if(WIN32)
@@ -140,6 +141,9 @@ if(IEX_BUILD_TESTS)
     add_executable(modules_rules_test tools/modulestest/modules_rules_test.cpp)
     target_include_directories(modules_rules_test PRIVATE src/core)
     add_test(NAME modules_rules COMMAND modules_rules_test)
+    add_executable(game_files_test tools/gamefilestest/game_files_test.cpp src/core/game_files.cpp)
+    target_include_directories(game_files_test PRIVATE src/core)
+    add_test(NAME game_files COMMAND game_files_test)
     add_executable(bit_ops_test tools/bittest/bit_ops_test.cpp)
     target_include_directories(bit_ops_test PRIVATE src/core)
     add_test(NAME bit_ops COMMAND bit_ops_test)
@@ -159,6 +163,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME module_popups COMMAND ${IEX_LUA_EXE} tools/popuptest/test_popups.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME modules_scale_hotkey_invis COMMAND ${IEX_LUA_EXE} tools/modulestest/test_modules.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME eeex_matchobject COMMAND ${IEX_LUA_EXE} tools/matchobjtest/test_matchobject.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME sa_cleave_router COMMAND ${IEX_LUA_EXE} tools/safeats/test_cleave_router.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

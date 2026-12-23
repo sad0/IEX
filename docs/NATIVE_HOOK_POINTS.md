@@ -137,7 +137,7 @@ Corpus: 839 patch requests (819 shipped) from 8 mods, 738 distinct Windows addre
 | `actionButtonL` | ui | native | 6 | 1 | stick-lua-functions | CInfButtonArray::OnLButtonPressed (0x2635e0 / 0x2d4580) | CInfButtonArray::OnLButtonPressed(index) |
 | `casterSchoolSpell` | save | native | 6 | 1 | stick-lua-functions | CSpell::GetAbilityEffect (0x24ee30 / 0x2b9be0) | CSpell::GetAbilityEffect: caster school (save penalty) |
 | `casterSchoolItem` | save | native | 6 | 1 | stick-lua-functions | CItem::GetAbilityEffect (0x1fb410 / 0x2329d0) | CItem::GetAbilityEffect: caster school (save penalty) |
-| `afterSwingOp248` | swing | todo | 6 | 0 | stick-lua-functions | - | EEex Lua hook EEex_Opcode_Hook_OnAfterSwingCheckedOp248 (Lua override, no patch) |
+| `afterSwingOp248` | swing | done | 6 | 0 | stick-lua-functions | - | EEex Lua hook EEex_Opcode_Hook_OnAfterSwingCheckedOp248 (Lua override, no patch) |
 | `pathAttackSpacing` | path | todo | 5 | 5 | pathfinding-redux | FUN_140388d40 (0x388d40 / -); FUN_140389710 (0x389710 / -) | Pathfinding Redux attack spacing: approach slots in Attack / AttackReevaluate |
 | `targetSchool` | save | native | 5 | 1 | stick-lua-functions | CGameEffect::CheckSave (0x1cd330 / 0x1d2cb0) | CGameEffect::CheckSave: target school (save bonus) |
 | `unidentifiedIcon` | item | todo | 4 | 0 | chriz-bg-modpack | - | CItem icon / ground icon / PushToLua resref of an unidentified item |

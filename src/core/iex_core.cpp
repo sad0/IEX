@@ -1,4 +1,5 @@
 #include "iex_core.h"
+#include "game_files.h"
 #include "actionbar.h"
 #include "lua_ini.h"
 
@@ -126,7 +127,7 @@ int LuaRunFile(lua_State* L)
     if (!name)
         LuaError(L, "IEX_RunFile: file name expected");
     const std::string chunk = std::string("@") + name;
-    lua.pushboolean(L, RunFile(L, g_gameDir + "/IEX/" + name, chunk.c_str()));
+    lua.pushboolean(L, RunFile(L, ResolvePathNoCase(g_gameDir, std::string("IEX/") + name), chunk.c_str()));
     return 1;
 }
 
@@ -191,7 +192,7 @@ int LuaWriteFile(lua_State* L)
     const std::string n = name ? name : "";
     if (n.empty() || n.find_first_of("/\\") != std::string::npos || n.find("..") != std::string::npos || !text)
         LuaError(L, "IEX_WriteFile: plain file name and text expected");
-    std::ofstream out(g_gameDir + "/IEX/" + n, std::ios::binary | std::ios::trunc);
+    std::ofstream out(ResolvePathNoCase(g_gameDir, "IEX") + "/" + n, std::ios::binary | std::ios::trunc);
     out.write(text, static_cast<std::streamsize>(len));
     lua.pushboolean(L, out.good());
     return 1;
@@ -245,7 +246,7 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaMulticlass(L);
     OpenLuaSpellLevels(L);  // after multiclass: chains onto its CGameSprite::Rest hooks
     OpenLuaHdTiles(L);
-    if (RunFile(L, g_gameDir + "/IEX/IEX_Main.lua", "@IEX_Main.lua"))
+    if (RunFile(L, ResolvePathNoCase(g_gameDir, "IEX/IEX_Main.lua"), "@IEX_Main.lua"))
         Log("IEX_Main.lua done");
     SetEventLuaState(L);
 }
@@ -326,7 +327,7 @@ std::string FindDescription(const HostInfo& host)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(fs::u8path(g_gameDir + "/IEX/engine"), ec)) {
+    for (const auto& entry : fs::directory_iterator(fs::u8path(ResolvePathNoCase(g_gameDir, "IEX/engine")), ec)) {
         if (entry.path().extension() != ".iexd")
             continue;
         const std::string path = entry.path().u8string();
@@ -379,11 +380,21 @@ void Startup(const HostInfo& host)
     const std::string description = FindDescription(host);
     if (description.empty()) {
         Log("No engine description for this game build in IEX/engine, IEX stays inactive");
+        if (std::string(host.platform) == "linux64") {
+            // Also on the terminal: without it, a native Linux player only sees mods fail on EEex_* nil values.
+            Log("Game build id: %s (folder searched: %s)", host.buildId,
+                ResolvePathNoCase(g_gameDir, "IEX/engine").c_str());
+            std::fprintf(stderr,
+                "[IEX] %s: no engine description for this game build (build id %s) in %s/IEX/engine: IEX stays "
+                "inactive. See IEX.log.\n",
+                kVersion, host.buildId, g_gameDir.c_str());
+        }
         return;
     }
     Log("Engine description: %s", description.c_str());
     if (!engineTypes.Load(description) || !ResolveLuaApi()) {
         Log("Engine description unusable, IEX stays inactive");
+        std::fprintf(stderr, "[IEX] %s: engine description unusable, IEX stays inactive. See IEX.log.\n", kVersion);
         return;
     }
     if (!HookAllCallsOf(kNewState, reinterpret_cast<const void*>(&HookNewState)) ||
@@ -416,6 +427,8 @@ void Startup(const HostInfo& host)
     InstallHdTileHooks();
     InstallEngineFixes();
     InstallMarshalHooks();
+    if (std::string(host.platform) == "linux64")
+        std::fprintf(stderr, "[IEX] %s active (%s). Log: %s/IEX.log\n", kVersion, description.c_str(), g_gameDir.c_str());
 }
 
 } // namespace iex

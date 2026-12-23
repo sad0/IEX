@@ -87,6 +87,23 @@ bool SetImageCodeWritable(bool writable)
     return ok;
 }
 
+std::vector<std::pair<std::uintptr_t, std::uintptr_t>> ImageCodeRanges()
+{
+    std::vector<std::pair<std::uintptr_t, std::uintptr_t>> out;
+    const auto base = reinterpret_cast<std::uint8_t*>(GetModuleHandleW(nullptr));
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE))
+            continue;
+        const DWORD size = section->Misc.VirtualSize ? section->Misc.VirtualSize : section->SizeOfRawData;
+        const auto start = reinterpret_cast<std::uintptr_t>(base + section->VirtualAddress);
+        out.emplace_back(start, start + size);
+    }
+    return out;
+}
+
 bool MemoryReadable(std::uintptr_t, std::size_t)
 {
     return true;  // as EEex: a bad address crashes (every address SadoEE / EEex mods probe is mapped on Windows)
