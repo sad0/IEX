@@ -152,9 +152,17 @@ objects[6] = sprite({})
 check(IEX_FreeDual_Prepare(6, 2, 6) == 70 and objects[6].locals.IEXMCKIT2 == 0, 'Prepare: no pick -> 0')
 
 -- milestone (c): bard, sorcerer, shaman for a true neutral fighter; a mage gets neither bard nor shaman
-local function ids(list) local r = {} for _, t in ipairs(list) do r[#r + 1] = t.id end return table.concat(r, ',') end
+local function ids(list) local r = {} for _, t in ipairs(list) do r[#r + 1] = t.id end table.sort(r) return table.concat(r, ',') end
 check(ids(IEX_FreeDual_List(sprite({ align = 0x22 }))) == '5,19,21', 'TN fighter: bard, sorcerer, shaman')
 check(ids(IEX_FreeDual_List(sprite({ align = 0x22, class = 1 }))) == '5,21', 'TN mage: bard and shaman (no sorcerer)')
+-- IEX #12 follow-up: the engine's six classes also get each other when the pair has an IEX class (ranger -> mage)
+table.insert(classes, { name = 'MAGE_RANGER', id = 34, sub = { 1, 12 } })
+table.insert(classes, { name = 'THIEF_RANGER', id = 35, sub = { 4, 12 } })
+check(ids(IEX_FreeDual_List(sprite({ align = 0x22, class = 12 }))) == '1', 'TN ranger: mage (IEX class; thief has no row in the test ALIGNMNT, so no alignment allows it)')
+check(IEX_FreeDual_ClassFor(12, 1) == 34, 'ClassFor: ranger -> mage = MAGE_RANGER')
+objects[13] = sprite({ class = 12, align = 0x22 })
+check(IEX_FreeDual_Prepare(13, 12, 1) == 34 and objects[13].locals.IEXDUAL == 12, 'Prepare: ranger -> mage')
+check(IEX_FreeDual_Prepare(13, 2, 3) == 0, 'Prepare: fighter -> cleric stays the engine\'s (no IEX class)')
 objects[7] = sprite({ align = 0x22, class = 1 })
 check(IEX_FreeDual_Prepare(7, 1, 5) == 53, 'Prepare: mage -> bard (MAGE_BARD)')
 objects[8] = sprite({ align = 0x22 })
@@ -191,7 +199,7 @@ check(IEX_FreeDual_SaveBook(10) == 0, 'SaveBook: empty book, nothing kept')
 
 -- milestone (d): paladin, monk, bard, sorcerer, shaman as the old class
 check(ids(IEX_FreeDual_List(sprite({ class = 6 }))) == '2', 'L_G paladin 7: fighter (FIGHTER_PALADIN)')
-check(ids(IEX_FreeDual_List(sprite({ class = 5, align = 0x22 }))) == '2,1', 'TN bard: fighter and mage')
+check(ids(IEX_FreeDual_List(sprite({ class = 5, align = 0x22 }))) == '1,2', 'TN bard: fighter and mage')
 objects[103] = sprite({ class = 6 })
 check(IEX_FreeDual_HasTarget(3) == true, 'button: paladin 7 has a target')
 objects[11] = sprite({ class = 6 })

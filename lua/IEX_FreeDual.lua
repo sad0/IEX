@@ -24,17 +24,17 @@ local BASE = { { id = 2, row = 'FIGHTER' }, { id = 6, row = 'PALADIN' }, { id = 
 	{ id = 19, row = 'SORCERER' }, { id = 20, row = 'MONK' }, { id = 4, row = 'THIEF' }, { id = 5, row = 'BARD' } }
 local ROW = {}
 for _, b in ipairs(BASE) do ROW[b.id] = b.row end
--- Milestones (a)-(c): the six classes the engine dual-classes from (MakeDualClass, DUAL_CLASS_SUBCLASSES) get the five
--- classes it never offers. Milestone (d): paladin, monk, bard, sorcerer and shaman dual-class too, into any base
--- class that has an IEX class with them (the engine offers them nothing: DUALCLAS has only zeros on their rows).
-local ENGINE_SOURCES = { [1] = true, [2] = true, [3] = true, [4] = true, [11] = true, [12] = true }
-local EXTRA = { { id = 6, row = 'PALADIN' }, { id = 20, row = 'MONK' }, { id = 5, row = 'BARD' },
-	{ id = 19, row = 'SORCERER' }, { id = 21, row = 'SHAMAN' } }
+-- Every base class may dual-class into any other base class that has an IEX class with it (IEXMULTI.2DA). The engine
+-- lists the pairs of its own multiclasses itself (DUALCLAS.2DA, MakeDualClass): fighter -> cleric / mage / thief /
+-- druid, ranger -> cleric... (no IEX class: pairRow is nil, the engine keeps them). IEX adds the rest: the five
+-- classes the engine never offers (paladin, monk, bard, sorcerer, shaman; milestones a-c), those five as the old
+-- class (milestone d, DUALCLAS has only zeros on their rows), and the pairs of the six engine classes that have no
+-- game multiclass (ranger -> mage / thief / druid, druid -> mage / thief, mage -> druid / ranger...; IEX issue #12
+-- follow-up: until 0.6.12 a ranger got only the five).
 local SOURCES = ROW
 
 -- Targets IEX may offer class `old`: { {id, row}, ... }.
 local function targetsFor(old)
-	if ENGINE_SOURCES[old] then return EXTRA end
 	local out = {}
 	for _, b in ipairs(BASE) do if b.id ~= old then out[#out + 1] = b end end
 	return out

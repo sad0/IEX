@@ -186,6 +186,31 @@ New:
 
 Fixed:
 
+- **The Attack Info module shows the game's real chance to hit** (Windows + Linux; IEX issue #11, reported by
+  yoshi). The popup only took the base THAC0 and the weapon's own bonus: an archer with THAC0 4 on the record screen
+  showed 60% against AC 5 instead of 95%. It now asks the same native calculation as `EEex.GetWeaponHitChance`, which
+  counts the d20 faces that hit with every term the engine's attack roll uses: launcher and ammo bonuses,
+  proficiency, STR / DEX, melee / missile bonuses, fighting style and two-weapon penalties, racial and kit bonuses,
+  THAC0 effects, luck, the AC modifier for the damage type, invisibility, range, hated race, attack of opportunity,
+  creature-type bonuses and protections, critical hit / miss ranges. The off-hand column appears only when the
+  creature really makes an off-hand attack (no more off-hand chance for a shield-less single weapon or a weapon the
+  game ignores in the off hand), the reversed popup (the creature against the party) shows its off hand too, and a
+  weapon the target is immune to shows "Immune". Host test `module_attack_info`.
+- **OlvynSpells' spells show up for IEX multiclasses and free dual classes** (Windows + Linux, Lua only; IEX issue
+  #12, reported by Cassius Jonus). With OlvynSpells, a Mage/Ranger, Mage/Monk or any class with a sorcerer part saw
+  none of Olvyn's spells on the spell screens (creation, level up) and could not write their scrolls. Olvyn's
+  ClassSpellTool lists the game's classes only (CLASS.IDS) for each spell. IEX now adds to each list every IEX class
+  of the game that has a part in it (Mage/Ranger: wizard and ranger spells; Fighter/Sorcerer: what a sorcerer gets),
+  and, on the free dual-class spell panel, the creature's class when the class picked has a part in it (ranger into
+  mage, thief into druid, monk into shaman...). Covers every mod that ships a copy of the tool (they share
+  M_MEEXSP.LUA: Morpheus562's Kitpack, Skills and Abilities, Tactics Remix...). The mods' files and the game's own
+  classes are unchanged. docs/CLASS_SPELL_TOOL.md
+- **Free Dual Class: the game's six dual-class sources now reach each other too** (Windows + Linux, Lua only; found
+  while testing IEX issue #12). A ranger could dual-class only into cleric (the game's pair) and the five classes the
+  game never offers: ranger -> mage, thief or druid, druid -> mage or thief, mage -> druid or ranger and the other
+  pairs of fighter, cleric, mage, thief, druid and ranger without a game multiclass were missing, though their IEX
+  class exists. Option off by default, as before.
+
 - **Dialogues that test the protagonist's class no longer stop an IEX multiclass** (Windows + Linux; IEX issue #10,
   reported by twicetested). Gaelan Bayle's "Very well, I'll be back with the money" ended in "No valid replies or
   links" for an IEX Fighter/Sorcerer and chapter 2 never started: the state only lists the game's own classes. When

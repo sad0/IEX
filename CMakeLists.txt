@@ -162,6 +162,8 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME module_popups COMMAND ${IEX_LUA_EXE} tools/popuptest/test_popups.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME module_attack_info COMMAND ${IEX_LUA_EXE} tools/attackinfotest/test_attack_info.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME modules_scale_hotkey_invis COMMAND ${IEX_LUA_EXE} tools/modulestest/test_modules.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME eeex_matchobject COMMAND ${IEX_LUA_EXE} tools/matchobjtest/test_matchobject.lua
@@ -171,6 +173,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME free_kits COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_kits.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_dual COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_dual.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME class_spell_tool COMMAND ${IEX_LUA_EXE} tools/classspelltool/test_classspelltool.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME projectile_mutators COMMAND ${IEX_LUA_EXE} tools/projectile/test_projectile.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

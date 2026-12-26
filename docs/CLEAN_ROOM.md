@@ -46,3 +46,9 @@ names come from Bubb's public forum description (Beamdog forums, May 2022), the 
 EEex_MatchObjectFlags read in game on EEex 1.3.1 (an observed Lua result). EEex's own X-MATOBJ.IDS was not opened.
 The search's behaviour comes from black-box runs on EEex 1.3.1 (tools on the maintainer's machine:
 _tests/iex-matchobject/findings.md) and the opcode 248 after-swing hook's call shape from StickLuaFunctions' own code.
+
+2026-12-26 (IEX issue #11, Attack Info): before reading this file, the session cloned Bubb13/EEex and opened about
+75 lines of its B3AttackInfo.lua (the Lua wrapper that asks a native hit-chance helper). Nothing was taken from it:
+the clone was deleted right away, and the fix calls IEX's own IEX_Sprite_WeaponHitChance (src/core/sa_feats.cpp,
+written 2026-12-12 from our own reverse engineering of CGameSprite::Hit). The fix's terms come from the same work
+(CGameSprite::Hit, CGameSprite::CheckCombatStatsWeapon / CheckCombatStats).

@@ -407,49 +407,56 @@ function IEXAtk_Title() return AI.title or '' end
 function IEXAtk_Point() return optValue(AI.font, 11) end
 function IEXAtk_Cell(r, c) local x = iexAtkRows[r] return x and x[c] or '' end
 
--- STATS.IDS: ARMORCLASS 2, ACCRUSHINGMOD 3, ACMISSILEMOD 4, ACPIERCINGMOD 5, ACSLASHINGMOD 6, THAC0 7.
-local MELEE = { [16] = true, [17] = true, [19] = true, [20] = true, [21] = true, [22] = true, [23] = true,
-	[25] = true, [26] = true, [28] = true, [29] = true, [30] = true, [44] = true, [57] = true, [69] = true }
-local function weaponIn(sprite, slot)
-	local ok, res = pcall(function()
-		local item = sprite.m_equipment.m_items:get(slot)
-		return item and item.pRes.resref:get()
-	end)
-	if not ok or not res or res == '' then return nil end
-	local okH, header = pcall(EEex_Resource_Demand, res, 'ITM')
-	return okH and header or nil
-end
+-- The chance is CGameSprite::Hit's own: IEX_Sprite_WeaponHitChance (src/core/sa_feats.cpp) counts the d20 faces that
+-- hit with every term of Hit (THAC0 - AC, luck, AC modifier by damage type, HITBONUS, THAC0BONUSRIGHT / LEFT where the
+-- engine put the weapon and launcher bonus, proficiency, STR / DEX, melee / missile bonus, fighting style, racial
+-- bonus and two-weapon penalties, attack of opportunity, berserk, invisibility, range, hated race, selective bonuses
+-- and protections, critical hit / miss ranges). The off hand only when the creature really attacks with it
+-- (IEX_Sprite_CanAttackWithLeftHand, as Swing decides). A weapon the target is immune to (opcode 120) shows "Immune".
+-- IEX issue #11: the old Lua formula took only base THAC0 + the item's own bonus, so an archer with THAC0 4 on the
+-- record screen showed 60% against AC 5 instead of 95%.
 local function stat(sprite, id)
 	local ok, v = pcall(EEex_Sprite_GetStat, sprite, id)
 	return ok and tonumber(v) or 0
 end
--- Chance (0-100) that `attacker` hits `target` with its main / offhand weapon: a d20 roll of at least
--- THAC0 - AC (the AC adjusted for the weapon's damage type); 1 always misses, 20 always hits.
-local function hitChance(attacker, target, offhand)
-	local thac0 = stat(attacker, 7)
-	local ac = stat(target, 2)
-	local mod = stat(target, 6)  -- slashing by default
-	local slot = 9
-	if not offhand then
-		local ok, sel = pcall(function() return attacker.m_equipment.m_selectedWeapon end)
-		slot = ok and tonumber(sel) or 10
-	end
-	local weapon = weaponIn(attacker, slot)
-	if weapon then
-		pcall(function()
-			local ability = weapon:getAbility(0)
-			if ability then
-				thac0 = thac0 - (ability.toHitBonus or 0)
-				local dt = ability.damageType
-				if dt == 1 then mod = stat(target, 5) elseif dt == 2 then mod = stat(target, 3)
-				elseif dt == 3 then mod = stat(target, 6) elseif dt == 4 then mod = stat(target, 4) end
-			end
-		end)
-	end
-	if offhand then thac0 = thac0 + 4 end  -- base offhand penalty (proficiency and style reduce it: not counted)
-	local need = thac0 - (ac + mod)
+local function itemIn(sprite, slot)
+	local ok, item = pcall(function() return sprite.m_equipment.m_items:get(slot) end)
+	return ok and item or nil
+end
+-- Without the native helper (engine data missing): the record screen's THAC0 (STATS.IDS THAC0 7 - THAC0BONUSRIGHT 84
+-- / THAC0BONUSLEFT 85 - HITBONUS 151) and luck 32 against AC 2 + the AC modifier of the damage type (3..6).
+local function fallbackChance(attacker, target, item, ability, left)
+	local thac0 = stat(attacker, 7) - stat(attacker, left and 85 or 84) - stat(attacker, 151)
+	local mod = 0
+	pcall(function()
+		local res = item.pRes.resref:get()
+		local header = EEex_Resource_Demand(res, 'ITM')
+		local ab = header and header:getAbility(ability)
+		local dt = ab and ab.damageType
+		if dt == 1 then mod = stat(target, 5) elseif dt == 2 or dt == 5 then mod = stat(target, 3)
+		elseif dt == 3 then mod = stat(target, 6) elseif dt == 4 then mod = stat(target, 4) end
+	end)
+	local need = thac0 - (stat(target, 2) + mod) - stat(attacker, 32)
 	need = math.max(2, math.min(20, need))
 	return (21 - need) * 5
+end
+-- Text of one hand's cell: "75%", "Immune", or nil when that hand does not attack.
+local function handCell(attacker, target, left)
+	local slot, ability = 9, 0
+	if not left then
+		local ok, sel, ab = pcall(function()
+			return attacker.m_equipment.m_selectedWeapon, attacker.m_equipment.m_selectedWeaponAbility
+		end)
+		slot, ability = ok and tonumber(sel) or 10, ok and tonumber(ab) or 0
+	elseif IEX_Sprite_CanAttackWithLeftHand then
+		if not IEX_Sprite_CanAttackWithLeftHand(attacker) then return nil end
+	end
+	local item = itemIn(attacker, slot)
+	if not item then return nil end
+	if IEX_Sprite_WeaponImmune and IEX_Sprite_WeaponImmune(attacker, target, slot, item) == true then return 'Immune' end
+	local chance = IEX_Sprite_WeaponHitChance and IEX_Sprite_WeaponHitChance(attacker, target, item, ability, left)
+	if chance == nil then chance = fallbackChance(attacker, target, item, ability, left) end
+	return math.floor(chance) .. '%'
 end
 local function isEnemy(sprite)
 	local ok, ea = pcall(function() return sprite.m_typeAI.m_EnemyAlly end)
@@ -479,15 +486,12 @@ local function setupAttackInfo()
 		local reverse = keysHeld(optValue(AI.reverseKey))
 		local rows, anyOff = {}, false
 		for _, s in ipairs(party) do
-			local main, off
-			if reverse then
-				main = hitChance(target, s, false)
-			else
-				main = hitChance(s, target, false)
-				local o = weaponIn(s, 9)
-				if o and MELEE[o.itemType] then off = hitChance(s, target, true) anyOff = true end
-			end
-			rows[#rows + 1] = { EEex_Sprite_GetName(s) or '?', main .. '%', off and (off .. '%') or '' }
+			local attacker, defender = s, target
+			if reverse then attacker, defender = target, s end
+			local main = handCell(attacker, defender, false) or ''
+			local off = handCell(attacker, defender, true)
+			if off then anyOff = true end
+			rows[#rows + 1] = { EEex_Sprite_GetName(s) or '?', main, off or '' }
 		end
 		if optValue(AI.headers, 1) ~= 0 then table.insert(rows, 1, { '', 'Main', anyOff and 'Offhand' or '' }) end
 		iexAtkRows = rows
