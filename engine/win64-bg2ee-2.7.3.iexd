@@ -1088,6 +1088,8 @@ symbol IEX_Site_WeaponDie 0x3903af
 # CProjectileArea::AIUpdate 0x2284b0, vtable 0x59bd80 slot 3: m_bArmed 0x3c8, m_nDuration 0x3c6 ... checked there).
 symbol _ZN11CGameSprite9HaveSpellERK7CString 0x39d860
 symbol _ZN11CGameSprite17CheckCastingRangeEP6CSpellRK6CPoint 0x38b840
+symbol _ZN11CGameSprite25CalculateHealingPotentialEi 0x34af30
+symbol _ZN11CGameSprite9PartyHealEiii 0x3645a0
 callsite 0x39723b _ZN11CGameSprite10SpellPointEv
 callsite 0x158d47 _ZN11CGameSprite9HaveSpellERK7CString
 callsite 0x39558c _ZN11CGameSprite9HaveSpellERK7CString
@@ -3451,6 +3453,7 @@ symbol _ZNK6CSpell10GetAbilityEi 0x24ed80
 symbol _ZNK6CSpell13GetCasterTypeEv 0x24f010
 symbol _ZNK6CSpell14GetDescriptionEv 0x24f210
 symbol _ZNK6CSpell14GetGenericNameEv 0x24f260
+symbol _ZNK6CSpell16GetAbilityEffectEiiP11CGameObject 0x24ee30
 symbol _ZNK6CSpell8GetLevelEv 0x24f3a0
 symbol _ZNK6CSpell9GetSchoolEv 0x24f440
 symbol _ZNK7CString4FindEPKc 0x3fe950
@@ -4392,6 +4395,72 @@ const IEX.fix.levelSum.restSpill.0 0x17c0f3
 const IEX.fix.levelSum.restSpill.1 0x17c1b0
 const IEX.fix.levelSum.restSpill.2 0x17c4ec
 const IEX.fix.levelSum.restSpill.3 0x17d157
+# CGameSprite::CalculateHealingPotential / PartyHeal spell-list loops (innateHealLoop, sad0/IEX#14), 2026-12-31:
+# every instruction of their byte loop counters (innate, then mage / priest known and memorized per level).
+const IEX.fix.healLoop.potential.0 0x34afc4
+const IEX.fix.healLoop.potential.1 0x34afd0
+const IEX.fix.healLoop.potential.2 0x34afe8
+const IEX.fix.healLoop.potential.3 0x34b26a
+const IEX.fix.healLoop.potential.4 0x34b290
+const IEX.fix.healLoop.potential.5 0x34b2a8
+const IEX.fix.healLoop.potential.6 0x34b500
+const IEX.fix.healLoop.potential.7 0x34b510
+const IEX.fix.healLoop.potential.8 0x34b52a
+const IEX.fix.healLoop.potential.9 0x34b52d
+const IEX.fix.healLoop.potential.10 0x34b6fb
+const IEX.fix.healLoop.potential.11 0x34b7ac
+const IEX.fix.healLoop.potential.12 0x34b7d0
+const IEX.fix.healLoop.potential.13 0x34b7e8
+const IEX.fix.healLoop.potential.14 0x34ba26
+const IEX.fix.healLoop.potential.15 0x34ba30
+const IEX.fix.healLoop.potential.16 0x34ba4a
+const IEX.fix.healLoop.potential.17 0x34ba4d
+const IEX.fix.healLoop.potential.18 0x34bc0e
+const IEX.fix.healLoop.partyHeal.0 0x364684
+const IEX.fix.healLoop.partyHeal.1 0x364699
+const IEX.fix.healLoop.partyHeal.2 0x3646ae
+const IEX.fix.healLoop.partyHeal.3 0x364a3f
+const IEX.fix.healLoop.partyHeal.4 0x364a78
+const IEX.fix.healLoop.partyHeal.5 0x364a8d
+const IEX.fix.healLoop.partyHeal.6 0x364d8c
+const IEX.fix.healLoop.partyHeal.7 0x364da8
+const IEX.fix.healLoop.partyHeal.8 0x364dbd
+const IEX.fix.healLoop.partyHeal.9 0x3651cf
+const IEX.fix.healLoop.partyHeal.10 0x3651f9
+const IEX.fix.healLoop.partyHeal.11 0x36520e
+const IEX.fix.healLoop.partyHeal.12 0x3654dc
+const IEX.fix.healLoop.partyHeal.13 0x3654f8
+const IEX.fix.healLoop.partyHeal.14 0x36550d
+const IEX.fix.healGuard.level.0 0x3647bb
+const IEX.fix.healGuard.level.1 0x364c4a
+const IEX.fix.healGuard.level.2 0x364f0a
+const IEX.fix.healGuard.level.3 0x36539e
+const IEX.fix.healGuard.level.4 0x365657
+const IEX.fix.healGuard.level.5 0x34b0fb
+const IEX.fix.healGuard.level.6 0x34b3b5
+const IEX.fix.healGuard.level.7 0x34b631
+const IEX.fix.healGuard.level.8 0x34b8e7
+const IEX.fix.healGuard.level.9 0x34bb46
+const IEX.fix.healGuard.ability.0 0x30040
+const IEX.fix.healGuard.ability.1 0x30040
+const IEX.fix.healGuard.ability.2 0x30040
+const IEX.fix.healGuard.ability.3 0x30040
+const IEX.fix.healGuard.ability.4 0x30040
+const IEX.fix.healGuard.ability.5 0x1000c
+const IEX.fix.healGuard.ability.6 0x1000c
+const IEX.fix.healGuard.ability.7 0x1000c
+const IEX.fix.healGuard.ability.8 0x1000c
+const IEX.fix.healGuard.ability.9 0x1000c
+const IEX.fix.healGuard.effect.0 0x36483f
+const IEX.fix.healGuard.effect.1 0x364ccd
+const IEX.fix.healGuard.effect.2 0x364f9e
+const IEX.fix.healGuard.effect.3 0x365420
+const IEX.fix.healGuard.effect.4 0x3656dd
+const IEX.fix.healGuard.effect.5 0x34b17f
+const IEX.fix.healGuard.effect.6 0x34b42e
+const IEX.fix.healGuard.effect.7 0x34b6ae
+const IEX.fix.healGuard.effect.8 0x34b95d
+const IEX.fix.healGuard.effect.9 0x34bbbd
 # Multiclass (docs/MULTICLASS.md "Engine side"), 2026-12-04. GetClass: the only `movzx eax, byte [rcx+0xb]; ret`
 # called from class tests (550 calls). Rest: the one unknown callee common to its 3 callers with Windows addresses.
 # Level getters: the unknown callee common to all their callers, each a switch on (class - 1). Class texts: the

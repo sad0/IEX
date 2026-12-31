@@ -66,6 +66,9 @@ constexpr std::size_t kEffTiming = 0x24, kEffDone = 0x114;  // m_done: past the 
 constexpr std::size_t kEffOpcode = 0x10, kEffParam1 = 0x1c, kEffParam2 = 0x20, kEffRes = 0x30, kEffSave = 0x40,
                       kEffSpecial = 0x48, kEffSchool = 0x4c, kEffResist = 0x5c, kEffSourceType = 0x90,
                       kEffSourceRes = 0x94, kEffProjectile = 0xa0, kEffSlotNum = 0xa4, kEffSecondary = 0xd0, kEffParam3 = 0x60;
+constexpr std::size_t kEffMinLevel = 0x54, kEffMaxLevel = 0x58, kEffAmount3Field = 0x64, kEffAmount4Field = 0x68, kEffAmount5Field = 0x6c,
+                      kEffRes2 = 0x70, kEffRes3Field = 0x78, kEffSourceFlags = 0x9c, kEffScriptName = 0xa8,
+                      kEffScriptNameSize = 32, kEffCasterLevel2 = 0xc8;
 // CAITrigger (same on both builds, read from both EvaluateStatusTrigger copies): id +0, int1 +4, object +8,
 // flags +0x20, string1 +0x30 (CString).
 constexpr std::size_t kTrigInt1 = 0x4, kTrigObject = 0x8, kTrigInt2 = 0x24, kTrigInt3 = 0x28, kTrigString1 = 0x30;
@@ -1124,13 +1127,38 @@ int LuaApplyEffect(lua_State* L)
     for (const char* key : {"effectAmount2", "m_effectAmount2"})
         if (FieldPresent(L, 2, key))
             Put<std::int32_t>(e, kEffParam3, static_cast<std::int32_t>(FieldInt(L, 2, key, 0)));
+    // The other EFF V2 fields of the documented argument table (eeex-docs, EEex_GameObject_ApplyEffect), written
+    // into the decoded effect only when given (IEX #15: they were ignored, so e.g. a caster level never reached
+    // opcode 326 / 146 effects). Offsets: CGameEffect, same on both builds (engine/*.iexd).
+    struct IntField { const char* key; std::size_t offset; };
+    for (const IntField& f : {IntField{"m_casterLevel", kEffCasterLevel2}, IntField{"m_minLevel", kEffMinLevel},
+                              IntField{"m_maxLevel", kEffMaxLevel}, IntField{"m_effectAmount3", kEffAmount3Field},
+                              IntField{"m_effectAmount4", kEffAmount4Field}, IntField{"m_effectAmount5", kEffAmount5Field},
+                              IntField{"m_sourceFlags", kEffSourceFlags}})
+        if (FieldPresent(L, 2, f.key))
+            Put<std::int32_t>(e, f.offset, static_cast<std::int32_t>(FieldInt(L, 2, f.key, 0)));
+    if (FieldResRef(L, 2, "m_res2", res))
+        std::memcpy(e + kEffRes2, res, 8);
+    if (FieldResRef(L, 2, "m_res3", res))
+        std::memcpy(e + kEffRes3Field, res, 8);
+    lua.getfield(L, 2, "m_scriptName");
+    if (lua.type(L, -1) == LUA_TSTRING) {
+        const char* name = lua.tolstring(L, -1, nullptr);
+        std::memset(e + kEffScriptName, 0, kEffScriptNameSize);
+        for (std::size_t i = 0; name && name[i] && i < kEffScriptNameSize - 1; ++i)
+            e[kEffScriptName + i] = static_cast<std::uint8_t>(name[i]);
+    }
+    lua.settop(L, -2);
+    // effectList (1 = timed, 0 = equipped) and immediateResolve, both 1 by default as documented.
+    const Word list = static_cast<Word>(FieldInt(L, 2, "effectList", 1) ? 1 : 0);
+    const Word resolve = static_cast<Word>(FieldInt(L, 2, "immediateResolve", 1) ? 1 : 0);
 
     // Through the (hooked) vtable, so opcode 403 screens apply: AddEffect(effect, timed list, 0, resolve now).
     static std::uint64_t addEffectSlot = 0;
     if (!addEffectSlot)
         engineTypes.Const("IEX.vt.AddEffect", addEffectSlot);
     const Word vtable = Read<Word>(object);
-    reinterpret_cast<void (*)(Word, Word, Word, Word, Word)>(Read<Word>(vtable + addEffectSlot))(object, effect, 1, 0, 1);
+    reinterpret_cast<void (*)(Word, Word, Word, Word, Word)>(Read<Word>(vtable + addEffectSlot))(object, effect, list, 0, resolve);
     return 0;
 }
 

@@ -7,6 +7,7 @@
 #include "log.h"
 #include "multiclass.h"
 #include "lua_api.h"
+#include "lua_objects.h"
 #include "platform_memory.h"
 #include "reg_hook.h"
 
@@ -883,6 +884,164 @@ bool InstallTwoDARows()
     return HookCallSite(span, strcspn, reinterpret_cast<const void*>(&FixRowStart));
 }
 
+// --- Rest heal loops (sad0/IEX#14): CGameSprite::PartyHeal (rest with "Heal party on rest", HealParty) and
+//     CGameSprite::CalculateHealingPotential (rest time estimate) walk the caster's spell lists with
+//     CPtrList::FindIndex(i), i kept in a byte. With 256+ memorized innates (every copy counts) i wrapped from 255 to
+//     0 and the loop never ended: the game froze at rest. The same byte counters walk the known and memorized mage /
+//     priest spells of each level. Every instruction of these counters is widened to 32 bits (same values below 256):
+//     Linux keeps them in stack bytes (and bl in the known-spell loops): movzx loads become mov, byte stores become
+//     dword stores (the 3 bytes above each slot are unused in both functions); Windows keeps them in r12b / r14b /
+//     r15b (r14b spilled to [rsp+0x20] in two loops): xor / movzx / inc / spill become their 32-bit forms. Each
+//     increment is followed by a test that sets the flags again. Sites: IEX.fix.healLoop.<potential|partyHeal>.<n>,
+//     all checked before any is written. (The ability and effect counters of these functions stay bytes: an SPL has
+//     at most a few abilities and effects per ability.)
+
+const Rewrite kHealLoop[] = {
+    // Linux: movzx esi / ebx, byte [rsp+n] -> mov esi / ebx, [rsp+n]; mov byte [rsp+n], al -> mov [rsp+n], eax
+    {5, {0x0F, 0xB6, 0x74, 0x24, 0x10}, {0x8B, 0x74, 0x24, 0x10, 0x90}},
+    {4, {0x88, 0x44, 0x24, 0x10}, {0x89, 0x44, 0x24, 0x10}},
+    {5, {0x0F, 0xB6, 0x74, 0x24, 0x14}, {0x8B, 0x74, 0x24, 0x14, 0x90}},
+    {4, {0x88, 0x44, 0x24, 0x14}, {0x89, 0x44, 0x24, 0x14}},
+    {5, {0x0F, 0xB6, 0x74, 0x24, 0x18}, {0x8B, 0x74, 0x24, 0x18, 0x90}},
+    {4, {0x88, 0x44, 0x24, 0x18}, {0x89, 0x44, 0x24, 0x18}},
+    {5, {0x0F, 0xB6, 0x5C, 0x24, 0x18}, {0x8B, 0x5C, 0x24, 0x18, 0x90}},
+    {5, {0x0F, 0xB6, 0x74, 0x24, 0x20}, {0x8B, 0x74, 0x24, 0x20, 0x90}},
+    {4, {0x88, 0x44, 0x24, 0x20}, {0x89, 0x44, 0x24, 0x20}},
+    {5, {0x0F, 0xB6, 0x74, 0x24, 0x2C}, {0x8B, 0x74, 0x24, 0x2C, 0x90}},
+    {4, {0x88, 0x44, 0x24, 0x2C}, {0x89, 0x44, 0x24, 0x2C}},
+    {5, {0x0F, 0xB6, 0x5C, 0x24, 0x2C}, {0x8B, 0x5C, 0x24, 0x2C, 0x90}},
+    {3, {0x0F, 0xB6, 0xF3}, {0x89, 0xDE, 0x90}},  // movzx esi, bl -> mov esi, ebx
+    // Windows
+    {3, {0x45, 0x32, 0xE4}, {0x45, 0x31, 0xE4}},              // xor r12b, r12b -> xor r12d, r12d
+    {3, {0x45, 0x32, 0xF6}, {0x45, 0x31, 0xF6}},              // xor r14b, r14b -> xor r14d, r14d
+    {3, {0x45, 0x32, 0xFF}, {0x45, 0x31, 0xFF}},              // xor r15b, r15b -> xor r15d, r15d
+    {4, {0x41, 0x0F, 0xB6, 0xD4}, {0x44, 0x89, 0xE2, 0x90}},  // movzx edx, r12b -> mov edx, r12d
+    {4, {0x41, 0x0F, 0xB6, 0xD6}, {0x44, 0x89, 0xF2, 0x90}},  // movzx edx, r14b -> mov edx, r14d
+    {4, {0x41, 0x0F, 0xB6, 0xD7}, {0x44, 0x89, 0xFA, 0x90}},  // movzx edx, r15b -> mov edx, r15d
+    {3, {0x41, 0xFE, 0xC4}, {0x41, 0xFF, 0xC4}},              // inc r12b -> inc r12d
+    {3, {0x41, 0xFE, 0xC6}, {0x41, 0xFF, 0xC6}},              // inc r14b -> inc r14d
+    {3, {0x41, 0xFE, 0xC7}, {0x41, 0xFF, 0xC7}},              // inc r15b -> inc r15d
+    {5, {0x44, 0x88, 0x74, 0x24, 0x20}, {0x44, 0x89, 0x74, 0x24, 0x20}},              // mov byte [rsp+0x20], r14b
+    {6, {0x44, 0x0F, 0xB6, 0x74, 0x24, 0x20}, {0x44, 0x8B, 0x74, 0x24, 0x20, 0x90}},  // movzx r14d, byte [rsp+0x20]
+};
+
+bool InstallHealLoop()
+{
+    struct Place {
+        const char* prefix;
+        const char* function;
+        std::size_t range;
+    };
+    const Place places[] = {
+        {"IEX.fix.healLoop.potential.", "_ZN11CGameSprite25CalculateHealingPotentialEi", 0xe40},
+        {"IEX.fix.healLoop.partyHeal.", "_ZN11CGameSprite9PartyHealEiii", 0x1600},
+    };
+    std::vector<SiteRewrite> sites;
+    for (const Place& p : places) {
+        const Word fn = Sym(p.function);
+        int found = 0;
+        for (int n = 0; n < 32; ++n) {
+            const std::string name = p.prefix + std::to_string(n);
+            if (!Const(name.c_str()))
+                break;
+            SiteRewrite s;
+            if (!FindRewrite(name.c_str(), fn, p.range, kHealLoop, sizeof(kHealLoop) / sizeof(kHealLoop[0]), s))
+                return false;
+            sites.push_back(s);
+            ++found;
+        }
+        if (found < 10)  // 5 loops per function, 2 or 3 sites each (Linux 12, Windows 15 / 19)
+            return false;
+    }
+    return ApplyRewrites(sites);
+}
+
+// --- Rest heal (SadoEE #43): a spell with no ability usable at the caster's level crashed every rest ---
+//     CGameSprite::PartyHeal (rest with a wounded member) and CGameSprite::CalculateHealingPotential (multiplayer
+//     host rest) look through every effect of each spell the party can cast for an opcode-17 heal. Per spell
+//     (5 loops per function: priest, mage, innate...), the engine picks the last ability whose level is <= the
+//     caster level. When none qualifies the ability index is 255 and two things go wrong:
+//     - pAbility is never set for that spell (the binary never resets it): the effects loop runs over the count of
+//       the previous spell's ability, or of stack garbage (Windows CalculateHealingPotential starts from a stack
+//       slot), so GetAbilityEffect(255, n) is called;
+//     - CSpell::GetAbilityEffect returns NULL there, and the inlined `effect->m_effectId == 17` test reads NULL+0x10.
+//     Both builds, same source (ee-decomp PartyHeal / IsPartyHealEffect). Fix, call-site hooks only:
+//     - each GetCasterLevel call that starts a spell's ability search (IEX.fix.healGuard.level.<n>) first sets
+//       pAbility (IEX.fix.healGuard.ability.<n>, a LocatePointer location) to an empty ability (0 effects), so a
+//       spell with no usable ability has no effects to look through;
+//     - each GetAbilityEffect call of the effects loops (IEX.fix.healGuard.effect.<n>) returns an inert effect
+//       (opcode 0, delete does nothing) instead of NULL: "not a heal", and the engine's delete of it is harmless.
+//     Every site is checked first (a GetCasterLevel call site of the engine table, a call of GetAbilityEffect);
+//     nothing is hooked unless all of them match.
+
+constexpr const char* kGetCasterLevel = "_ZN11CGameSprite14GetCasterLevelEPK6CSpelli";
+constexpr const char* kGetAbilityEffect = "_ZNK6CSpell16GetAbilityEffectEiiP11CGameObject";
+constexpr int kHealGuardSites = 10;  // 5 loops in PartyHeal, 5 in CalculateHealingPotential
+
+// SPL ability (0x28 bytes): all zero, so its effect count (+0x1e) is 0.
+alignas(8) std::uint8_t g_emptyAbility[0x28] = {};
+
+// The engine deletes the effects GetAbilityEffect returns: Windows `call [vtable]` (scalar deleting destructor,
+// rcx = effect, edx = 1), Linux `call [vtable + 8]` (deleting destructor, rdi = effect). Every slot does nothing.
+void InertEffectDelete() {}
+const void* g_inertEffectVtable[4] = {
+    reinterpret_cast<const void*>(&InertEffectDelete), reinterpret_cast<const void*>(&InertEffectDelete),
+    reinterpret_cast<const void*>(&InertEffectDelete), reinterpret_cast<const void*>(&InertEffectDelete)};
+struct InertEffect {
+    const void* const* vtable;
+    std::uint8_t fields[0x200];  // m_effectId (+0x10) = 0: not opcode 17
+};
+InertEffect g_inertEffect{g_inertEffectVtable, {}};
+unsigned g_nullEffects = 0;
+
+void HealGuardLevel(RegContext& ctx, const RegHookSite& site)
+{
+    if (std::uint64_t* ability = LocatePointer(ctx, static_cast<std::uint32_t>(reinterpret_cast<Word>(site.user))))
+        *ability = reinterpret_cast<std::uint64_t>(g_emptyAbility);
+    ctx.rax = CallOriginal(ctx, site);
+}
+
+void HealGuardEffect(RegContext& ctx, const RegHookSite& site)
+{
+    ctx.rax = CallOriginal(ctx, site);
+    if (ctx.rax)
+        return;
+    ctx.rax = reinterpret_cast<std::uint64_t>(&g_inertEffect);
+    if (++g_nullEffects == 1 || g_debug)
+        Log("partyHealNullEffect: spell ability without that effect skipped at rest (%u so far)", g_nullEffects);
+}
+
+bool InstallPartyHealGuard()
+{
+    const Word getAbilityEffect = Sym(kGetAbilityEffect);
+    if (!getAbilityEffect)
+        return false;
+    const std::vector<std::uint32_t> levelCalls = engineTypes.CallSitesOf(kGetCasterLevel);
+    Word level[kHealGuardSites], effect[kHealGuardSites];
+    std::uint32_t location[kHealGuardSites];
+    for (int i = 0; i < kHealGuardSites; ++i) {
+        const std::string n = std::to_string(i);
+        const Word levelRva = Const(("IEX.fix.healGuard.level." + n).c_str());
+        const Word effectRva = Const(("IEX.fix.healGuard.effect." + n).c_str());
+        location[i] = static_cast<std::uint32_t>(Const(("IEX.fix.healGuard.ability." + n).c_str()));
+        if (!levelRva || !effectRva || !location[i])
+            return false;
+        bool known = false;  // a GetCasterLevel call of the original binary (the casterLevel feature may chain it)
+        for (std::uint32_t s : levelCalls)
+            known = known || s == levelRva;
+        level[i] = EngineImageBase() + levelRva;
+        effect[i] = EngineImageBase() + effectRva;
+        if (!known || !CallTarget(level[i]) || CallTarget(effect[i]) != getAbilityEffect)
+            return false;
+    }
+    for (int i = 0; i < kHealGuardSites; ++i) {
+        if (!HookCallSiteRegs(level[i], &HealGuardLevel, reinterpret_cast<void*>(static_cast<Word>(location[i]))) ||
+            !HookCallSiteRegs(effect[i], &HealGuardEffect))
+            return false;
+    }
+    return true;
+}
+
 struct FixDesc {
     const char* name;
     bool (*install)();
@@ -906,6 +1065,8 @@ const FixDesc kFixes[] = {
     {"op248MissingEff", &InstallOp248},
     {"partyLevelSum", &InstallPartyLevelSum},
     {"twoDARows", &InstallTwoDARows},
+    {"innateHealLoop", &InstallHealLoop},  // sad0/IEX#14: rest froze with 256+ memorized innates
+    {"partyHealNullEffect", &InstallPartyHealGuard},  // SadoEE #43: rest crash, spell with no usable ability
 };
 
 } // namespace
@@ -951,6 +1112,20 @@ int LuaEngineFixes(lua_State* L)
     return 1;
 }
 
+// Test only (IEX_FIX_DEBUG=1, tools/healloop): IEX_EngineFix_HealingPotential(sprite, maxHitPoints) calls
+// CGameSprite::CalculateHealingPotential, which the game only runs at a multiplayer host's rest. Same signature on
+// both builds (this, int; win64 member functions use the plain x64 convention).
+int LuaHealingPotential(lua_State* L)
+{
+    using Fn = int (*)(Word, int);
+    static const Fn fn = reinterpret_cast<Fn>(Sym("_ZN11CGameSprite25CalculateHealingPotentialEi"));
+    const Word sprite = ToObjectAddress(L, 1);
+    if (!fn || !sprite)
+        return 0;
+    lua.pushinteger(L, fn(sprite, static_cast<int>(lua.tointegerx(L, 2, nullptr))));
+    return 1;
+}
+
 } // namespace
 
 void OpenLuaEngineFixes(lua_State* L)
@@ -972,6 +1147,10 @@ void OpenLuaEngineFixes(lua_State* L)
     lua.settop(L, -2);
     lua.pushcclosure(L, LuaEngineFixes, 0);
     lua.setglobal(L, "IEX_EngineFixes");
+    if (g_debug) {
+        lua.pushcclosure(L, LuaHealingPotential, 0);
+        lua.setglobal(L, "IEX_EngineFix_HealingPotential");
+    }
 }
 
 } // namespace iex

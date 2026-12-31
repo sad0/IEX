@@ -623,6 +623,23 @@ Word VisibleTerrainTable(Word object)
     return 0;
 }
 
+// CGameObject::DEFAULT_VISIBLE_TERRAIN_TABLE: the engine's symbol on Linux; the Windows build has no such symbol, so
+// the same 16 bytes, read from the Linux build, are kept here.
+constexpr const char* kDefaultVisibleTerrain = "_ZN11CGameObject29DEFAULT_VISIBLE_TERRAIN_TABLEE";
+alignas(8) constexpr std::uint8_t kDefaultVisibleTerrainBytes[16] = {
+    // Read from the Linux BG2EE 2.7.3 build (rva 0xac4c00). The same 16-byte run is in the Windows 2.7.3 .rdata
+    // (twice: rva 0x590a00 and 0x599730).
+    0xff, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0xff, 0x05, 0x05, 0xff, 0x05, 0x05,
+};
+
+Word DefaultVisibleTerrainTable()
+{
+    const std::uint32_t rva = engineTypes.Symbol(kDefaultVisibleTerrain);
+    if (rva)
+        return EngineImageBase() + rva;
+    return reinterpret_cast<Word>(kDefaultVisibleTerrainBytes);
+}
+
 // IEX_VisualRange(object) -> visual range in pixels (CGameSprite / CGameAIBase::GetVisualRange).
 int LuaVisualRange(lua_State* L)
 {
@@ -647,9 +664,25 @@ int LuaGetAllOfTypeInRange(lua_State* L)
     const auto range = static_cast<std::int16_t>(lua.tointegerx(L, 5, nullptr));
     const int checkLOS = lua.toboolean(L, 6);
     const int checkNonSprites = lua.toboolean(L, 7);
-    Word terrain = lua.type(L, 8) == LUA_TNIL ? 0 : ToObjectAddress(L, 8);
+    // Terrain table: a Lua array of 16 terrain codes (as mods build it), an engine pointer / userdata, else the
+    // searcher's visible terrain table, else the engine's default one (IEX #15: line of sight was skipped).
+    alignas(8) std::uint8_t ownTable[16] = {};
+    Word terrain = 0;
+    if (lua.type(L, 8) == LUA_TTABLE) {
+        for (int i = 0; i < 16; ++i) {
+            lua.pushinteger(L, i + 1);
+            lua.rawget(L, 8);
+            ownTable[i] = static_cast<std::uint8_t>(lua.tointegerx(L, -1, nullptr));
+            lua.settop(L, -2);
+        }
+        terrain = reinterpret_cast<Word>(ownTable);
+    } else if (lua.type(L, 8) != LUA_TNIL) {
+        terrain = ToObjectAddress(L, 8);
+    }
     if (!terrain && lua.type(L, 9) != LUA_TNIL)
         terrain = VisibleTerrainTable(ToObjectAddress(L, 9));
+    if (!terrain && checkLOS)
+        terrain = DefaultVisibleTerrainTable();
     const auto getAll = Engine<void (*)(Word, const std::int32_t*, Word, Word, Word, Word, Word, Word)>(kGetAllInRange);
     const auto listCtor = Engine<void (*)(Word, int)>(kListCtor);
     const auto removeAll = Engine<void (*)(Word)>(kListRemoveAll);

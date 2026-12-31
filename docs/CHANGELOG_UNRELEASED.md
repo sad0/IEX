@@ -186,6 +186,16 @@ New:
 
 Fixed:
 
+- **Resting no longer freezes with 256 or more memorized innate abilities** (Windows + Linux; IEX issue #14, reported
+  by Endarire). With "Heal party on rest" on, or with the heal party button, the engine went through the caster's
+  innates with a counter that wrapped back to 0 after 255 (every memorized copy counts): the game hung. New engine fix
+  `innateHealLoop`, on by default (Engine Fixes tab; Baldur.lua `SetPrivateProfileString('IEX','Engine Fix
+  innateHealLoop','0')` turns it off). The same counters for the wizard and priest spells of each level are fixed too.
+- **Resting no longer crashes when a party member knows a spell with no usable ability** (Windows + Linux; SadoEE
+  issue #43). The engine's rest heal read the ability of such a spell (for example an old innate whose only ability
+  starts at a higher level) and crashed on every rest. New engine fix `partyHealNullEffect`, on by default (Engine
+  Fixes tab, "Rest Heal Crash"; Baldur.lua `SetPrivateProfileString('IEX','Engine Fix partyHealNullEffect','0')`
+  turns it off): the spell is skipped and the rest heals normally.
 - **The Attack Info module shows the game's real chance to hit** (Windows + Linux; IEX issue #11, reported by
   yoshi). The popup only took the base THAC0 and the weapon's own bonus: an archer with THAC0 4 on the record screen
   showed 60% against AC 5 instead of 95%. It now asks the same native calculation as `EEex.GetWeaponHitChance`, which
@@ -395,3 +405,25 @@ Fixed:
   An IEX class now has the cap of its parts' rows (the same as the game's own multiclasses: 8,000,000 in all with
   ToB, so 2,666,666 per class for three classes), at most the campaign cap; a mod's XPCAP row for the class still
   wins. Reported on Discord by Crack Baby.
+
+### Fixed (IEX #15, reported by Endarire)
+- `EEex_GameObject_ApplyEffect` now writes every documented field: `m_casterLevel`, `m_minLevel`, `m_maxLevel`,
+  `m_effectAmount3` to `m_effectAmount5`, `m_sourceFlags`, `m_res2`, `m_res3`, `m_scriptName`, `effectList`,
+  `immediateResolve` (they were ignored).
+- `EEex_Sprite_GetAllOfTypeInRange` leaves the creature itself out; line of sight is off for `0` (and `false`).
+- `EEex_Area_GetAllOfTypeInRange` checks line of sight by default (engine's default visible terrain table, or a
+  16-entry terrain table passed as a Lua array); `0` / `false` turn it off.
+- `EEex_Sprite_GetCastTimerPercentage` answers 0 to 1, (counter + 1) / 100, as EEex.
+- `EEex_Resource_Demand(resref, "STO")` points at the store header fields, not at the file signature.
+- 2DA row iterators (`EEex_Resource_Get2DARowColumnsIterator`, `...ByLabelIterator`, `Get2DARowValuesIterator`,
+  `Get2DARowTableIterator` and the array methods) read their first argument as EEex 1.3.1 does, not as a start
+  row: for the column iterators, the position of the row label among the returned values (nil = no label); for the
+  values / table iterators, include the row label first. All of them walk every row.
+- Line of sight with no terrain table: the engine's default visible terrain table (16 bytes, the same on Linux and
+  Windows 2.7.3).
+
+### Added
+- `EEex_Area_ForAllOfTypeInRange`, `EEex_Area_ForAllOfTypeStringInRange`, `EEex_Area_CountAllOfTypeInRange`,
+  `EEex_Area_CountAllOfTypeStringInRange` (OlvynSpells, NWN in BG2).
+- `EEex_Sprite_GetModalTimerPercentage`, `EEex_Sprite_GetContingencyTimer`,
+  `EEex_Sprite_GetContingencyTimerPercentage` (answers checked against EEex 1.3.1 in game).

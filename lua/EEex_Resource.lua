@@ -35,6 +35,9 @@ function EEex_Resource_Demand(resref, ext)
 	local address = IEX_ResourceData(resref, resType)
 	if not address then return end
 	local result = address
+	-- CStoreFileHeader starts after the 8-byte "STORV1.0" signature (its first field is the store type, file
+	-- offset 0x08), unlike the ITM / SPL / EFF header types (IEX #15).
+	if upperExt == 'STO' then address = address + 8 end
 	local typeName = headerTypes[upperExt]
 	if typeName then
 		local ok, object = pcall(IEX_ToObject, address, typeName)
@@ -261,45 +264,75 @@ function Array2DA:iterateRowLabel(label, fn)
 	if y then self:iterateRowIndex(y, fn) end
 end
 
--- Iterator over the rows from startRow (nil = 0), returning the values of the given columns for each row.
-function Array2DA:getRowColumnsItr(startRow, ...)
+-- The 2DA row iterators walk every row from the first. Their first argument says where the row label goes, as EEex
+-- 1.3.1 answers it (observed in game, IEX #15; Endarire saw IEX read it as a start row):
+--   getRowColumnsItr / getRowColumnsByLabelItr (labelIndex, columns...): nil or false = no label; a number = the
+--   label is put at that position among the returned values (1 = first, 2 = after the first column...); a number
+--   below 1 ends the loop at once (EEex gives nil first). true = 1 (EEex raises an error).
+--   getRowValuesItr / getRowTableItr (includeLabel): any value but nil / false = the label first, as Lua truth (so
+--   0 includes it too).
+local function labelPosition(labelIndex)
+	if labelIndex == nil or labelIndex == false then return nil end
+	if labelIndex == true then return 1 end
+	return tonumber(labelIndex)
+end
+
+-- Iterator over the rows, returning the values of the given columns (indices) for each row.
+function Array2DA:getRowColumnsItr(labelIndex, ...)
 	local columns = { ... }
-	local y = (tonumber(startRow) or 0) - 1
+	local at = labelPosition(labelIndex)
+	local y = -1
 	return function()
 		y = y + 1
 		if y >= #self.rows then return nil end
+		if at and at < 1 then return nil end
 		local values = {}
 		for i, x in ipairs(columns) do values[i] = self:getAtPoint(x, y) end
-		return table.unpack(values, 1, #columns)
+		local n = #columns
+		if at then
+			local label = self:getRowLabel(y)
+			if at <= n + 1 then
+				table.insert(values, at, label)
+				n = n + 1
+			else
+				values[at] = label
+				n = at
+			end
+		end
+		return table.unpack(values, 1, n)
 	end
 end
 
 -- Same with column labels.
-function Array2DA:getRowColumnsByLabelItr(startRow, ...)
+function Array2DA:getRowColumnsByLabelItr(labelIndex, ...)
 	local columns = {}
 	for i, label in ipairs({ ... }) do columns[i] = self:findColumnLabel(label) end
-	return self:getRowColumnsItr(startRow, table.unpack(columns))
+	return self:getRowColumnsItr(labelIndex, table.unpack(columns))
 end
 
--- Iterator over the values of one row.
-function Array2DA:getRowValuesItr(y)
-	local x = -1
+-- Iterator over the rows, returning every value of each row (the label first when includeLabel).
+function Array2DA:getRowValuesItr(includeLabel)
+	local y = -1
 	return function()
-		x = x + 1
-		if x >= self.sizeX then return nil end
-		return self:getAtPoint(x, y)
+		y = y + 1
+		if y >= #self.rows then return nil end
+		local values, n = {}, 0
+		if includeLabel then n = 1 values[1] = self:getRowLabel(y) end
+		for x = 0, self.sizeX - 2 do n = n + 1 values[n] = self:getAtPoint(x, y) end
+		return table.unpack(values, 1, n)
 	end
 end
 
--- Iterator over the rows from startRow (nil = 0), returning each row's values as an array (one per column label,
--- in column order), like EEex.
-function Array2DA:getRowTableItr(startRow)
-	local y = (tonumber(startRow) or 0) - 1
+-- Iterator over the rows, returning each row's values as an array (one per column, in column order; the label
+-- first when includeLabel).
+function Array2DA:getRowTableItr(includeLabel)
+	local y = -1
 	return function()
 		y = y + 1
 		if y >= #self.rows then return nil end
 		local row = {}
-		for x = 1, self.sizeX - 1 do row[x] = self:getAtPoint(x - 1, y) end
+		if includeLabel then row[1] = self:getRowLabel(y) end
+		for x = 0, self.sizeX - 2 do row[#row + 1] = self:getAtPoint(x, y) end
 		return row
 	end
 end

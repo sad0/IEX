@@ -1,0 +1,61 @@
+ring T1 id 146081972 dist 188 pos 3932,2802
+ring T2 id 146147509 dist 208 pos 3536,2796
+ring T3 id 146213046 dist 188 pos 3728,2988
+ring T4 id 146278583 dist 209 pos 3744,2592
+ring T5 id 146344120 dist 150 pos 3872,2880
+ring T6 id 146409657 dist 463 pos 3360,3060
+ring T7 id 146475194 dist 427 pos 4016,2472
+ring T8 id 146540731 dist 469 pos 3360,2532
+searcher S id 145754287 pos 3744,2801 area AR0602
+E|fields m_effectId=0 m_res2=I15R2 m_res3=I15R3 m_scriptName=I15SCRIPT m_effectAmount3=33 m_effectAmount4=44 m_effectAmount5=55 m_casterLevel=7 m_minLevel=2 m_maxLevel=9 m_sourceFlags=64 m_duration=41590 m_durationType=4096
+E|effects with source I15FLD: 1 (timed list 4)
+E|timed list: 233/ 233/ 208/ 0/I15FLD
+G|EEex_Sprite_GetSpellState=function EEex_Sprite_SetSpellState=nil EEex_Sprite_HasSpellState=nil EEex_Sprite_GetSpellStates=nil EEex_Sprite_GetLocalVariable=nil
+G|after op328 param2 10/255/256/300/511/1000: 10=false 11=false 255=false 256=false 300=false 301=false 511=false 1000=false
+G|activeStats:GetSpellState(300) -> 0
+B|idle GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=49 GetModalTimerPercentage=0.505 GetContingencyTimer=62 GetContingencyTimerPercentage=0.380 castCounter=-1 contCountdown=nil modal=0
+B|idle run 1 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=38 GetModalTimerPercentage=0.616 GetContingencyTimer=51 GetContingencyTimerPercentage=0.490 castCounter=-1 contCountdown=nil modal=0
+B|idle run 2 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=28 GetModalTimerPercentage=0.717 GetContingencyTimer=41 GetContingencyTimerPercentage=0.590 castCounter=-1 contCountdown=nil modal=0
+B|idle run 3 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=17 GetModalTimerPercentage=0.828 GetContingencyTimer=30 GetContingencyTimerPercentage=0.700 castCounter=-1 contCountdown=nil modal=0
+B|idle run 4 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=1 GetModalTimerPercentage=0.990 GetContingencyTimer=14 GetContingencyTimerPercentage=0.860 castCounter=-1 contCountdown=nil modal=0
+B|contingency applied GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=86 GetModalTimerPercentage=0.131 GetContingencyTimer=100 GetContingencyTimerPercentage=0 castCounter=-1 contCountdown=nil modal=0
+B|contingency run 1 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=71 GetModalTimerPercentage=0.283 GetContingencyTimer=85 GetContingencyTimerPercentage=0.150 castCounter=-1 contCountdown=nil modal=0
+B|contingency run 2 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=56 GetModalTimerPercentage=0.434 GetContingencyTimer=70 GetContingencyTimerPercentage=0.300 castCounter=-1 contCountdown=nil modal=0
+B|contingency run 3 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=40 GetModalTimerPercentage=0.596 GetContingencyTimer=54 GetContingencyTimerPercentage=0.460 castCounter=-1 contCountdown=nil modal=0
+B|contingency run 4 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=25 GetModalTimerPercentage=0.747 GetContingencyTimer=39 GetContingencyTimerPercentage=0.610 castCounter=-1 contCountdown=nil modal=0
+B|contingency run 5 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=10 GetModalTimerPercentage=0.899 GetContingencyTimer=24 GetContingencyTimerPercentage=0.760 castCounter=-1 contCountdown=nil modal=0
+B|contingency run 6 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=95 GetModalTimerPercentage=0.040 GetContingencyTimer=9 GetContingencyTimerPercentage=0.910 castCounter=-1 contCountdown=nil modal=0
+B|cast queued by Imoen GetCastTimer=75 GetCastTimerPercentage=0.760 GetModalState=0 GetModalTimer=16 GetModalTimerPercentage=0.838 GetContingencyTimer=94 GetContingencyTimerPercentage=0.060 castCounter=75 contCountdown=nil modal=0
+B|cast 1 GetCastTimer=90 GetCastTimerPercentage=0.910 GetModalState=0 GetModalTimer=1 GetModalTimerPercentage=0.990 GetContingencyTimer=79 GetContingencyTimerPercentage=0.210 castCounter=90 contCountdown=nil modal=0
+B|cast 2 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=86 GetModalTimerPercentage=0.131 GetContingencyTimer=64 GetContingencyTimerPercentage=0.360 castCounter=-1 contCountdown=nil modal=2
+B|cast 3 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=71 GetModalTimerPercentage=0.283 GetContingencyTimer=49 GetContingencyTimerPercentage=0.510 castCounter=-1 contCountdown=nil modal=2
+B|cast 4 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=55 GetModalTimerPercentage=0.444 GetContingencyTimer=33 GetContingencyTimerPercentage=0.670 castCounter=-1 contCountdown=nil modal=2
+B|cast 5 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=40 GetModalTimerPercentage=0.596 GetContingencyTimer=18 GetContingencyTimerPercentage=0.820 castCounter=-1 contCountdown=nil modal=2
+B|cast 6 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=25 GetModalTimerPercentage=0.747 GetContingencyTimer=3 GetContingencyTimerPercentage=0.970 castCounter=-1 contCountdown=nil modal=2
+B|cast 7 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=10 GetModalTimerPercentage=0.899 GetContingencyTimer=89 GetContingencyTimerPercentage=0.110 castCounter=-1 contCountdown=nil modal=2
+B|cast 8 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=95 GetModalTimerPercentage=0.040 GetContingencyTimer=74 GetContingencyTimerPercentage=0.260 castCounter=-1 contCountdown=nil modal=2
+B|cast 9 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=80 GetModalTimerPercentage=0.192 GetContingencyTimer=59 GetContingencyTimerPercentage=0.410 castCounter=-1 contCountdown=nil modal=2
+B|cast 10 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=64 GetModalTimerPercentage=0.354 GetContingencyTimer=43 GetContingencyTimerPercentage=0.570 castCounter=-1 contCountdown=nil modal=2
+B|cast 11 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=49 GetModalTimerPercentage=0.505 GetContingencyTimer=28 GetContingencyTimerPercentage=0.720 castCounter=-1 contCountdown=nil modal=2
+B|cast 12 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=34 GetModalTimerPercentage=0.657 GetContingencyTimer=13 GetContingencyTimerPercentage=0.870 castCounter=-1 contCountdown=nil modal=2
+B|cast 13 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=19 GetModalTimerPercentage=0.808 GetContingencyTimer=99 GetContingencyTimerPercentage=0.010 castCounter=-1 contCountdown=nil modal=2
+B|cast 14 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=4 GetModalTimerPercentage=0.960 GetContingencyTimer=84 GetContingencyTimerPercentage=0.160 castCounter=-1 contCountdown=nil modal=2
+B|modal queued GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=0 GetModalTimer=52 GetModalTimerPercentage=0.475 GetContingencyTimer=69 GetContingencyTimerPercentage=0.310 castCounter=-1 contCountdown=nil modal=0
+B|modal on Imoen
+B|modal wait 1 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=73 GetModalTimerPercentage=0.263 GetContingencyTimer=53 GetContingencyTimerPercentage=0.470 castCounter=-1 contCountdown=nil modal=2
+B|modal wait 2 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=58 GetModalTimerPercentage=0.414 GetContingencyTimer=38 GetContingencyTimerPercentage=0.620 castCounter=-1 contCountdown=nil modal=2
+B|modal wait 3 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=43 GetModalTimerPercentage=0.566 GetContingencyTimer=23 GetContingencyTimerPercentage=0.770 castCounter=-1 contCountdown=nil modal=2
+B|modal 1 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=28 GetModalTimerPercentage=0.717 GetContingencyTimer=8 GetContingencyTimerPercentage=0.920 castCounter=-1 contCountdown=nil modal=2
+B|modal 2 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=13 GetModalTimerPercentage=0.869 GetContingencyTimer=94 GetContingencyTimerPercentage=0.060 castCounter=-1 contCountdown=nil modal=2
+B|modal 3 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=97 GetModalTimerPercentage=0.020 GetContingencyTimer=78 GetContingencyTimerPercentage=0.220 castCounter=-1 contCountdown=nil modal=2
+B|modal 4 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=82 GetModalTimerPercentage=0.172 GetContingencyTimer=63 GetContingencyTimerPercentage=0.370 castCounter=-1 contCountdown=nil modal=2
+B|modal 5 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=67 GetModalTimerPercentage=0.323 GetContingencyTimer=48 GetContingencyTimerPercentage=0.520 castCounter=-1 contCountdown=nil modal=2
+B|modal 6 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=52 GetModalTimerPercentage=0.475 GetContingencyTimer=33 GetContingencyTimerPercentage=0.670 castCounter=-1 contCountdown=nil modal=2
+B|modal 7 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=36 GetModalTimerPercentage=0.636 GetContingencyTimer=17 GetContingencyTimerPercentage=0.830 castCounter=-1 contCountdown=nil modal=2
+B|modal 8 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=21 GetModalTimerPercentage=0.788 GetContingencyTimer=2 GetContingencyTimerPercentage=0.980 castCounter=-1 contCountdown=nil modal=2
+B|modal 9 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=6 GetModalTimerPercentage=0.939 GetContingencyTimer=88 GetContingencyTimerPercentage=0.120 castCounter=-1 contCountdown=nil modal=2
+B|modal 10 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=95 GetModalTimerPercentage=0.040 GetContingencyTimer=77 GetContingencyTimerPercentage=0.230 castCounter=-1 contCountdown=nil modal=2
+B|modal 11 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=80 GetModalTimerPercentage=0.192 GetContingencyTimer=62 GetContingencyTimerPercentage=0.380 castCounter=-1 contCountdown=nil modal=2
+B|modal 12 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=65 GetModalTimerPercentage=0.343 GetContingencyTimer=47 GetContingencyTimerPercentage=0.530 castCounter=-1 contCountdown=nil modal=2
+B|modal 13 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=49 GetModalTimerPercentage=0.505 GetContingencyTimer=31 GetContingencyTimerPercentage=0.690 castCounter=-1 contCountdown=nil modal=2
+B|modal 14 GetCastTimer=-1 GetCastTimerPercentage=0 GetModalState=2 GetModalTimer=34 GetModalTimerPercentage=0.657 GetContingencyTimer=16 GetContingencyTimerPercentage=0.840 castCounter=-1 contCountdown=nil modal=2

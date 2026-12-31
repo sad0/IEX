@@ -1,0 +1,23 @@
+ring T1 id 146081972 dist 150 pos 3893,2817
+ring T2 id 146147509 dist 204 pos 3540,2806
+ring T3 id 146213046 dist 182 pos 3720,2981
+ring T4 id 146278583 dist 189 pos 3753,2612
+ring T5 id 146344120 dist 132 pos 3845,2886
+ring T6 id 146409657 dist 463 pos 3360,3060
+ring T7 id 146475194 dist 427 pos 4016,2472
+ring T8 id 146540731 dist 469 pos 3360,2532
+searcher S id 145754287 pos 3744,2801 area AR0602
+B|cast2 1 Abdelfgaeg:-1/0 Imoen:20/0.210
+B|cast2 2 Abdelfgaeg:-1/0 Imoen:35/0.360
+B|cast2 3 Abdelfgaeg:-1/0 Imoen:46/0.470
+B|cast2 4 Abdelfgaeg:-1/0 Imoen:61/0.620
+B|cast2 5 Abdelfgaeg:-1/0 Imoen:77/0.780
+B|cast2 6 Abdelfgaeg:-1/0 Imoen:92/0.930
+B|cast2 7 Abdelfgaeg:-1/0 Imoen:3/0.040
+B|cast2 8 Abdelfgaeg:-1/0 Imoen:14/0.150
+B|cast2 9 Abdelfgaeg:-1/0 Imoen:24/0.250
+B|cast2 10 Abdelfgaeg:-1/0 Imoen:35/0.360
+B|cast2 11 Abdelfgaeg:-1/0 Imoen:50/0.510
+B|cast2 12 Abdelfgaeg:-1/0 Imoen:61/0.620
+B|cast2 13 Abdelfgaeg:-1/0 Imoen:76/0.770
+B|cast2 14 Abdelfgaeg:-1/0 Imoen:87/0.880

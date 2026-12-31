@@ -757,6 +757,8 @@ local function registerOwn()
 			{ 'op248MissingEff', 'Melee Hit Effect (op248)', 'op248 with a missing EFF file and parameter 2 bit 2 no longer crashes the game.' },
 			{ 'partyLevelSum', 'Party Level Sum', 'Average party level (spawn points, NPC level chart, AddXP2DA, rest encounters) no longer wraps when the levels add up past 255.' },
 			{ 'twoDARows', '2DA Indented Rows', '2DA files with indented rows or lines of spaces load correctly instead of corrupting memory.' },
+			{ 'innateHealLoop', 'Rest Heal Loop', 'Resting (Heal party on rest, heal party button) no longer freezes the game when a caster has 256 or more memorized innate abilities, or 256+ spells of one level.' },
+			{ 'partyHealNullEffect', 'Rest Heal Crash', 'Resting no longer crashes the game when a party member knows a spell none of whose abilities is usable at their caster level; that spell is skipped.' },
 			{ nil, 'Unlimited Kits', 'Single-class kits past KITLIST row 256 get their class abilities (up to row 16383). Off: such kits crash or get wrong abilities, as without IEX.', 'Unlimited Kits' },
 			{ nil, 'Cumulative Caster Level (op191)', 'Casting level bonuses (op191) add up: two +1 effects give +2. Off: the last op191 effect applied sets the bonus, as without IEX.', 'Cumulative Caster Level', 0 },
 			{ nil, 'Remove XP Cap', 'No class has an experience cap (XPCAP.2DA and the campaign cap, 8,000,000 with Throne of Bhaal), multiclasses included. Levels still stop at the last level of XPLEVEL.2DA (40), unless a mod extends it (Tweaks Anthology). Off: the game\'s caps.', 'Remove XP Cap', 0 },

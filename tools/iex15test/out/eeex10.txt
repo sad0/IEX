@@ -1,0 +1,32 @@
+ring T1 id 146081972 dist 173 pos 3917,2810
+ring T2 id 146147509 dist 184 pos 3564,2841
+ring T3 id 146213046 dist 164 pos 3704,2960
+ring T4 id 146278583 dist 195 pos 3750,2606
+ring T5 id 146344120 dist 112 pos 3817,2886
+ring T6 id 146409657 dist 446 pos 3386,3067
+ring T7 id 146475194 dist 427 pos 4016,2472
+ring T8 id 146540731 dist 469 pos 3360,2532
+searcher S id 145754287 pos 3744,2801 area AR0602
+P2|exists GameObject_CastUT=function Menu_Eval=function Menu_GetTextWidthHeight=function Menu_GetTextWidth=nil Actionbar_GetSpellButtonData=function Actionbar_GetSpellButtonDataIterator=function Actionbar_GetSpellButtonDataItr=function Actionbar_GetOp214ButtonDataItr=function AIBase_GetStoredScriptingTarget=function AIBase_SetStoredScriptingTarget=function AddToLuaRegistry=function RunWithStack=fu
+nction Variable_Find=function Variable_GetInt=function Variable_SetInt=function Variable_GetString=function Variable_SetString=function Variable_GetOrCreate=function Key_GetPressedStack=function Key_GetPressedCount=function Key_IsDown=function Key_IsDownMap=table Key_GetName=function Utility_GetMicroseconds=function Utility_Split=function Utility_DeepCopy=function Utility_Ternary=function Utility_
+TryCatch=function Utility_RangeItr=function Store_GetItems=nil Store_GetItem=nil Store_GetNumItems=nil
+P2|globals B3Spell_CheckUnselectQuickSpellButton B3Spell_HighlightQuickSpellButton EEex_AIBase_GetStoredScriptingTarget EEex_AIBase_SetStoredScriptingTarget EEex_Actionbar_GetSpellButtonData EEex_Actionbar_GetSpellButtonDataIterator EEex_Actionbar_GetSpellButtonDataItr EEex_Key_AddPressedListener EEex_Key_AddReleasedListener EEex_Key_EnterCaptureMode EEex_Key_ExitCaptureMode EEex_Key_GetFromName E
+Eex_Key_GetName EEex_Key_GetPressedCount EEex_Key_GetPressedStack EEex_Key_Hook_AfterEventsPoll EEex_Key_IsDown EEex_Key_Private_OnPressed EEex_Key_Private_OnReleased EEex_Key_Private_RemoveFromPressedStack EEex_Menu_AddAfterMainFileLoadedListener EEex_Menu_AddAfterMainFileReloadedListener EEex_Menu_AddAfterUtilLoadedListener EEex_Menu_AddBeforeListRendersItemListener EEex_Menu_AddBeforeMainFileLo
+adedListener EEex_Menu_AddBeforeMainFileReloadedListener EEex_Menu_AddBeforeUIItemRenderListener EEex_Menu_AddMainFileLoadedListener EEex_Menu_AddTranslationLoadedListener EEex_Menu_AddWindowSizeChangedListener EEex_Menu_CreateTemplateFromCopy EEex_Menu_DestroyAllTemplates EEex_Menu_DestroyInjectedTemplate EEex_Menu_Eval EEex_Menu_Find EEex_Menu_GetArea EEex_Menu_GetItem EEex_Menu_GetItemArea EEex
+_Menu_GetItemFunction EEex_Menu_GetItemVariant EEex_Menu_GetMousePos EEex_Menu_GetTextWidthHeight EEex_Menu_GetUIItemArea EEex_Menu_GetUIMenuArea EEex_Menu_Hook_AfterMainFileLoaded EEex_Menu_Hook_AfterMenuStackRestore EEex_Menu_Hook_BeforeMainFileLoaded EEex_Menu_Hook_CheckSaveMenuItem EEex_Menu_Hook_OnBeforeUIItemRender EEex_Menu_Hook_SaveInstanceId EEex_Menu_InjectTemplate EEex_Menu_InjectTempla
+teInstance EEex_Menu_IsCursorWithin EEex_Menu_IsCursorWithinRect EEex_Menu_IsNative EEex_Menu_LoadFile EEex_Menu_LuaHook_AfterTranslationLoaded EEex_Menu_LuaHook_AfterUtilLoaded EEex_Menu_LuaHook_BeforeListRenderingItem EEex_Menu_LuaHook_BeforeMenuStackSave EEex_Menu_LuaHook_OnWindowSizeChanged EEex_Menu_Private_LoadRes EEex_Menu_ScaleX EEex_Menu_ScaleXY EEex_Menu_ScaleY EEex_Menu_SetForceScrollba
+rRender EEex_Menu_SetItemExtraScrollbarPad EEex_Menu_SetItemFunction EEex_Menu_SetItemScrollbarPadCollapses EEex_Menu_SetItemVariant EEex_Menu_SetTemplateArea EEex_Menu_StoreTemplateInstance EEex_Menu_TranslateXYFromGame EEex_Menu_UnscaleX EEex_Menu_UnscaleXY EEex_Menu_UnscaleY EEex_Sprite_GetSpellButtonDataIteratorFrom2DA EEex_Sprite_GetSpellButtonDataItrFrom2DA EEex_StoreBytesAssembly EEex_Varia
+ble_Find EEex_Variable_GetInt EEex_Variable_GetOrCreate EEex_Variable_GetString EEex_Variable_SetInt EEex_Variable_SetString
+P2|Key_GetPressedStack() -> {1073741895}
+P2|Key_GetPressedCount() -> 1
+P2|Key_GetName(97) -> A
+P2|Utility_GetMicroseconds() -> 8441852
+P2|Utility_Split(a,b,c / ,) -> {a,b,c}
+P2|Menu_Eval(return 1+1) -> 
+P2|Menu_GetTextWidthHeight(NORMAL,Hello) ERR <EEex error> invalid type `nil` for boolean argument #4 in function `GetTextWidthHeight`; `boolean` or `number` expected.
+P2|Variable_GetInt(global I15_V) ERR <EEex error> bad argument #1 to `find` (string expected, got nil)
+P2|AIBase_GetStoredScriptingTarget(S,I15) -> nil
+P2|AIBase_SetStoredScriptingTarget(S,I15,S) -> 
+P2|AIBase_GetStoredScriptingTarget(S,I15) again -> userdata: 0000000010593D58
+P2|AddToLuaRegistry({}) -> 96556
+P2|Actionbar_GetSpellButtonData(S) ERR <EEex error> attempt to index a local (a nil value)

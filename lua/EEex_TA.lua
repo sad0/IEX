@@ -212,13 +212,18 @@ local function objectsFromIds(ids)
 	return out
 end
 
--- Every object matching aiObjectType within range of (x, y) in the area. bCheckForLineOfSight needs a terrain
--- table (else the search runs without it); bCheckForNonSprites also searches non-creature objects.
+-- Line of sight argument of the searches (IEX #15, EEex 1.3.1 observed by Endarire): on unless 0 or false is passed
+-- (EEex itself only turns it off for 0; false = off is what its documentation says).
+local function wantsLOS(v) return v ~= 0 and v ~= false end
+
+-- Every object matching aiObjectType within range of (x, y) in the area, line of sight checked by default (with
+-- terrainTable: 16 terrain codes, or the engine's default visible terrain table); bCheckForNonSprites also
+-- searches non-creature objects.
 function EEex_Area_GetAllOfTypeInRange(area, x, y, aiObjectType, range, bCheckForLineOfSight, bCheckForNonSprites,
                                        terrainTable)
 	if not area or not aiObjectType then return {} end
 	return objectsFromIds(IEX_GetAllOfTypeInRange(area, x, y, aiObjectType, range,
-		bCheckForLineOfSight == true, bCheckForNonSprites == true, terrainTable, nil))
+		wantsLOS(bCheckForLineOfSight), bCheckForNonSprites == true, terrainTable, nil))
 end
 
 function EEex_Area_GetAllOfTypeStringInRange(area, x, y, objectString, range, bCheckForLineOfSight,
@@ -230,12 +235,17 @@ function EEex_Area_GetAllOfTypeStringInRange(area, x, y, objectString, range, bC
 	return result
 end
 
--- Around a sprite: line of sight by default (with the sprite's visible terrain table).
+-- Around a sprite (the sprite itself left out): line of sight by default, with the sprite's visible terrain table.
 function EEex_Sprite_GetAllOfTypeInRange(sprite, aiObjectType, range, bCheckForLineOfSight, bCheckForNonSprites,
                                          terrainTable)
 	if not sprite or not sprite.m_pArea or not aiObjectType then return {} end
-	return objectsFromIds(IEX_GetAllOfTypeInRange(sprite.m_pArea, sprite.m_pos.x, sprite.m_pos.y, aiObjectType,
-		range, bCheckForLineOfSight ~= false, bCheckForNonSprites == true, terrainTable, sprite))
+	local ids = IEX_GetAllOfTypeInRange(sprite.m_pArea, sprite.m_pos.x, sprite.m_pos.y, aiObjectType,
+		range, wantsLOS(bCheckForLineOfSight), bCheckForNonSprites == true, terrainTable, sprite)
+	local self, others = sprite.m_id, {}
+	for _, id in ipairs(ids) do
+		if id ~= self then others[#others + 1] = id end
+	end
+	return objectsFromIds(others)
 end
 
 function EEex_Sprite_GetAllOfTypeStringInRange(sprite, objectString, range, bCheckForLineOfSight,
@@ -297,16 +307,35 @@ function EEex_Sprite_GetModalTimer(sprite)
 end
 CGameSprite.getModalTimer = EEex_Sprite_GetModalTimer
 
+-- Share of the modal period gone by, 0 to 1 (EEex 1.3.1 answers (99 - timer) / 99, observed in game, IEX #15).
+function EEex_Sprite_GetModalTimerPercentage(sprite)
+	return (99 - EEex_Sprite_GetModalTimer(sprite)) / 99
+end
+CGameSprite.getModalTimerPercentage = EEex_Sprite_GetModalTimerPercentage
+
+-- AI updates until the contingency conditions are checked again: CGameSprite::m_contingencyCountdown, set back to
+-- 100 by CContingencyList::Process and counted down once per AI update while game time runs (any creature, with or
+-- without a pending contingency). EEex 1.3.1 answers the same 100 .. 0 cycle (IEX #15).
+function EEex_Sprite_GetContingencyTimer(sprite) return sprite.m_contingencyCountdown end
+CGameSprite.getContingencyTimer = EEex_Sprite_GetContingencyTimer
+
+-- Share of that period gone by, 0 to 1: (100 - timer) / 100, as EEex 1.3.1.
+function EEex_Sprite_GetContingencyTimerPercentage(sprite)
+	return (100 - sprite.m_contingencyCountdown) / 100
+end
+CGameSprite.getContingencyTimerPercentage = EEex_Sprite_GetContingencyTimerPercentage
+
 -- Casting counter: -1 when not casting.
 function EEex_Sprite_GetCastTimer(sprite) return sprite.m_castCounter end
 CGameSprite.getCastTimer = EEex_Sprite_GetCastTimer
 
--- Casting counter as a percentage, 0 when not casting. The engine counts it up from 0 once per AI update
+-- Casting counter as a fraction from 0 to 1, 0 when not casting: (counter + 1) / 100, as EEex 1.3.1 answers it
+-- (observed in game, IEX #15: 20 -> 0.21, 92 -> 0.93, 3 -> 0.04). The engine counts it up from 0 once per AI update
 -- (CGameSprite::DoAction) and resets it to -1 past 99 (Enhanced Powergaming Scripts: > 0 = casting cooldown).
 function EEex_Sprite_GetCastTimerPercentage(sprite)
 	local c = sprite.m_castCounter
 	if c < 0 then return 0 end
-	return math.min(c, 100)
+	return (math.min(c, 99) + 1) / 100
 end
 CGameSprite.getCastTimerPercentage = EEex_Sprite_GetCastTimerPercentage
 

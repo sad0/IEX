@@ -1,0 +1,92 @@
+ring T1 id 146081972 dist 202 pos 3946,2799
+ring T2 id 146147509 dist 208 pos 3536,2796
+ring T3 id 146213046 dist 182 pos 3720,2981
+ring T4 id 146278583 dist 209 pos 3744,2592
+ring T5 id 146344120 dist 147 pos 3866,2883
+ring T6 id 146409657 dist 463 pos 3360,3060
+ring T7 id 146475194 dist 427 pos 4016,2472
+ring T8 id 146540731 dist 469 pos 3360,2532
+searcher S id 145754287 pos 3744,2801 area AR0602
+A|exists Sprite_GetAll=function Area_GetAll=function ParseString=function Area_ForAll=function Area_CountAll=function Area_ForAllStr=function Area_CountAllStr=function
+A|ParseString ok=true type=userdata
+A|SpriteStr LOS=nil -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|Sprite LOS=nil -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|SpriteStr LOS=true -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|Sprite LOS=true -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|SpriteStr LOS=false -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|Sprite LOS=false -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|SpriteStr LOS=0 -> 13 [Imoen#145819824 Imoen#145885361 Jaheira#145950898 Jailkeep Golem#132712424 Minsc#146016435 T1 T2 T3 T4 T5 T6 T7 T8]
+A|Sprite LOS=0 -> 13 [Imoen#145819824 Imoen#145885361 Jaheira#145950898 Jailkeep Golem#132712424 Minsc#146016435 T1 T2 T3 T4 T5 T6 T7 T8]
+A|SpriteStr LOS=1 -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|Sprite LOS=1 -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+A|AreaStr LOS=nil -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|Area LOS=nil -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|AreaStr LOS=true -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|Area LOS=true -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|AreaStr LOS=false -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|Area LOS=false -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|AreaStr LOS=0 -> 14 [Imoen#145819824 Imoen#145885361 Jaheira#145950898 Jailkeep Golem#132712424 Minsc#146016435 S T1 T2 T3 T4 T5 T6 T7 T8]
+A|Area LOS=0 -> 14 [Imoen#145819824 Imoen#145885361 Jaheira#145950898 Jailkeep Golem#132712424 Minsc#146016435 S T1 T2 T3 T4 T5 T6 T7 T8]
+A|AreaStr LOS=1 -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+A|Area LOS=1 -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+F|CountAllStr(area,x,y,str,range,LOS=nil) -> 10
+F|CountAll(area,x,y,type,range,LOS=nil) -> 10
+F|ForAllStr(area,x,y,str,range,func,LOS=nil) ok=true -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+F|ForAll(area,x,y,type,range,func,LOS=nil) ok=true -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+F|CountAllStr(area,x,y,str,range,LOS=false) -> 10
+F|CountAll(area,x,y,type,range,LOS=false) -> 10
+F|ForAllStr(area,x,y,str,range,func,LOS=false) ok=true -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+F|ForAll(area,x,y,type,range,func,LOS=false) ok=true -> 10 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 S T1 T2 T3 T4 T5 T6]
+F|CountAllStr(area,x,y,str,range,LOS=0) -> 14
+F|CountAll(area,x,y,type,range,LOS=0) -> 14
+F|ForAllStr(area,x,y,str,range,func,LOS=0) ok=true -> 14 [Imoen#145819824 Imoen#145885361 Jaheira#145950898 Jailkeep Golem#132712424 Minsc#146016435 S T1 T2 T3 T4 T5 T6 T7 T8]
+F|ForAll(area,x,y,type,range,func,LOS=0) ok=true -> 14 [Imoen#145819824 Imoen#145885361 Jaheira#145950898 Jailkeep Golem#132712424 Minsc#146016435 S T1 T2 T3 T4 T5 T6 T7 T8]
+F|ForAllStr alt ERR <EEex error> bad argument #1 to `unpack` (table expected, got nil)
+F|ForAllStr(area,x,y,str,func,range) ok=false -> 0 []
+F|SpriteForAllStr(sprite,str,range,func) ok=true -> 9 [Imoen#145819824 Jaheira#145950898 Minsc#146016435 T1 T2 T3 T4 T5 T6]
+F|SpriteCountAllStr(sprite,str,range) -> 9
+C|Demand(RIBALD,STO) type=userdata
+C|m_nStoreType=0x0 m_strName=0x820c m_nStoreFlags=0x607 m_nSellMarkUp=nil m_nBuyMarkDown=nil m_nDepreciationRate=nil m_nStealFailure=nil m_nCapacity=nil m_nBuyTypesOffset=nil m_nBuyTypesCount=nil m_nItemsOffset=nil m_nItemsCount=nil m_nLore=0x64 m_nIDPrice=nil m_nDrinksOffset=nil m_nDrinksCount=nil m_nCuresOffset=nil m_nCuresCount=nil
+D|Load2DA ok=true type=userdata
+D|Get2DARowColumnsIterator(arr,nil,0,2) -> (0,85) (0,84) (0,83) (0,82)
+D|Get2DARowColumnsIterator(arr,true,0,2) -> ERR <EEex error> attempt to perform arithmetic on an upvalue (a boolean value)
+D|Get2DARowColumnsIterator(arr,false,0,2) -> ERR <EEex error> attempt to perform arithmetic on an upvalue (a boolean value)
+D|Get2DARowColumnsIterator(arr,0,0,2) -> end
+D|Get2DARowColumnsIterator(arr,1,0,2) -> (1,0,85) (2,0,84) (3,0,83) (4,0,82)
+D|Get2DARowColumnsIterator(arr,2,0,2) -> (0,1,85) (0,2,84) (0,3,83) (0,4,82)
+D|Get2DARowColumnsByLabelIterator(arr,nil,GOOD,EVIL) -> (0,85) (0,84) (0,83) (0,82)
+D|Get2DARowColumnsByLabelIterator(arr,true,GOOD,EVIL) -> ERR <EEex error> attempt to perform arithmetic on an upvalue (a boolean value)
+D|Get2DARowColumnsByLabelIterator(arr,false,GOOD,EVIL) -> ERR <EEex error> attempt to perform arithmetic on an upvalue (a boolean value)
+D|Get2DARowColumnsByLabelIterator(arr,0,GOOD,EVIL) -> end
+D|Get2DARowColumnsByLabelIterator(arr,1,GOOD,EVIL) -> (1,0,85) (2,0,84) (3,0,83) (4,0,82)
+D|Get2DARowColumnsByLabelIterator(arr,2,GOOD,EVIL) -> (0,1,85) (0,2,84) (0,3,83) (0,4,82)
+D|Get2DARowValuesIterator(arr,1,nil) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,1,true) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,1,false) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,1,0) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,1,1) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,1,2) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,nil) -> (0,0,85) (0,0,84) (0,0,83) (0,0,82) (0,0,81)
+D|Get2DARowValuesIterator(arr,true) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,false) -> (0,0,85) (0,0,84) (0,0,83) (0,0,82) (0,0,81)
+D|Get2DARowValuesIterator(arr,0) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,1) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowValuesIterator(arr,2) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|Get2DARowTableIterator(arr,nil) -> ({0,0,85}) ({0,0,84}) ({0,0,83})
+D|Get2DARowTableIterator(arr,true) -> ({1,0,0,85}) ({2,0,0,84}) ({3,0,0,83})
+D|Get2DARowTableIterator(arr,false) -> ({0,0,85}) ({0,0,84}) ({0,0,83})
+D|Get2DARowTableIterator(arr,0) -> ({1,0,0,85}) ({2,0,0,84}) ({3,0,0,83})
+D|Get2DARowTableIterator(arr,1) -> ({1,0,0,85}) ({2,0,0,84}) ({3,0,0,83})
+D|Get2DARowTableIterator(arr,2) -> ({1,0,0,85}) ({2,0,0,84}) ({3,0,0,83})
+D|methods getRowColumnsIterator=function getRowColumnsByLabelIterator=function getRowValuesIterator=function getRowTableIterator=function getRowColumnsItr=function getRowTableItr=function
+D|arr:getRowColumnsIterator(true,0,2) -> ERR <EEex error> attempt to perform arithmetic on an upvalue (a boolean value)
+D|arr:getRowTableIterator(true) -> ({1,0,0,85}) ({2,0,0,84}) ({3,0,0,83})
+D|arr:getRowValuesIterator(1,true) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|arr:getRowColumnsIterator(false,0,2) -> ERR <EEex error> attempt to perform arithmetic on an upvalue (a boolean value)
+D|arr:getRowTableIterator(false) -> ({0,0,85}) ({0,0,84}) ({0,0,83})
+D|arr:getRowValuesIterator(1,false) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|arr:getRowColumnsIterator(1,0,2) -> (1,0,85) (2,0,84) (3,0,83) (4,0,82)
+D|arr:getRowTableIterator(1) -> ({1,0,0,85}) ({2,0,0,84}) ({3,0,0,83})
+D|arr:getRowValuesIterator(1,1) -> (1,0,0,85) (2,0,0,84) (3,0,0,83) (4,0,0,82) (5,0,0,81)
+D|dimensions 4 20
+E|effects with source I15FLD: 0 (timed list 4)

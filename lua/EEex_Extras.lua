@@ -103,6 +103,45 @@ function EEex_Sprite_CountAllOfTypeStringInRange(sprite, aiObjectTypeString, ran
 		bCheckForNonSprites, terrainTable)
 end
 
+-- The same around a point of an area (IEX #15: OlvynSpells, NWN in BG2); defaults as EEex_Area_GetAllOfTypeInRange
+-- (line of sight on unless 0 / false).
+function EEex_Area_ForAllOfTypeInRange(area, x, y, aiObjectType, range, func, bCheckForLineOfSight,
+                                       bCheckForNonSprites, terrainTable)
+	for _, object in ipairs(EEex_Area_GetAllOfTypeInRange(area, x, y, aiObjectType, range, bCheckForLineOfSight,
+			bCheckForNonSprites, terrainTable)) do
+		func(object)
+	end
+end
+
+function EEex_Area_ForAllOfTypeStringInRange(area, x, y, aiObjectTypeString, range, func, bCheckForLineOfSight,
+                                             bCheckForNonSprites, terrainTable)
+	for _, object in ipairs(EEex_Area_GetAllOfTypeStringInRange(area, x, y, aiObjectTypeString, range,
+			bCheckForLineOfSight, bCheckForNonSprites, terrainTable)) do
+		func(object)
+	end
+end
+
+function EEex_Area_CountAllOfTypeInRange(area, x, y, aiObjectType, range, bCheckForLineOfSight, bCheckForNonSprites,
+                                         terrainTable)
+	return #EEex_Area_GetAllOfTypeInRange(area, x, y, aiObjectType, range, bCheckForLineOfSight,
+		bCheckForNonSprites, terrainTable)
+end
+
+function EEex_Area_CountAllOfTypeStringInRange(area, x, y, aiObjectTypeString, range, bCheckForLineOfSight,
+                                               bCheckForNonSprites, terrainTable)
+	return #EEex_Area_GetAllOfTypeStringInRange(area, x, y, aiObjectTypeString, range, bCheckForLineOfSight,
+		bCheckForNonSprites, terrainTable)
+end
+
+if CGameArea then
+	CGameArea.getAllOfTypeInRange = EEex_Area_GetAllOfTypeInRange
+	CGameArea.getAllOfTypeStringInRange = EEex_Area_GetAllOfTypeStringInRange
+	CGameArea.forAllOfTypeInRange = EEex_Area_ForAllOfTypeInRange
+	CGameArea.forAllOfTypeStringInRange = EEex_Area_ForAllOfTypeStringInRange
+	CGameArea.countAllOfTypeInRange = EEex_Area_CountAllOfTypeInRange
+	CGameArea.countAllOfTypeStringInRange = EEex_Area_CountAllOfTypeStringInRange
+end
+
 CGameSprite.forAllOfTypeInRange = EEex_Sprite_ForAllOfTypeInRange
 CGameSprite.forAllOfTypeStringInRange = EEex_Sprite_ForAllOfTypeStringInRange
 CGameSprite.countAllOfTypeInRange = EEex_Sprite_CountAllOfTypeInRange

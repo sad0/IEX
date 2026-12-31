@@ -192,5 +192,7 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME options_restart COMMAND ${IEX_LUA_EXE} tools/optionstest/test_options_restart.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME iex15_eeex_parity COMMAND ${IEX_LUA_EXE} tools/iex15test/test_iex15.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

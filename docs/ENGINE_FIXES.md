@@ -35,9 +35,12 @@ Requested by a player on the Sado Mods Discord (2026-10-31).
 | 16 | op248 (melee hit effect) | The param2 bit 2 flag is written into the loaded effect before the null test: a missing EFF with that bit crashes at the effect pass. | No crash; nothing applied, as for a missing EFF without the bit. | done `op248MissingEff`, verified W + L |
 | 17 | Party level | Party level sums kept in a byte (wrap at 256) in ARE spawn points, the NPC level chart of LoadArea, GetAveragePartyLevel (AddXP2DA) and the rest encounter strength of CheckRestEncounter: 6 members of level 43+, or big parties. | Full sum. | done `partyLevelSum`, verified W + L (GetAveragePartyLevel and rest encounters in game; the other two sites byte-checked and patched, not run in game) |
 | 18 | 2DA loader | `C2DArray::Load` counts rows without the lines that start with a space but fills every line, with no bound: an indented row or a line of spaces writes past the row arrays (heap corruption). | Rows load; no write past the arrays. | done `twoDARows`, verified W + L |
+| 19 | Rest heal | `CGameSprite::PartyHeal` (rest with "Heal party on rest", heal party button) and `CalculateHealingPotential` walk the caster's spell lists with a byte index: with 256+ memorized innates (every copy counts) it wraps to 0 and the loop never ends, the game freezes at rest. Same byte index for the known / memorized wizard and priest spells of each level (256+ per level). Reported by Endarire (sad0/IEX#14). | Loop ends; same result below 256. | done `innateHealLoop`, verified W (Wine) + L in game, EET 2.7.3 (Wine): innate and priest loops of PartyHeal, CalculateHealingPotential called directly (see Test 3) |
+| 20 | Rest heal | `CGameSprite::PartyHeal` (rest with a wounded member) and `CGameSprite::CalculateHealingPotential` (multiplayer host rest) crash on every rest when a party member knows a spell none of whose abilities is usable at their caster level (SadoEE #43: BuffBot's old innates, only ability at level 2): ability index 255, `CSpell::GetAbilityEffect` returns NULL and the inlined opcode-17 test reads NULL+0x10. | The spell is skipped; the rest heals normally. | done `partyHealNullEffect`, verified L in game (W: sites checked on the binary, not run) |
 
-Fixes 14-18 (IEX 0.4.1) come from IEX's own engine analysis (`IEX-data/studies/DECOMP_CROSSCHECK.md`, then each
+Fix 20 (SadoEE issue #43, 2026-12) came from a player's crash dump. Fixes 14-18 (IEX 0.4.1) come from IEX's own engine analysis (`IEX-data/studies/DECOMP_CROSSCHECK.md`, then each
 checked on both binaries), not from the thread.
+Fix 19 comes from a user report (Endarire, sad0/IEX#14), found in both binaries the same way.
 
 Also listed in the EEex-parity work: unlimited fog-of-war clearing creatures (see iex-never-less, big party case).
 
@@ -123,7 +126,33 @@ build, another patch) is left out and listed as not installed.
   takes indented lines as rows (the fill already read them as rows, leading spaces skipped). Files without such
   lines load exactly as before. The fix is in place before the engine builds its rules tables (`CRuleTables`, loaded
   after the Lua state is ready): a startup table such as WSPECIAL.2DA with an indented row is covered too (test).
+- **19 rest heal loops**: both functions walk `m_memorizedSpellsInnate[0]`, then for each wizard (9..1) and priest
+  (7..1) level the known list (find the level's heal spell) and the memorized list, with `CPtrList::FindIndex(i)`
+  and `i` kept in a byte (`for (BYTE i = 0;; i++)`, ee-decomp). Every instruction of these 5 counters per function
+  (`IEX.fix.healLoop.potential.<n>` / `.partyHeal.<n>`) gets its 32-bit form, same length. Linux keeps the counters
+  in stack bytes (`[rsp+0x14]` / `[rsp+0x18]` in CalculateHealingPotential, `[rsp+0x10]` / `[rsp+0x20]` /
+  `[rsp+0x2c]` in PartyHeal) and in `bl` inside the known-spell loops: `movzx esi|ebx, byte [rsp+n]` -> `mov` + nop,
+  `mov byte [rsp+n], al` -> `mov [rsp+n], eax`, `movzx esi, bl` -> `mov esi, ebx` + nop (12 sites per function). No
+  other instruction of either function touches the 3 bytes above those slots, and each loop starts from
+  `xor esi|ebx`. Windows keeps them in `r12b` / `r14b` / `r15b`: `xor r8b` -> `xor r32`, `movzx edx, r8b` ->
+  `mov edx, r32` + nop, `inc r8b` -> `inc r32` (a `test` sets the flags again right after), and in the two
+  CalculateHealingPotential memorized loops the `r14b` spill to `[rsp+0x20]` (store and reload) becomes a dword one
+  (`[rsp+0x21..0x23]` unused): 19 sites in CalculateHealingPotential, 15 in PartyHeal. Windows symbols added:
+  `CalculateHealingPotential` 0x34af30 (1 call, as on Linux), `PartyHeal` 0x3645a0 (4 calls, 4 arguments). The
+  ability and effect counters of these loops stay bytes (an SPL has a handful of abilities and effects). Check
+  offline: `python -I tools/healloop/check_sites.py <BaldursGateII> <Baldur.exe>`.
 
+- **20 rest heal guard**: per spell, both functions keep the last ability whose level is <= the caster level (5 spell
+  loops per function: priest, mage, innate...). When none qualifies, the index is 255 and pAbility is never set for
+  that spell (the binary does not reset it: the previous spell's ability, or stack garbage at the first spell of
+  Windows CalculateHealingPotential, gives the effects loop its count), then `GetAbilityEffect(255, n)` returns NULL
+  and `effect->m_effectId == 17` reads NULL+0x10. Two call-site hooks per loop, 20 sites per build
+  (`IEX.fix.healGuard.*`): the `GetCasterLevel` call that starts the ability search first sets pAbility
+  (`ability.<n>`: Linux r15 / rbp, Windows [rsp+0x40] / r13) to an empty ability (0 effects), so such a spell has no
+  effect to look through; the `GetAbilityEffect` call returns an inert effect instead of NULL (opcode 0: not a
+  heal; every vtable slot does nothing, so the engine's delete of it is harmless). Install checks every site first:
+  a `GetCasterLevel` call site of the engine table (the casterLevel feature may already chain it) and a call of
+  `GetAbilityEffect`; nothing is hooked unless all 20 match.
 The new constants and the Windows symbols were added to `engine/*.iexd` directly; `tools/engine/gen_all.sh` has
 them too, but regenerating every description from IEX-data today also drops fields added by hand since (CCreature
 script fields, `m_nCopyParent`, ConcentrationFailed call sites...): to be fixed before the next full regeneration.
@@ -216,3 +245,38 @@ row for the startup mode). The runner samples the process memory (Windows privat
 
 Not run in game: the spawn point (`CGameSpawning::DoAIUpdate`) and NPC level chart (`LoadArea`) sites of fix 17;
 they are byte-checked and patched with the same rewrite table (`partyLevelSum` installed on both builds).
+
+## Test 3 (tools/healloop, fix 19)
+
+`bash tools/healloop/run.sh linux|wine|eet on|off <mode>` (batch, detached: `run_all.sh`, dated lines in
+`IEX-data/healloop/progress.txt`): private copy of the vanilla BG2EE 2.7.3 test game (Linux native, or the Windows
+build under Wine), headless gamescope, "Chapter 1 Start" save; `off` = `IEX_ENGINE_FIXES_OFF=innateHealLoop` only.
+Player1 gets memorized copies of a non-healing innate (IXHLINN, opcode 171), is set to 1 HP, then `RestParty()`.
+A run still "resting" 60 s later with the game alive is a hang (the runner records the game's CPU time).
+Results 2026-12-31 in `IEX-data/healloop/`, the same on Linux (L) and Windows under Wine (W):
+
+| Mode | Fix off | Fix on |
+|------|---------|--------|
+| loop: 306 innates (6 + 300), "Heal Party on Rest" on | hang: still resting after 60 s, 99% (L) / 96% (W) of one core | rest ends, HP 1 -> 98/98 (L + W) |
+| heal: 208 innates (6 + 200 + 2 IXHLHEA, +3 HP on the preset target), one rest round | HP 1 -> 24 (L + W) | HP 1 -> 24 (L + W) |
+| rest (control): 206 innates, no heal innate | | HP 1 -> 18 (L + W): the 2 innate heals give the +6 above |
+
+Per-level loops and `CalculateHealingPotential` (same runner; `gam_mem.py` edits the save copy, `IEX_FIX_DEBUG=1` adds the
+test-only Lua global `IEX_EngineFix_HealingPotential(sprite, maxHP)`, which calls the native function):
+
+| Mode | Fix off | Fix on |
+|------|---------|--------|
+| priest: 300 memorized Cure Light Wounds on priest level 1 (295 cast, 5 ready), wounded, rest | hang, 94% (L) / 100% (W) of one core | rest ends, HP 1 -> 58 (L + W) |
+| priestctl (control): the same 5 ready copies only | | HP 1 -> 58 (L + W): same heal |
+| potential: CalculateHealingPotential(Player1, 97), 306 innates | never returns, 97% (L) / 100% (W) | 16 (L + W) |
+| potheal: the same call, 208 innates (2 heal innates of +3) | 22 (L + W) | 22 (L + W): 16 + 6, same value below 256 |
+| priestpot: the same call, the 300 priest copies | never returns, 99% (L) / 100% (W) | 2416 (L + W): 16 + 300 x 8 (one Cure Light Wounds per memorized slot, ready or not: engine behaviour) |
+| priestknown: 299 distinct non-heal priest level 1 spells known, then Cure Light Wounds (known index 299), 5 ready copies, rest | hang, 99% (L) / 100% (W) | HP 1 -> 58 (L + W): same as priestctl |
+| priestkpot: the same set-up, the CalculateHealingPotential call | never returns (L + W) | 56 (L + W): 16 + 5 x 8 |
+
+EET 2.7.3 (private copy of the EET test install, Wine, SoA start save, `run.sh eet ...`): 300 innates, fix on =
+rest ends (HP 1 -> 14/14), off = hang (99% of one core); heal mode (202 innates, 2 heal innates) HP 1 -> 10 on and off. With PRs #83 (IEX #15) and #73 (partyHealNullEffect) merged on top (throwaway merge, not pushed): unit tests
+34/34, all sites ok, loop on = rest ends (HP 98/98), off = hang, heal = 24, on Linux and Wine.
+
+Not run: a real multiplayer host rest (the branch that calls
+`CalculateHealingPotential`; the function itself is run above). Byte-checked with `tools/healloop/check_sites.py`.
