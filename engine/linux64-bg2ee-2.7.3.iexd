@@ -2675,6 +2675,7 @@ symbol IEX_JmpSite_PEL_2 0x42bc58
 symbol IEX_JmpSite_PEL_3 0x459e80
 symbol IEX_JmpSite_PEL_4 0x475c1d
 symbol IEX_JmpSite_PEL_5 0x4a16b5
+symbol IEX_JmpSite_Decode_0 0x50fc92
 symbol IEX_OperatorDelete 0xcabb0
 symbol IEX_Site_CastRevealCall0 0x55691d
 symbol IEX_Site_CastRevealCall1 0x556925
@@ -34626,6 +34627,11 @@ const IEX.summon.site.2 0x1de8de
 const IEX.summon.site.3 0x1de937
 const IEX.summon.site.4 0x1dffc6
 const IEX.summon.site.5 0x1e0035
+const IEX.gameover.site.0 0x1f07d8
+const IEX.gameover.site.1 0x1ca0ce
+const IEX.gameover.site.2 0x1cadd0
+const IEX.gameover.site.3 0x395cb6
+const IEX.gameover.partySite 0x39bb99
 const IEX.spelllevels.unmarshal.site.0 0x4b4f49
 const IEX.spelllevels.dtor.site.0 0x4a8818
 const IEX.spelllevels.dtor.site.1 0x4a888d

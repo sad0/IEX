@@ -1,0 +1,13 @@
+menu
+{
+	name "GOV_TICK"
+	ignoreesc
+
+	-- Its enabled check runs every frame and drives the Protagonist Death probe (M_GOV.lua).
+	label
+	{
+		name "GOVLABEL"
+		area 0 0 0 0
+		enabled "GOV_Tick()"
+	}
+}

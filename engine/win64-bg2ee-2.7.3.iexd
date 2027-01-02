@@ -3233,6 +3233,7 @@ symbol _ZN8CInfGame24RemoveCharacterFromPartyEiRii 0x285df0
 symbol _ZN8CInfGame26SaveMultiPlayerPermissionsEv 0x28ad70
 symbol _ZN8CInfGame26UpdatePartyToExpansionPackEiii 0x296220
 symbol _ZN8CInfGame33GetFixedOrderCharacterPortraitNumEi 0x276cd0
+symbol _ZN8CInfGame33ReadyCharacterTerminationSequenceEv 0x285b60
 symbol _ZN8CInfGame39MultiplayerSetCharacterCreationLocationEv 0x284770
 symbol _ZN8CInfGame7GetAreaE7CString 0x2757e0
 symbol _ZN8CInfGame7NewGameEhh 0x2848e0
@@ -3296,6 +3297,7 @@ symbol _ZN8CVidMode17DisableScissoringEv 0x413950
 symbol _ZN8CVidPoly10IsPtInPolyEPK6CPointsRS1_ 0x4233d0
 symbol _ZN9CAIAction4ReadE7CStringS0_ 0x1161c0
 symbol _ZN9CAIAction6DecodeEP11CGameAIBase 0x116170
+symbol IEX_JmpSite_Decode_0 0x1161a6
 symbol _ZN9CAIActionC1ERKS_ 0x116930
 symbol _ZN9CAIIdList8LoadListEi 0x11b5a0
 symbol _ZN9CAIIdListC1Ev 0x11b220
@@ -6435,6 +6437,11 @@ const IEX.summon.site.2 0x1be730
 const IEX.summon.site.3 0x1be80a
 const IEX.summon.site.4 0x1c85d7
 const IEX.summon.site.5 0x1c86c0
+const IEX.gameover.site.0 0x1aeb72
+const IEX.gameover.site.1 0x1bb0f2
+const IEX.gameover.site.2 0x1b7041
+const IEX.gameover.site.3 0x2f0443
+const IEX.gameover.partySite 0x2eddd4
 symbol _ZN11CGameSprite9UnmarshalEPhit 0x37a3e0
 symbol _ZN11CGameSpriteD1Ev 0x343cc0
 const IEX.spelllevels.unmarshal.site.0 0x343114

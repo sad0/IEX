@@ -51,6 +51,8 @@ Combo rules:
 - `casterLevel(sprite, spellResRef, casterType, school, level) -> level` (value point): after the school and combo
   bonuses. casterType 1 wizard / 2 priest. Called for every engine caster level query (casting, AI, quick spells).
 - `spellCombo(sprite, spellResRef, casterType)` (plain listener): a cast just got the combo (visuals, feedback...).
+- `castStart(sprite, spellResRef, casterType)` (plain listener): the first tick of every Spell / SpellPoint cast, just
+  before the casting graphics and the SPL casting features (lua/IEX_CastWarnings.lua uses it).
 - `IEX_Features.casting = { casterLevel = bool, combo = bool }`.
 
 ## Tests

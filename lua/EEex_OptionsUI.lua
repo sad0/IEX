@@ -171,6 +171,11 @@ function IEXOpt_RowValue(c, r)
 	if k == 'keybind' and O.capture == e then return tr('IEX_OPTIONS_PRESSKEY') end
 	local v = e._getWorkingValue and e:_getWorkingValue()
 	if k == 'keybind' then return '[ ' .. keyText(v) .. ' ]' end
+	-- a multi-toggle may name its values (valueText(v) -> string key or text)
+	if k == 'multi' and type(e.widget.valueText) == 'function' then
+		local ok, text = pcall(e.widget.valueText, e.widget, v)
+		if ok and text then return '[ ' .. tr(text) .. ' ]' end
+	end
 	return '[ ' .. (v ~= nil and tostring(v) or '') .. ' ]'
 end
 
@@ -708,7 +713,7 @@ local function registerOwn()
 			entries[#entries + 1] = EEex_Options_DisplayEntry.new({ ['optionID'] = id, ['label'] = id,
 				['description'] = id .. '_DESC', ['widget'] = EEex_Options_ToggleWidget.new() })
 		end
-		add('IEX_Options_MC', 'Enable Multiclasses', 'The multiclasses installed with IEX (2 or 3 base classes, one kit per class) can be picked at character creation. Off: the engine knows only its own classes (characters already made with an IEX class are not usable). Read when the game starts.',
+		add('IEX_Options_MC', 'Enable Multiclasses', 'The multiclasses installed with IEX (2 or 3 base classes, one kit per class) can be picked at character creation. Off: the game\'s own class screens, and no new character gets an IEX class; characters that already have one keep working. Read when the game starts.',
 			'Multiclass', nil, 1, true)
 		add('IEX_Options_MCWeapons', 'Best Weapon Proficiencies', 'Off (default): proficiency stars, slots and the weapon table follow the vanilla multiclass rules. On: each value is the best of the classes.',
 			'Multiclass Weapon Proficiencies', 'weapons', 0)
@@ -733,6 +738,30 @@ local function registerOwn()
 		add('IEX_Options_CustomBar', 'Customizable Action Bar', 'Off (default): each class has the game\'s action bar (an IEX multiclass gets the buttons of its classes). On: Shift + right click on one of the six buttons after Talk puts the next button of that character\'s own set there (Stealth, Thieving, Turn Undead, quick weapons, quick spells...), Ctrl + right click the previous one; Shift + right click on Talk restores the default bar. Kept per character in the save. Any class, multiclass or not.',
 			'Custom Action Bar', nil, 0)
 		EEex_Options_AddTab('IEX_OPTIONS_TAB_MC', function() return { entries } end)
+	end
+
+	-- Cast Warnings (lua/IEX_CastWarnings.lua, docs/CAST_WARNINGS.md): Baldur.lua [IEX] keys, applied at once.
+	if IEXCastWarnings_Refresh then
+		S.IEX_OPTIONS_TAB_FEEDBACK = 'Feedback'
+		local entries = {}
+		local function add(id, label, desc, key)
+			S[id] = label
+			S[id .. '_DESC'] = desc
+			EEex_Options_Register(id, EEex_Options_Option.new({
+				['default'] = 0,
+				['type'] = EEex_Options_ToggleType.new(),
+				['accessor'] = EEex_Options_ClampedAccessor.new({ ['min'] = 0, ['max'] = 1 }),
+				['storage'] = EEex_Options_NumberLuaStorage.new({ ['section'] = 'IEX', ['key'] = key }),
+				['onChange'] = function(o, old) if old ~= nil then pcall(IEXCastWarnings_Refresh) end end,
+			}))
+			entries[#entries + 1] = EEex_Options_DisplayEntry.new({ ['optionID'] = id, ['label'] = id,
+				['description'] = id .. '_DESC', ['widget'] = EEex_Options_ToggleWidget.new() })
+		end
+		add('IEX_Options_CastWarnings', 'Cast Warnings', 'Requested by Endarire. Off (default): no change. On: when a creature on screen starts casting a wizard or priest spell, the combat log shows "Casting <spell>..." at the start of the casting animation, so you have time to react. Innate abilities that carry the name of a wizard or priest spell are included. Spells that already show such a line (Tweaks Anthology\'s Explicit Cast Warnings, OlvynSpells) are not shown twice. Not shown: spells cast from items, and spells forced by scripts or cutscenes.',
+			'Cast Warnings')
+		add('IEX_Options_CastWarningsInnates', 'Cast Warnings: All Innates', 'Off (default): innate abilities are shown only when they carry the name of a wizard or priest spell. On: every innate ability is shown (kit and racial abilities, Lay on Hands, dragon breath...). Needs Cast Warnings on.',
+			'Cast Warnings All Innates')
+		EEex_Options_AddTab('IEX_OPTIONS_TAB_FEEDBACK', function() return { entries } end)
 	end
 
 	-- Engine fixes (src/core/engine_fixes.cpp, docs/ENGINE_FIXES.md): Baldur.lua [IEX] 'Engine Fixes' and
@@ -762,7 +791,6 @@ local function registerOwn()
 			{ nil, 'Unlimited Kits', 'Single-class kits past KITLIST row 256 get their class abilities (up to row 16383). Off: such kits crash or get wrong abilities, as without IEX.', 'Unlimited Kits' },
 			{ nil, 'Cumulative Caster Level (op191)', 'Casting level bonuses (op191) add up: two +1 effects give +2. Off: the last op191 effect applied sets the bonus, as without IEX.', 'Cumulative Caster Level', 0 },
 			{ nil, 'Remove XP Cap', 'No class has an experience cap (XPCAP.2DA and the campaign cap, 8,000,000 with Throne of Bhaal), multiclasses included. Levels still stop at the last level of XPLEVEL.2DA (40), unless a mod extends it (Tweaks Anthology). Off: the game\'s caps.', 'Remove XP Cap', 0 },
-			{ nil, 'Multiclass', 'Classes 22 and up listed in IEXMULTI.2DA (Fighter/Sorcerer, Bard/Cleric...) get their sub-classes, levels and XP split from IEX. Off: such classes behave as unknown classes, as without IEX.', 'Multiclass' },
 			{ nil, 'Unlimited Summons', 'Party summons (monster summoning, animate dead, conjure elemental...) are no longer limited by SUMMLIMT.2DA (5 at a time in the game). The one deva / planetar limit has its own option (Unlimited Celestial Summons). Off: "You cannot summon any more creatures." past the limit, as without IEX.', 'Unlimited Summons', 0 },
 			{ nil, 'Unlimited Celestial Summons', 'Party members can summon more than one deva or planetar at a time (SUMMLIMT.2DA CELESTIAL row). Other summons still follow Unlimited Summons. Off: one celestial at a time, as without IEX.', 'Unlimited Celestial Summons', 0 },
 			{ nil, 'Extra Spell Levels', 'For mods: creatures can keep priest spells of level 8+ and wizard spells of level 10+ (IEX adds no spell; only mods use these levels). Once a save uses these levels, avoid going back (turning the option off or removing IEX). Restart the game after changing it. Off: the 7 priest / 9 wizard levels of the game, as without IEX.', 'Extra Spell Levels', 0 },
@@ -785,6 +813,36 @@ local function registerOwn()
 			}))
 			entries[#entries + 1] = EEex_Options_DisplayEntry.new({ ['optionID'] = id, ['label'] = id,
 				['description'] = id .. '_DESC', ['widget'] = EEex_Options_ToggleWidget.new() })
+		end
+		-- Protagonist Death (src/core/game_over.cpp, IEX issue #7): three values, read live (no restart).
+		if IEX_ProtagonistDeath then
+			local id = 'IEX_Options_ProtagonistDeath'
+			S[id] = 'Protagonist Death'
+			S[id .. '_DESC'] = 'Suggested by Endarire. What happens when the protagonist dies or is turned to stone. '
+				.. 'Default: the rules of your install (the game ends, except in areas or mods that say otherwise). '
+				.. 'Never Ends: the game goes on; raise or cure the protagonist '
+				.. 'to keep them. Always Ends: the game ends, even in areas or mods that would let it go on. '
+				.. 'In every mode the game still ends when the whole party is dead (Never Ends: dead or turned to stone) or a script ends it; '
+				.. 'in Default and Never Ends, not in areas where the game itself never ends. '
+				.. 'Baldur.lua [IEX] \'Protagonist Death\' (0 Default, 1 Never Ends, 2 Always Ends). Default: Default.'
+			S.IEX_OPTIONS_PD_0 = 'Default'
+			S.IEX_OPTIONS_PD_1 = 'Never Ends'
+			S.IEX_OPTIONS_PD_2 = 'Always Ends'
+			EEex_Options_Register(id, EEex_Options_Option.new({
+				['default'] = 0,
+				['type'] = EEex_Options_ToggleType.new(),
+				['accessor'] = EEex_Options_ClampedAccessor.new({ ['min'] = 0, ['max'] = 2 }),
+				['storage'] = EEex_Options_NumberLuaStorage.new({ ['section'] = 'IEX', ['key'] = 'Protagonist Death' }),
+				['onChange'] = function(o) pcall(IEX_ProtagonistDeath, o:get()) end,
+			}))
+			local w = EEex_Options_HorizontalMultiToggleWidget.new({ ['widgets'] = {
+				EEex_Options_ToggleWidget.new({ ['toggleValue'] = 0, ['disallowToggleOff'] = true }),
+				EEex_Options_ToggleWidget.new({ ['toggleValue'] = 1, ['disallowToggleOff'] = true }),
+				EEex_Options_ToggleWidget.new({ ['toggleValue'] = 2, ['disallowToggleOff'] = true }),
+			} })
+			w.valueText = function(_, v) return 'IEX_OPTIONS_PD_' .. tostring(tonumber(v) or 0) end
+			entries[#entries + 1] = EEex_Options_DisplayEntry.new({ ['optionID'] = id, ['label'] = id,
+				['description'] = id .. '_DESC', ['widget'] = w })
 		end
 		EEex_Options_AddTab('IEX_OPTIONS_TAB_FIXES', function() return { entries } end)
 	end

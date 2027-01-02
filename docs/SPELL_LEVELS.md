@@ -152,8 +152,14 @@ others. `spell_levels.cpp` "Casting":
 - Call sites (`callsite` lines): `GetQuickButtons` Linux 14 (0x2cf6d6 ... 0x39fa62), Windows 11 (0x263512 ...
   0x2f4bee), new; `Spell`, `SpellPoint`, `HaveSpell` already listed (metamagic). All four or nothing; metamagic's
   silence hooks on the same sites are chained (`HookAllSites`, through the call-site thunk).
-- Not covered: the Lua method `sprite:GetQuickButtons()` (called directly, not through a call site: it lists the
-  engine's copies only), `CGameSprite::SetMemorizedFlag` callers (party heal, `FireSpell` paths of some opcodes),
+- The Lua method `sprite:GetQuickButtons()` (Bubb's Spell Menu `B3SpelEx.lua`, IEX's EEex keybinds / spell helpers)
+  has no call site: `lua_methods.cpp` sends calls of that engine function to `LuaQuickButtons`
+  (`SetNativeMethodOverride`), which shows the stored copies around the engine call (IEX issue #5, 2026-12-16;
+  counter `luaQuickCalls`). Casting from that list goes through `sprite:ReadySpell(data, 0)`, which reads no spell
+  list, then the hooked `Spell` / `SpellPoint`. Test mode `luacast` (same seed as `cast`).
+- The books refuse memorize / unmemorize on stored levels for sorcerers (mage book) and shamans (priest book): those
+  levels are rebuilt at rest (2b).
+- Not covered: `CGameSprite::SetMemorizedFlag` callers (party heal, `FireSpell` paths of some opcodes),
   quick spell slots holding a stored spell after a reload (not tested).
 - `IEX_SpellLevels()` adds `castSites`, `shownCalls`, `castUsed`.
 - Test `run_linux.sh <out> cast 1 "" "<SLC SAVE>"` / `run_wine.sh`, seed = the `book` run's quick save

@@ -111,6 +111,10 @@ IEX_Features.multiclass = 0
 raceOnOpen()
 check(not stack.IEXRC, 'multiclass off: race screen kept')
 IEX_Features.multiclass = 900
+IEX_Features.multiclassCreation = false
+raceOnOpen()
+check(not stack.IEXRC, 'classes not offered (Multiclass = 0): race screen kept')
+IEX_Features.multiclassCreation = true
 step = 4 raceOnOpen() step = 3
 check(not stack.IEXRC, 'not on the race step: race screen kept')
 -- UI++: IEXRCU

@@ -164,6 +164,57 @@ function IEX_ResolveScriptObject(kind, callerAddress, name)
 	end
 end
 
+-- --- Object ids neither the engine nor IEX knows (Candlekeep-releases #12) ---
+--
+-- The engine reads an unknown object function as Myself, the script's owner. SadoEE's big party (#40) adds
+-- Player7..Player32 (OBJECT.IDS 160-185) to some 550 scripts: wherever its engine patch is not running (always on native
+-- Linux: the patch addresses the Windows game), ActionOverride(Player7, ...) / CutSceneId(Player7) ran again on the
+-- script's owner, once per id. Cutscenes broke: black screen at a new EET game, Gorion's scene skipped, game stuck.
+
+-- The engine's "nobody" type, and the copy of one type into another (object:Set(CAIObjectType.NOONE)). The name
+-- (+0) is the type's own string and is left alone, as the engine's script-object path does.
+CAIObjectType.NOONE = IEX_EngineGlobalAt('_ZN13CAIObjectType5NOONEE', 'CAIObjectType')
+local TYPE_FIELDS, TYPE_FIELDS_SIZE = 0x8, 0x10
+function CAIObjectType.Set(objectType, other)
+	IEX_MemCopy(IEX_Address(objectType) + TYPE_FIELDS, IEX_Address(other) + TYPE_FIELDS, TYPE_FIELDS_SIZE)
+end
+
+-- The global mods wrap to resolve their own object ids. Called with the type being decoded, the script's object, the
+-- 0-based place of the id in m_SpecialCase and the script object's own type. HANDLED_DONE: the type holds the result.
+-- IEX continues with the engine's decoding on any other answer (HANDLED_CONTINUE has no effect of its own here).
+EEex_Object_Hook_OnEvaluatingUnknown_ReturnType = { HANDLED_CONTINUE = 0, HANDLED_DONE = 1, UNHANDLED = 2 }
+function EEex_Object_Hook_OnEvaluatingUnknown(decodingAIType, caller, i, curAIType)
+	return EEex_Object_Hook_OnEvaluatingUnknown_ReturnType.UNHANDLED
+end
+
+local FIRST_BIG_PARTY_ID, LAST_BIG_PARTY_ID = 160, 185 -- Player7..Player32
+local hookErrorLogged = false
+
+-- Called by the engine's object decoding (src/core/lua_scripting.cpp). True = the type holds the result.
+function IEX_DecodeUnknownObject(typeAddress, callerAddress, i)
+	local objectType = IEX_ToObject(typeAddress, 'CAIObjectType')
+	local id = objectType.m_SpecialCase:get(i)
+	local bigPartyId = id >= FIRST_BIG_PARTY_ID and id <= LAST_BIG_PARTY_ID
+	-- SadoEE's engine patch is running (Windows): its own code inside Decode resolves the members it has room for.
+	local patch = bigPartyId and rawget(_G, 'PSXP7')
+	if type(patch) == 'table' and patch.enabled and id < FIRST_BIG_PARTY_ID + (tonumber(patch.n) or 6) - 6 then
+		return false
+	end
+	local hook = EEex_Object_Hook_OnEvaluatingUnknown
+	if type(hook) == 'function' then
+		local caller = IEX_ToObject(callerAddress, 'CGameAIBase')
+		local ok, result = pcall(hook, objectType, caller, i, caller.m_typeAI)
+		if ok and result == EEex_Object_Hook_OnEvaluatingUnknown_ReturnType.HANDLED_DONE then return true end
+		if not ok and not hookErrorLogged then -- once: scripts come back here at every round
+			hookErrorLogged = true
+			IEX_Log('Error in EEex_Object_Hook_OnEvaluatingUnknown: ' .. tostring(result))
+		end
+	end
+	if not bigPartyId or not CAIObjectType.NOONE then return false end
+	objectType:Set(CAIObjectType.NOONE) -- an empty party slot
+	return true
+end
+
 -- 118 EEex_LuaDecode("chunk"): the chunk runs with EEex_LuaDecode_Object set to the script's caller and returns
 -- the object to use (game object, or its id); anything else matches nobody.
 local decodeChunks = {}

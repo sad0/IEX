@@ -126,6 +126,16 @@ The hook is installed with the multiclass module, on its own: if the engine buil
 "dialogue fallback off" and dialogues stay as the engine shows them. Reply::Hold on Windows (0x197580) comes from the
 decompilation; IEX checks it against Display's own calls before writing anything.
 
+### Class lists of opcode 326
+
+Mods give a spell to a set of classes with one opcode 326 effect per class in the same spell (SPLPROT.2DA row "class =
+value", parameter 1 = the class). The engine compares class IDs, so an IEX class is on no list: with The Artisan's
+Kitpack (component Eldritch Knight, `C0PR#CL.SPL`: who may use each weapon type) an IEX class could only equip weapons
+it had a proficiency star in. IEX looks each part up in the whole list, with the rule of the items: the spell is given
+when every part is on the list; with Additive Item Usability one part is enough, if the list also names one of the
+game's multiclasses. It is given once. Other SPLPROT uses (opcodes 318, 319, 324) still compare the class ID.
+Code: `src/core/splprot_class.h`, `src/core/multiclass_splprot.cpp`.
+
 ### Class tables (virtual rows)
 
 Engine tables keyed by class name (THIEFSKL, CLASTHAC, NUMWSLOT, PROFSMAX, STRTGOLD, CLSRCREQ, ALIGNMNT, CLSWPBON...)
@@ -238,8 +248,10 @@ Option "Free Races": every race takes every class.
 
 ## Options and Lua
 
-On by default. `Baldur.lua`: `SetPrivateProfileString('IEX','Multiclass','0')` turns it off (read at start).
-Environment variable `IEX_MULTICLASS=0` or `1` takes precedence. The IEX options screen has a **Multiclasses** tab with
+On by default. `Baldur.lua`: `SetPrivateProfileString('IEX','Multiclass','0')` (read at start) brings back the
+game's own class screens: no new character gets an IEX class. The rules stay in, so characters that already have one keep
+working (until 0.6.13 they were removed too, and the game crashed on such a character's Level Up).
+Environment variable `IEX_MULTICLASS=0` installs nothing, `1` turns everything on; it takes precedence. The IEX options screen has a **Multiclasses** tab with
 the same switch and the rules, all off by default (vanilla rules), applied at once:
 
 | Baldur.lua [IEX] key | 0 (default) | 1 |
@@ -252,7 +264,8 @@ the same switch and the rules, all off by default (vanilla rules), applied at on
 - `IEX_Multiclass_RaceAllowed(class, race)`: class name or ID, race ID.
 - `IEX_Multiclass_Creation()`: `{sprite, race, class}` of the character being made.
 
-- `IEX_Features.multiclass`: number of patched call sites, 0 when off or not installed.
+- `IEX_Features.multiclass`: number of patched call sites, 0 when not installed. `IEX_Features.multiclassCreation`:
+  true when the IEX classes are offered at character creation.
 - `IEX_Multiclass()` returns `{installed, sites, classes, refused, why}`. `why` says why it is off or not installed.
 - `IEX_Multiclass_SubClasses(id)` returns `{sub1, sub2[, sub3], name = <class>}` for an IEX class in this game,
   `nil` otherwise.

@@ -106,6 +106,9 @@ constexpr std::size_t kTypeName = 0x0, kTypeFields = 0x8, kTypeFieldsSize = 0x10
 constexpr int kSpecialCount = 5;
 constexpr std::uint8_t kSpecialMyself = 1, kSpecialLuaObject = 115, kSpecialMatchObject = 116, kSpecialTarget = 117,
                        kSpecialLuaDecode = 118;
+// Last object function CAIObjectType::Decode itself knows (Linux 0x51a999: above 0x72 -> 0x51bc60, which goes back to
+// the caller's own type and id): any other id means Myself, whatever the chain named before.
+constexpr std::uint8_t kSpecialEngineLast = 114;
 // CGameArea: search map (CSearchBitmap) at +0xa60 on both builds (CGameSprite::JumpToPoint); its squares are 16x12 px.
 constexpr std::size_t kAreaSearchMap = 0xa60;
 constexpr int kSquareWidth = 16, kSquareHeight = 12;
@@ -482,12 +485,38 @@ std::int32_t ResolveScriptObject(std::uint8_t kind, Word caller, const char* nam
     return id;
 }
 
+// Lua IEX_DecodeUnknownObject(typeAddress, callerAddress, i) (lua/EEex_TA.lua): an object function neither the engine
+// nor IEX knows, m_SpecialCase[i]. True when Lua wrote the object into the type: nothing left to decode.
+bool UnknownObjectHandled(Word type, Word caller, int i)
+{
+    if (!g_L)
+        return false;
+    lua_State* L = g_L;
+    const int top = lua.gettop(L);
+    lua.getglobal(L, "IEX_DecodeUnknownObject");
+    bool handled = false;
+    if (lua.type(L, -1) == LUA_TFUNCTION) {
+        lua.pushinteger(L, static_cast<lua_Integer>(type));
+        lua.pushinteger(L, static_cast<lua_Integer>(caller));
+        lua.pushinteger(L, i);
+        if (lua.pcallk(L, 3, 1, 0, 0, nullptr) == 0) {
+            handled = lua.toboolean(L, -1) != 0;
+        } else {
+            const char* err = lua.tolstring(L, -1, nullptr);
+            Log("Lua error in IEX_DecodeUnknownObject: %s", err ? err : "(unknown)");
+        }
+    }
+    lua.settop(L, top);
+    return handled;
+}
+
 // CAIObjectType::Decode with IEX's object functions. When the type uses EEex_LuaObject, EEex_MatchObject (the object
 // the caller's last EEex_MatchObject(Ex) trigger / action found), EEex_Target("name") or
 // EEex_LuaDecode("chunk"), the object it names (Lua global EEex_LuaObject / the caller's stored scripting target / the
 // object the chunk returns, run with EEex_LuaDecode_Object = the caller) replaces the object chain at that
 // point: the engine then decodes Myself plus the outer functions relative to that object
-// ("LastAttackerOf(EEex_LuaObject)"). No object -> Nobody. Other types go to the engine untouched.
+// ("LastAttackerOf(EEex_LuaObject)"). No object -> Nobody. Ids nobody knows (Player7..Player32 of a big party mod
+// without its engine patch) are offered to Lua first. Other types go to the engine untouched.
 void DecodeObjectType(Word type, Word caller)
 {
     const auto decode = reinterpret_cast<void (*)(Word, Word)>(g_decode);
@@ -498,6 +527,12 @@ void DecodeObjectType(Word type, Word caller)
             special[i] == kSpecialLuaDecode)
             at = i;
     if (at < 0 || !caller) {
+        if (caller) {
+            for (int i = 0; i < kSpecialCount && special[i]; ++i) {
+                if (special[i] > kSpecialEngineLast && UnknownObjectHandled(type, caller, i))
+                    return;
+            }
+        }
         decode(type, caller);
         return;
     }
@@ -521,7 +556,7 @@ void DecodeObjectType(Word type, Word caller)
     for (int i = at + 1, j = 1; i < kSpecialCount; ++i, ++j)
         chain[j] = special[i];
     std::memcpy(special, chain, kSpecialCount);
-    decode(type, object);
+    DecodeObjectType(type, object);  // no script object left in the chain; the outer functions may be unknown ids
 }
 
 // IEX_EvalObjectString(text, caller) -> the object the object string matches for the caller (engine decode, then
@@ -1165,7 +1200,12 @@ void InstallScriptingHooks()
     int n = 0;
     for (std::uint32_t site : engineTypes.CallSitesOf(kDecode))
         n += HookCallSite(EngineImageBase() + site, g_decode, reinterpret_cast<const void*>(&DecodeObjectType)) ? 1 : 0;
-    Log("Script objects: %d CAIObjectType::Decode call sites hooked (EEex_LuaObject, EEex_Target)", n);
+    // Tail jump (both builds): CAIAction::Decode ends with `jmp CAIObjectType::Decode` for the action's third object.
+    const std::uint32_t jump = engineTypes.Symbol("IEX_JmpSite_Decode_0");
+    const bool jumpHooked =
+        jump && HookJumpSite(EngineImageBase() + jump, g_decode, reinterpret_cast<const void*>(&DecodeObjectType));
+    Log("Script objects: %d CAIObjectType::Decode call sites + %d jumps hooked (EEex_LuaObject, EEex_Target)", n,
+        jumpHooked ? 1 : 0);
 }
 
 } // namespace iex

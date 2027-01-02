@@ -381,6 +381,7 @@ const void* Fn(F f)
 
 int g_sites = 0;
 std::string g_why;
+bool g_creation = true;  // IEX classes offered at character creation (Baldur.lua [IEX] Multiclass)
 
 struct Site {
     Word address;
@@ -617,10 +618,12 @@ bool Wanted(const char*& reason)
         reason = " (IEX_MULTICLASS)";
         return std::strcmp(env, "0") != 0;
     }
-    reason = " (Baldur.lua IEX / Multiclass = 0)";
+    // Baldur.lua: the classes are no longer offered at creation, the rules stay in for the characters that have one
+    // (the engine crashes on the level-up of a class it does not know).
     using GetIntFn = int (*)(const char*, const char*, int);
     const auto getInt = reinterpret_cast<GetIntFn>(Sym(kGetProfileInt));
-    return getInt ? getInt("IEX", "Multiclass", 1) != 0 : true;
+    g_creation = getInt ? getInt("IEX", "Multiclass", 1) != 0 : true;
+    return true;
 }
 
 void ReadOptions()
@@ -656,6 +659,9 @@ void InstallNow()
     g_why = why;
     if (g_installed) {
         Log("Multiclass: %d call sites redirected (classes listed in %s.2DA get IEX's answers)", g_sites, kTableRes);
+        if (!g_creation)
+            Log("Multiclass: IEX classes not offered at character creation (Baldur.lua IEX / Multiclass = 0); characters "
+                "that have one keep working");
         InstallDialogFallback();
     }
     else
@@ -995,6 +1001,8 @@ void OpenLuaMulticlass(lua_State* L)
     }
     lua.pushinteger(L, g_installed ? g_sites : 0);
     lua.setfield(L, -2, "multiclass");
+    lua.pushboolean(L, g_installed && g_creation ? 1 : 0);
+    lua.setfield(L, -2, "multiclassCreation");
     const bool careers = g_installed && CareerAvailable();
     lua.pushboolean(L, careers ? 1 : 0);
     lua.setfield(L, -2, "career");
@@ -1030,6 +1038,8 @@ void OpenLuaMulticlass(lua_State* L)
     lua.pushcclosure(L, LuaRaceAllowed, 0);
     lua.setglobal(L, "IEX_Multiclass_RaceAllowed");
 }
+
+bool MulticlassInstalled() { return multiclass::g_installed; }
 
 bool MulticlassHidesInSight(int spriteId)
 {

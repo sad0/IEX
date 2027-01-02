@@ -32,6 +32,7 @@
 #include "spell_slots.h"
 #include "engine_fixes.h"
 #include "summon_limit.h"
+#include "game_over.h"
 #include "use_any_item.h"
 #include "spell_levels.h"
 #include "startup_movies.h"
@@ -242,6 +243,7 @@ void OnEngineLuaReady(lua_State* L)
     OpenLuaCasterLevel(L);
     OpenLuaXPCap(L);
     OpenLuaSummonLimit(L);
+    OpenLuaGameOver(L);
     OpenLuaUseAnyItem(L);
     OpenLuaMulticlass(L);
     OpenLuaSpellLevels(L);  // after multiclass: chains onto its CGameSprite::Rest hooks

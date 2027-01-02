@@ -7,6 +7,7 @@
 #include "iex_core.h"
 #include "log.h"
 #include "lua_api.h"
+#include "lua_methods.h"
 #include "lua_objects.h"
 #include "lua_resources.h"
 #include "reg_hook.h"
@@ -758,6 +759,23 @@ Word HookQuickButtons(Word sprite, Word type, Word one)
     return r;
 }
 
+// sprite:GetQuickButtons(type, 0) called from Lua (Bubb's Spell Menu, IEX's EEex keybinds and spell helpers): a
+// method call, no call site, so lua_methods sends it here (SetNativeMethodOverride). Same as HookQuickButtons with
+// the engine function itself. The list the engine returns holds copies (CButtonData): nothing points into IEX nodes.
+Word g_quickDirect = 0;
+unsigned long long g_luaQuickCalls = 0;
+Word LuaQuickButtons(Word sprite, Word type, Word one, Word, Word, Word)
+{
+    Shown s;
+    const bool shown = Show(sprite, false, s);
+    if (shown)
+        ++g_luaQuickCalls;
+    const Word r = reinterpret_cast<QuickButtonsFn>(g_quickDirect)(sprite, type, one);
+    if (shown)
+        Hide(s, nullptr);
+    return r;
+}
+
 Word HookHaveSpell(Word sprite, Word name)
 {
     Shown s;
@@ -818,6 +836,8 @@ bool HookCastSites(std::string& why)
             return false;  // (the ones before stay: each still calls through to the engine)
         g_castSites += n;
     }
+    g_quickDirect = Sym(kQuickButtons);
+    SetNativeMethodOverride(g_quickDirect, reinterpret_cast<Word>(&LuaQuickButtons));
     return true;
 }
 
@@ -1646,6 +1666,7 @@ int LuaStatus(lua_State* L)
                                                 {"appendRefused", g_appendRefused}, {"rested", g_rested},
                                                 {"restSites", g_restSites}, {"castSites", g_castSites},
                                                 {"shownCalls", static_cast<int>(g_shownCalls)},
+                                                {"luaQuickCalls", static_cast<int>(g_luaQuickCalls)},
                                                 {"castUsed", static_cast<int>(g_castUsed)},
                                                 {"hlaMode", g_cfg.hlaMode}, {"hlaSlots", g_cfg.hlaSlots},
                                                 {"hlaSites", g_hlaSites}, {"hlaPicked", g_hlaPicked}, {"hlaEpic", g_hlaEpic},

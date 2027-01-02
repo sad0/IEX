@@ -1,5 +1,6 @@
 // Host test of src/core/multiclass_logic.h (no game needed): cmake -DIEX_BUILD_TESTS=ON, ctest -R multiclass.
 #include "multiclass_logic.h"
+#include "splprot_class.h"
 
 #include <cstdio>
 #include <fstream>
@@ -582,6 +583,89 @@ static void TestClaims()
     CHECK(!t.Taken(23));
 }
 
+// A spell of one ability with the given opcode 326 effects {param1, param2, resource}.
+static std::vector<std::uint8_t> MakeSpell(const std::vector<std::pair<ClassListEntry, std::string>>& effects)
+{
+    std::vector<std::uint8_t> d(0x72 + 0x28 + effects.size() * 0x30);
+    const auto put = [&](std::size_t at, std::uint32_t v, int n) { std::memcpy(&d[at], &v, n); };
+    std::memcpy(d.data(), "SPL V1  ", 8);
+    put(0x64, 0x72, 4), put(0x68, 1, 2), put(0x6a, 0x72 + 0x28, 4);
+    put(0x72 + 0x1e, static_cast<std::uint32_t>(effects.size()), 2);
+    for (std::size_t i = 0; i < effects.size(); ++i) {
+        const std::size_t at = 0x72 + 0x28 + i * 0x30;
+        put(at, 326, 2), put(at + 4, effects[i].first.param1, 4), put(at + 8, effects[i].first.param2, 4);
+        std::memcpy(&d[at + 0x14], effects[i].second.data(), effects[i].second.size());
+    }
+    return d;
+}
+
+// How many times the list gives `res` to a class made of `parts` (every effect of the spell is applied in turn).
+static int Gives(const std::vector<SplprotRow>& rows, const std::vector<std::uint8_t>& spell, const char* name,
+                 std::initializer_list<std::uint8_t> parts, bool additive)
+{
+    std::uint8_t res[8] = {};
+    std::memcpy(res, name, std::strlen(name));
+    const auto engine = [](int) { return false; };
+    int given = 0;
+    const auto count = (spell.size() - 0x9a) / 0x30;
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::uint8_t* e = &spell[0x9a + n * 0x30];
+        if (std::memcmp(e + 0x14, res, 8) != 0)
+            continue;
+        std::int32_t p1, p2;
+        std::memcpy(&p1, e + 4, 4), std::memcpy(&p2, e + 8, 4);
+        const auto list = ClassListOf(spell.data(), spell.size(), p1, p2, res);
+        bool self[3] = {}, any[3] = {}, multi = false;
+        int i = 0;
+        for (const auto& l : list)
+            multi = multi || IsEngineMulticlass(l.param1);
+        for (std::uint8_t c : parts) {
+            self[i] = MatchesAsClass(rows, p2, p1, c, engine);
+            for (const auto& l : list)
+                any[i] = any[i] || MatchesAsClass(rows, l.param2, l.param1, c, engine);
+            ++i;
+        }
+        given += ClassListGives(i, self, any, additive, multi);
+    }
+    return given;
+}
+
+static void TestClassLists()
+{
+    const char text[] = "2DA V1.0\r\n*\r\n  STAT VALUE RELATION\r\n0_ANY 0 0 4\r\n\r\n1_CLASS 0x10d -1 1\r\n"
+                        "2_NOT 0x10D -1 5\n3_KIT 152 -1 1\n4_NOR 0x104 2 3\n5_ALL 0x10d 203 1\n6_MAGE 269 1 1";
+    const auto rows = ParseSplprot(text, sizeof(text) - 1);
+    CHECK(rows.size() == 7 && rows[1].stat == kSplprotClass && rows[1].value == -1 && rows[6].value == 1);
+    CHECK(TestsEngineClass(rows, 1, 6) && TestsEngineClass(rows, 4, 6) && TestsEngineClass(rows, 6, 0));
+    CHECK(!TestsEngineClass(rows, 0, 6) && !TestsEngineClass(rows, 3, 6) && !TestsEngineClass(rows, 5, 6));
+    CHECK(!TestsEngineClass(rows, 1, 254) && !TestsEngineClass(rows, 99, 6) && !TestsEngineClass(rows, -1, 6));
+    // row 4 = class is param1 and not row 3
+    CHECK(MatchesAsClass(rows, 4, 6, 6, [](int) { return false; }));
+    CHECK(!MatchesAsClass(rows, 4, 6, 6, [](int) { return true; }));
+    CHECK(!MatchesAsClass(rows, 4, 6, 2, [](int) { return false; }));
+    const unsigned char encrypted[] = {0xFF, 0xFF, 1, 2};
+    CHECK(ParseSplprot(reinterpret_cast<const char*>(encrypted), 4).empty());
+
+    // as the Kitpack's C0PR#CL: long sword for fighters, paladins and F/M, mace for clerics too
+    const auto spell = MakeSpell({{{2, 1}, "C0PR#90"}, {{6, 1}, "C0PR#90"}, {{7, 1}, "C0PR#90"}, {{2, 1}, "C0PR#101"},
+                                  {{3, 1}, "C0PR#101"}, {{8, 1}, "C0PR#101"}, {{6, 1}, "C0PR#MF1"}});
+    CHECK(Gives(rows, spell, "C0PR#90", {kFighter, kPaladin}, false) == 1);
+    CHECK(Gives(rows, spell, "C0PR#90", {kFighter, kCleric, kSorcerer}, false) == 0);
+    CHECK(Gives(rows, spell, "C0PR#101", {kFighter, kCleric}, false) == 1);
+    CHECK(Gives(rows, spell, "C0PR#90", {kFighter, kSorcerer}, false) == 0);
+    CHECK(Gives(rows, spell, "C0PR#90", {kFighter, kSorcerer}, true) == 1);
+    CHECK(Gives(rows, spell, "C0PR#90", {kSorcerer, kPaladin}, true) == 1);
+    CHECK(Gives(rows, spell, "C0PR#90", {kFighter, kPaladin}, true) == 1);
+    CHECK(Gives(rows, spell, "C0PR#90", {kDruid, kSorcerer}, true) == 0);
+    // a list of single classes (here a restriction) is not widened
+    CHECK(Gives(rows, spell, "C0PR#MF1", {kFighter, kPaladin}, true) == 0);
+    CHECK(Gives(rows, spell, "C0PR#MF1", {kFighter, kPaladin}, false) == 0);
+    std::uint8_t lower[8] = {'c', '0', 'p', 'r', '#', '9', '0', 0};
+    CHECK(ClassListOf(spell.data(), spell.size(), 2, 1, lower).size() == 3);
+    CHECK(ClassListOf(spell.data(), spell.size(), 5, 1, lower).empty());
+    CHECK(ClassListOf(spell.data(), 0x60, 2, 1, lower).empty());
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1)
@@ -597,6 +681,7 @@ int main(int argc, char** argv)
     TestXPCap();
     TestRemoveAbilities();
     TestClaims();
+    TestClassLists();
     // kit mask of a creature with kits per part: a specialist school drops the true class bit of another part's kit
     CHECK(CombinedKitMask(0x400 | 0x4000) == 0x400);      // Illusionist + Shadowdancer
     CHECK(CombinedKitMask(0x80000000u | 0x4000) == 0x80000000u);  // Wild Mage + cleric of Tempus

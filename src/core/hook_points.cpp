@@ -59,6 +59,9 @@ const Info kPoints[kCount] = {
     {"spellCombo", "cast", Kind::Listener, Result::None,
      "CGameSprite::Spell / SpellPoint, first tick of a cast: the spell gets the arcane / divine combo (sprite, spell "
      "resref, caster type)"},
+    {"castStart", "cast", Kind::Listener, Result::None,
+     "CGameSprite::Spell / SpellPoint, first tick of a cast, just before the casting graphics and the SPL casting "
+     "features (sprite, spell resref, caster type)"},
     {"effectDice", "effect", Kind::Listener, Result::Value,
      "CGameEffectDamage / CGameEffectHeal::ApplyEffect dice loop (opcode 12 / 17): the dice total after IEX's spell "
      "dice stats (source sprite or nil, target, opcode, dice, die size, roll) -> roll"},
@@ -194,6 +197,10 @@ const Info kPoints[kCount] = {
     {"useAnyItemTypeFilter", "feature", Kind::Feature, Result::None,
      "op302 ApplyEffect vtable slot + CheckItemUsable / SwapItemPersonal call sites: op302 with parameter 1 = item "
      "type grants USE_ANY_ITEM for that item type only (use_any_item.cpp)"},
+    {"protagonistDeath", "feature", Kind::Feature, Result::None,
+     "CInfGame::ReadyCharacterTerminationSequence call sites of op13 / op134 / op211 ApplyEffect and "
+     "CScreenWorld::EngineActivated: the protagonist's death or petrification never / always ends the game "
+     "(game_over.cpp)"},
 };
 
 struct State_ {

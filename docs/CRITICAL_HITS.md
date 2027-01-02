@@ -7,8 +7,8 @@ Requested by Endarire. Two extended stats, set with opcode 401 like any X-STATS.
 | `IEX_CRITICAL_HIT_IMMUNITY` | the target | its criticals are stopped, as by a helmet: the hit lands with normal damage |
 | `IEX_CRITICAL_HIT_BYPASS` | the attacker | its critical rolls stay criticals, whatever the target's helmet or immunity |
 
-The IEX installer (`weidu/IEX/IEX.tp2`, `IEX_INSTALL_EEEX_DATA`) gives each name the first free STATS.IDS id from
-203 and adds its X-STATS.2DA row (min 0, max 1, default 0). A mod sets them with opcode 401:
+The IEX installer (`weidu/IEX/IEX.tp2`, `IEX_INSTALL_EEEX_DATA`) gives each name a free STATS.IDS id from 1100
+(203 to 255 are left to mods that cannot use higher ids) and adds its X-STATS.2DA row (min 0, max 1, default 0). A mod sets them with opcode 401:
 special = `IDS_OF_SYMBOL (~stats~ ~IEX_CRITICAL_HIT_IMMUNITY~)`, param2 = 1 (set), param1 = 1. Timing and duration as
 usual (equipped item, timed spell...).
 

@@ -48,8 +48,8 @@ IEX binds the point to the mod's function when one is defined (`lua/IEX_SAFeats.
 
 ## Limits
 
-- Both points use multiclass call sites, written at startup when multiclass is on (default). With Baldur.lua
-  `IEX / Multiclass = 0` they are not installed (logged).
+- Both points use multiclass call sites, written at startup when multiclass is on (default). With the environment variable
+  `IEX_MULTICLASS=0` they are not installed (logged).
 - Sorcerer combinations (#500) under IEX are IEX multiclasses: a Sorcerer/Thief takes the thief branch (its thief
   part's levels), nothing more is needed.
 - Not needed by S&A under IEX: the other class skill components use no engine patch. Rangers (`RANGER 15 5`,

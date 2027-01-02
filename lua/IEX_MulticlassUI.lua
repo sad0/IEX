@@ -1,7 +1,7 @@
 -- IEX race & class screen at character creation (docs/MULTICLASS.md, "Creation"; menus ui/IEXRC.menu for the
 -- game's UI, ui/IEXRCU.menu for Infinity UI++, ui/IEXRCL.menu for lefreut's Enhanced UI).
 --
--- With the multiclass module on (IEX_Features.multiclass > 0), the race step's screen (CHARGEN_RACE, opened by the
+-- With the multiclass module on (IEX_Features.multiclass > 0) and its classes offered (multiclassCreation), the race step's screen (CHARGEN_RACE, opened by the
 -- engine at step 3) is covered by IEX's own screen: race | 1 to 3 base classes | class kits | alignment |
 -- description. Done then plays the engine's race, class, kit and alignment steps in a row (createCharScreen
 -- On*SelectButtonClick + OnDoneButtonClick) and opens the
@@ -549,7 +549,8 @@ local function menuName()
 end
 
 function IEXRC_Active()
-	return IEX_Features ~= nil and (IEX_Features.multiclass or 0) > 0 and M.loaded == true
+	return IEX_Features ~= nil and (IEX_Features.multiclass or 0) > 0
+		and IEX_Features.multiclassCreation ~= false and M.loaded == true
 end
 
 function IEXRC_OnOpen()

@@ -2,7 +2,7 @@
 // them (docs/SA_SKILLS.md). Under EEex the mod patches the engine in Windows machine code; IEX gives the same
 // behaviour from C++, on Windows and Linux, through two class-test sites of the multiclass module
 // (multiclass_sites.cpp: site.luSkills, site.bardNoThief), so these points need the multiclass call sites (on by
-// default; Baldur.lua IEX / Multiclass = 0 turns them off):
+// default; IEX_MULTICLASS=0 turns them off):
 //
 //   saBardSkillPoints  (switch) CScreenCreateChar::ResetLevelUpPanel, bard branch: the level-up's thief skill points
 //                      are THIEFSKL LEVEL_POINTS x bard levels gained (the engine computes START_POINTS - old level x
@@ -57,7 +57,7 @@ bool NeedMulticlass(std::string& why)
 {
     if (hp::Installed(hp::kMulticlass))
         return true;
-    why = "needs the multiclass call sites (Baldur.lua IEX / Multiclass = 0, or multiclass not installed)";
+    why = "needs the multiclass call sites (IEX_MULTICLASS=0, or multiclass not installed)";
     return false;
 }
 

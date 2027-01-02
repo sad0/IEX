@@ -28,6 +28,7 @@ set(IEX_CORE_SOURCES
     src/core/caster_level.cpp
     src/core/xp_cap.cpp
     src/core/summon_limit.cpp
+    src/core/game_over.cpp
     src/core/use_any_item.cpp
     src/core/spell_levels.cpp
     src/core/multiclass.cpp
@@ -35,6 +36,7 @@ set(IEX_CORE_SOURCES
     src/core/multiclass_sprite.cpp
     src/core/multiclass_kits.cpp
     src/core/multiclass_sites.cpp
+    src/core/multiclass_splprot.cpp
     src/core/career.cpp
     src/core/free_kits.cpp
     src/core/free_dual.cpp
@@ -132,6 +134,9 @@ if(IEX_BUILD_TESTS)
     add_executable(summon_rules_test tools/summontest/summon_rules_test.cpp)
     target_include_directories(summon_rules_test PRIVATE src/core)
     add_test(NAME summon_rules COMMAND summon_rules_test)
+    add_executable(game_over_rules_test tools/gameovertest/game_over_rules_test.cpp)
+    target_include_directories(game_over_rules_test PRIVATE src/core)
+    add_test(NAME game_over_rules COMMAND game_over_rules_test)
     add_executable(use_any_rules_test tools/useanytest/use_any_rules_test.cpp)
     target_include_directories(use_any_rules_test PRIVATE src/core)
     add_test(NAME use_any_rules COMMAND use_any_rules_test)
@@ -168,6 +173,8 @@ if(IEX_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME eeex_matchobject COMMAND ${IEX_LUA_EXE} tools/matchobjtest/test_matchobject.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME unknown_object_ids COMMAND ${IEX_LUA_EXE} tools/unknownobjtest/test_unknown_objects.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME sa_cleave_router COMMAND ${IEX_LUA_EXE} tools/safeats/test_cleave_router.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME free_kits COMMAND ${IEX_LUA_EXE} tools/freekits/test_free_kits.lua
@@ -193,6 +200,8 @@ if(IEX_BUILD_TESTS)
         add_test(NAME options_restart COMMAND ${IEX_LUA_EXE} tools/optionstest/test_options_restart.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME iex15_eeex_parity COMMAND ${IEX_LUA_EXE} tools/iex15test/test_iex15.lua
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME cast_warnings COMMAND ${IEX_LUA_EXE} tools/castwarn/test_castwarn.lua
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()

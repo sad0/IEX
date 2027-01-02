@@ -471,6 +471,216 @@ elseif MODE == 'cast' then
 	end)
 	save()
 	add(function() check('save after the casts', (st().saved or 0) >= 1, stText()) out('status: ' .. stText()) return true end)
+elseif MODE == 'luacast' then
+	-- IEX issue #5 (twicetested, 2026-12-16): Bubb's Spell Menu lists and casts through the Lua methods
+	-- sprite:GetQuickButtons(2, 0) + sprite:ReadySpell(data, 0) (B3SpelEx.lua B3Spell_FillFromMemorized /
+	-- B3Spell_UseCGameButtonList). Same seed as 'cast' ("SLC SAVE"). The Lua method has no call site: before the fix
+	-- the list held the engine's copies only. Both spells are self-target: ReadySpell queues the Spell action at once.
+	local E0 = 'priest8 k[SPPR701] s2/2 m[SPPR701#1,SPPR701#0]; mage10 k[SPWI901,SPWI902] s1/1 m[SPWI902#1]'
+	local function setClass(c)
+		local sp = P(0)
+		for _, f in ipairs({ 'm_typeAI', 'm_liveTypeAI', 'm_startTypeAI' }) do pcall(function() sp[f].m_Class = c end) end
+		pcall(function() sp.m_baseStats.m_level1, sp.m_baseStats.m_level2 = 20, 20 end)
+	end
+	local function ready(book, n, res)
+		local g = IEX_SpellLevels_Get(P(0))
+		local e = g and g[book] and g[book][n]
+		local c = 0
+		for _, m in ipairs(e and e.memorized or {}) do if m.resref == res and m.flags % 2 == 1 then c = c + 1 end end
+		return c
+	end
+	-- the list as Bubb's Spell Menu reads it: resref xcount, in order
+	local function luaList()
+		local sp = P(0)
+		local ok, list = pcall(function() return sp:GetQuickButtons(2, 0) end)
+		if not ok or not list then return '', nil end
+		local t = {}
+		EEex_Utility_IterateCPtrList(list, function(d) t[#t + 1] = d.m_abilityId.m_res:get() .. 'x' .. tostring(d.m_count) end)
+		return table.concat(t, ','), list
+	end
+	local function luaCast(res)
+		local sp = P(0)
+		local found = false
+		local _, list = luaList()
+		if not list then return false end
+		EEex_Utility_IterateCPtrList(list, function(d)
+			if d.m_abilityId.m_res:get() == res then sp:ReadySpell(d, 0) found = true return true end
+		end)
+		EEex_Utility_FreeCPtrList(list)
+		return found
+	end
+	local function waitFor(label, n, cond, detail)
+		local left = n
+		local function step()
+			if cond() or left <= 0 then
+				check(label, cond(), detail and detail() or nil)
+				return true
+			end
+			left = left - 1
+			table.insert(STEPS, S.si + 1, step)
+			return true
+		end
+		add(step)
+	end
+	add(function()
+		setClass(14)
+		pcall(Infinity_OnPortraitLClick, 0)
+		check('stored levels in the save', dump(P(0)) == E0, dump(P(0)))
+		S.lq0 = st().luaQuickCalls or 0
+		local text, list = luaList()
+		if list then EEex_Utility_FreeCPtrList(list) end
+		check('Lua GetQuickButtons(2, 0) lists SPPR701 and SPWI902', text:find('SPPR701', 1, true) ~= nil and text:find('SPWI902', 1, true) ~= nil, text)
+		check('luaQuickCalls counter', (st().luaQuickCalls or 0) > S.lq0, tostring(st().luaQuickCalls))
+		check('Lua list again: stored copies not left in the engine lists', luaList() == text, luaList())
+		return true
+	end)
+	add(function() check('ReadySpell(SPWI902) from the Lua list', luaCast('SPWI902')) return true end)
+	waitFor('SPWI902 cast (Lua path): its stored copy used up', 40, function() return ready('mage', 10, 'SPWI902') == 0 end, function() return dump(P(0)) end)
+	add(function()
+		check('priest 8 untouched by the wizard cast', ready('priest', 8, 'SPPR701') == 1, dump(P(0)))
+		local text = luaList()
+		check('Lua list after the wizard cast: no SPWI902', text:find('SPWI902', 1, true) == nil and text:find('SPPR701', 1, true) ~= nil, text)
+		return true
+	end)
+	add(function() check('ReadySpell(SPPR701) from the Lua list', luaCast('SPPR701')) return true end)
+	waitFor('SPPR701 cast (Lua path): its castable stored copy used up', 40, function() return ready('priest', 8, 'SPPR701') == 0 end, function() return dump(P(0)) end)
+	add(function()
+		check('after both casts', dump(P(0)) == 'priest8 k[SPPR701] s2/2 m[SPPR701#0,SPPR701#0]; mage10 k[SPWI901,SPWI902] s1/1 m[SPWI902#0]', dump(P(0)))
+		return true
+	end)
+	add(function()
+		setClass(19)
+		local sp = P(0)
+		IEX_SpellLevels_Unmemorize(sp, 'mage', 10, 'SPWI902')
+		IEX_SpellLevels_AddKnown(sp, 'mage', 10, 'SPWI908')
+		IEX_SpellLevels_SetSlots(sp, 'mage', 10, 2, 2)
+		for _, r in ipairs({ 'SPWI902', 'SPWI902', 'SPWI908', 'SPWI908' }) do IEX_SpellLevels_Memorize(sp, 'mage', 10, r) end
+		check('sorcerer setup', ready('mage', 10, 'SPWI902') == 2 and ready('mage', 10, 'SPWI908') == 2, dump(sp))
+		local text = luaList()
+		check('sorcerer Lua list: SPWI902 and SPWI908', text:find('SPWI902', 1, true) ~= nil and text:find('SPWI908', 1, true) ~= nil, text)
+		return true
+	end)
+	add(function() check('sorcerer: ReadySpell(SPWI902) from the Lua list', luaCast('SPWI902')) return true end)
+	waitFor('sorcerer cast (Lua path): one copy of each level 10 spell used up', 40,
+		function() return ready('mage', 10, 'SPWI902') == 1 and ready('mage', 10, 'SPWI908') == 1 end, function() return dump(P(0)) end)
+	add(function() setClass(14) out('status: ' .. stText()) return true end)
+elseif MODE == 'bsm' then
+	-- IEX issue #5 with the real mods (run_ui-like copy of op214-uipp: Bubb's Spell Menu Extended + Infinity UI++,
+	-- their M_*.lua kept). Seed "SLC SAVE" as 'luacast'. Bubb's Spell Menu Normal mode fills its list from
+	-- sprite:GetQuickButtons(2, 0) (B3Spell_FillFromMemorized): spells above level 9 go to its "AboveSpells" group.
+	-- Then B3Spell_CastResref(res, 2) (GetQuickButtons + ReadySpell), as a click in the menu does.
+	local E0 = 'priest8 k[SPPR701] s2/2 m[SPPR701#1,SPPR701#0]; mage10 k[SPWI901,SPWI902] s1/1 m[SPWI902#1]'
+	local function shot(name) S.status('SHOT ' .. name .. ' - keys') end
+	local function ready(book, n, res)
+		local g = IEX_SpellLevels_Get(P(0))
+		local e = g and g[book] and g[book][n]
+		local c = 0
+		for _, m in ipairs(e and e.memorized or {}) do if m.resref == res and m.flags % 2 == 1 then c = c + 1 end end
+		return c
+	end
+	-- B3Spell_SpellListInfo as text: group(infoMode/level): resref@spellLevel xcount
+	local function bsmList()
+		local parts, where = {}, {}
+		for _, grp in ipairs(B3Spell_SpellListInfo or {}) do
+			local names = {}
+			for _, sp in ipairs(grp) do
+				if sp.spellResref then
+					names[#names + 1] = ('%s@%s x%s'):format(sp.spellResref, tostring(sp.spellLevel), tostring(sp.spellCastableCount))
+					where[sp.spellResref] = { mode = grp.infoMode, level = sp.spellLevel, count = sp.spellCastableCount }
+				end
+			end
+			parts[#parts + 1] = ('[%s/%s] %s'):format(tostring(grp.infoMode), tostring(grp.spellLevel), table.concat(names, ' '))
+		end
+		return table.concat(parts, '; '), where
+	end
+	local function waitFor(label, n, cond, detail)
+		local left = n
+		local function step()
+			if cond() or left <= 0 then
+				check(label, cond(), detail and detail() or nil)
+				return true
+			end
+			left = left - 1
+			table.insert(STEPS, S.si + 1, step)
+			return true
+		end
+		add(step)
+	end
+	add(function()
+		local sp = P(0)
+		for _, f in ipairs({ 'm_typeAI', 'm_liveTypeAI', 'm_startTypeAI' }) do pcall(function() sp[f].m_Class = 14 end) end
+		pcall(function() sp.m_baseStats.m_level1, sp.m_baseStats.m_level2 = 20, 20 end)
+		pcall(Infinity_OnPortraitLClick, 0)
+		check('Bubb\'s Spell Menu installed', type(B3Spell_FillSpellListInfo) == 'function' and type(B3Spell_CastResref) == 'function'
+			and B3Spell_Modes ~= nil)
+		check('stored levels in the save', dump(sp) == E0, dump(sp))
+		local ok, err = pcall(B3Spell_LaunchSpellMenu, B3Spell_Modes.Normal, sp.m_id)
+		check('B3Spell_LaunchSpellMenu(Normal)', ok, err)
+		return true
+	end)
+	wait(3)
+	add(function()
+		local ok, err = pcall(B3Spell_FillSpellListInfo)
+		check('B3Spell_FillSpellListInfo() runs', ok, err)
+		local text, where = bsmList()
+		out('BSM list: ' .. text)
+		local w = where.SPWI902
+		-- SPWI902 is a stock level 9 SPL stored at level 10: Bubb's Spell Menu groups by the SPL header's level (9)
+		check('BSM list has SPWI902 (stored wizard 10, shown under its SPL level 9)', w ~= nil and w.level == 9 and (w.count or 0) >= 1, text)
+		check('BSM list has SPPR701 (priest 8)', where.SPPR701 ~= nil, text)
+		check('BSM menu on the stack', Infinity_IsMenuOnStack('B3Spell_Menu'))
+		shot('bsm-menu-normal')
+		return true
+	end)
+	add(function()
+		pcall(Infinity_PopMenu, 'B3Spell_Menu')
+		local ok, err = pcall(B3Spell_CastResref, 'SPWI902', 2)
+		check('B3Spell_CastResref(SPWI902, 2) runs', ok, err)
+		return true
+	end)
+	waitFor('SPWI902 cast through Bubb\'s Spell Menu: its stored copy used up', 40, function() return ready('mage', 10, 'SPWI902') == 0 end, function() return dump(P(0)) end)
+	add(function()
+		check('priest 8 untouched by the wizard cast', ready('priest', 8, 'SPPR701') == 1, dump(P(0)))
+		pcall(B3Spell_FillSpellListInfo)
+		local text, where = bsmList()
+		check('BSM list after the cast: no castable SPWI902', where.SPWI902 == nil or (where.SPWI902.count or 0) == 0, text)
+		local ok, err = pcall(B3Spell_CastResref, 'SPPR701', 2)
+		check('B3Spell_CastResref(SPPR701, 2) runs', ok, err)
+		return true
+	end)
+	waitFor('SPPR701 cast through Bubb\'s Spell Menu: its castable copy used up', 40, function() return ready('priest', 8, 'SPPR701') == 0 end, function() return dump(P(0)) end)
+	add(function()
+		check('after both casts', dump(P(0)) == 'priest8 k[SPPR701] s2/2 m[SPPR701#0,SPPR701#0]; mage10 k[SPWI901,SPWI902] s1/1 m[SPWI902#0]', dump(P(0)))
+		out('status: ' .. stText())
+		-- a real level 10 SPL (SP_OVERRIDE: XW10A.SPL, header level 10) memorized on the stored wizard level 10
+		if not EEex_Resource_Demand('XW10A', 'SPL') then out('SKIP level 10 SPL (no XW10A.SPL in SP_OVERRIDE)') return true end
+		local sp = P(0)
+		IEX_SpellLevels_AddKnown(sp, 'mage', 10, 'XW10A')
+		IEX_SpellLevels_SetSlots(sp, 'mage', 10, 2, 2)
+		check('memorize XW10A (level 10 SPL) on wizard 10', IEX_SpellLevels_Memorize(sp, 'mage', 10, 'XW10A') == true, dump(sp))
+		local ok, err = pcall(B3Spell_LaunchSpellMenu, B3Spell_Modes.Normal, sp.m_id)
+		check('B3Spell_LaunchSpellMenu(Normal) again', ok, err)
+		return true
+	end)
+	wait(3)
+	add(function()
+		if not EEex_Resource_Demand('XW10A', 'SPL') then return true end
+		pcall(B3Spell_FillSpellListInfo)
+		pcall(B3Spell_RefreshMenu)
+		local text, where = bsmList()
+		out('BSM list with XW10A: ' .. text)
+		local w = where.XW10A
+		check('BSM list has XW10A at level 10 (AboveSpells group)', w ~= nil and w.level == 10 and w.mode == B3Spell_InfoModes.AboveSpells, text)
+		shot('bsm-menu-level10')
+		return true
+	end)
+	add(function()
+		pcall(Infinity_PopMenu, 'B3Spell_Menu')
+		local ok, err = pcall(B3Spell_CastResref, 'XW10A', 2)
+		check('B3Spell_CastResref(XW10A, 2) runs', ok, err)
+		return true
+	end)
+	waitFor('XW10A cast through Bubb\'s Spell Menu: its stored copy used up', 60, function() return ready('mage', 10, 'XW10A') == 0 end, function() return dump(P(0)) end)
 elseif MODE == 'prot' then
 	-- Level protections (item 3: real levels 10+). Player2 gets protections, Player1 sends STR +1 effects (op44) of a
 	-- given spell level. Option on: a level 10+ effect is stopped only by a protection of its own level (op102 / 199

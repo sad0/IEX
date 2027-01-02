@@ -347,7 +347,16 @@ local function storageChanged(book)
 	ensure(book)
 	if _G[BOOK[book].refresh] then pcall(_G[BOOK[book].refresh]) end
 end
+-- Sorcerers (mage book) / shamans (priest book) do not prepare: their stored levels get one copy per known spell at
+-- rest, like the engine's levels (spell_levels.cpp RestHook). The book refuses memorize / unmemorize there.
+local function spontaneous(book)
+	local sp = currentSprite()
+	local ok, cls = pcall(function() return sp.m_typeAI.m_Class end)
+	if not ok then return false end
+	return (book == 'mage' and cls == 19) or (book == 'priest' and cls == 21)
+end
 function S.memorizeStored(book, n, index)
+	if spontaneous(book) then return false end
 	local page = storedPage(book, n)
 	local res = page and page.known and page.known[(index or -1) + 1]
 	if not res then return false end
@@ -357,6 +366,7 @@ function S.memorizeStored(book, n, index)
 	return ok and r == true
 end
 function S.unmemorizeStored(book, memorizedIndex)
+	if spontaneous(book) then return false end
 	local e = S.extraMem[-(memorizedIndex or 0)]
 	if not e or e.book ~= book then return false end
 	local ok, r = pcall(IEX_SpellLevels_Unmemorize, currentSprite(), TYPE[book], e.level, e.resref)

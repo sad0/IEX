@@ -32,6 +32,7 @@
 #include "log.h"
 #include "lua_api.h"
 #include "lua_objects.h"
+#include "multiclass.h"
 #include "native_stick.h"
 #include "opcode_apply.h"
 #include "platform_memory.h"
@@ -239,21 +240,41 @@ void FireSpellNow(Word target, const std::uint8_t res[8], std::int32_t level, st
     reinterpret_cast<void (*)(Word, Word)>(Read<Word>(vtable + deleteSlot))(effect, 1);
 }
 
+bool TestRow(int row, Word target, Word other, int value) { return SplprotMatches(row, target, other, value); }
+
+// What the engine does when the effect's test passes: the resource spell cast on `sprite`, the effect done.
+void CastResOf(Word effect, Word sprite)
+{
+    std::uint8_t res[8];
+    std::memcpy(res, reinterpret_cast<const void*>(effect + kEffRes), 8);
+    FireSpellNow(sprite, res, Read<std::int32_t>(effect + kEffCasterLevel), Read<std::int32_t>(effect + kEffSourceId));
+    Write<std::int32_t>(effect + kEffDone, 1);
+}
+
 Word ApplySpellSwapped(Word effect, Word sprite, EffectApplyFn original)
 {
-    if (!WantsSwap(effect) || !Sym(kIsProtected))
+    if (!Sym(kIsProtected))
         return original(effect, sprite);
+    if (!WantsSwap(effect)) {
+        // An IEX class is on none of the class lists mods write with this opcode: its parts are (multiclass.h). When
+        // the engine's own test passes, the engine casts the spell as usual.
+        const Word source = MulticlassInstalled() ? SpriteOfId(Read<std::int32_t>(effect + kEffSourceId)) : 0;
+        if (!MulticlassInstalled() ||
+            SplprotMatches(Read<std::int32_t>(effect + kEffParam2), sprite, source, Read<std::int32_t>(effect + kEffParam1)) ||
+            !MulticlassClassListGives(effect, sprite, &TestRow, source))
+            return original(effect, sprite);
+        CastResOf(effect, sprite);
+        return 1;
+    }
     const std::int32_t sourceId = Read<std::int32_t>(effect + kEffSourceId);
     const Word caster = SpriteOfId(sourceId);
     // Swapped: the caster is tested as the target. No caster creature: nothing is cast (the engine's test would
     // pass on a missing target).
-    const bool match = caster && SplprotMatches(Read<std::int32_t>(effect + kEffParam2), caster, sprite,
-                                                Read<std::int32_t>(effect + kEffParam1));
-    if (match) {
-        std::uint8_t res[8];
-        std::memcpy(res, reinterpret_cast<const void*>(effect + kEffRes), 8);
-        FireSpellNow(sprite, res, Read<std::int32_t>(effect + kEffCasterLevel), sourceId);
-    }
+    const bool match = caster && (SplprotMatches(Read<std::int32_t>(effect + kEffParam2), caster, sprite,
+                                                 Read<std::int32_t>(effect + kEffParam1)) ||
+                                  MulticlassClassListGives(effect, caster, &TestRow, sprite));
+    if (match)
+        CastResOf(effect, sprite);
     ++g_n.splprotSwap;
     Write<std::int32_t>(effect + kEffDone, 1);
     return 1;

@@ -4,7 +4,7 @@
 // so mods can test `MOD_IS_INSTALLED ~IEX/IEX.TP2~ ~0~`.
 BACKUP ~weidu_external/backup/IEX~
 AUTHOR ~sad0 (https://github.com/sad0/IEX-releases)~
-VERSION ~v0.6.14~
+VERSION ~v0.6.15~
 
 ALWAYS
   // Data tables and script names every EEex-dependent mod expects. Idempotent: existing files and IDS entries
@@ -45,7 +45,10 @@ END
 //   IEX_IGNORE_SILENCE / IEX_IGNORE_SPELL_FAILURE  on the creature: casts while silenced / spell failure N points lower
 //   IEX_SPELL_RANGE_PERCENT / IEX_SPELL_MIN_RANGE  on the caster: casting range N % (Distant) / at least N (Reach)
 //   IEX_HASTE_LEVEL                            computed by IEX (0 / 1 haste / 2 improved haste, docs/HASTE_LEVEL.md)
-// Each name gets the first free STATS.IDS id from 203 (the extended stat range) unless it is already there.
+// Each name gets the STATS.IDS id after the highest one in use, 1100 or more, unless it is already there. Not from 203
+// (the start of the extended stat range): some mods only take ids up to 255 and fail silently when those run out (The
+// Artisan's Kitpack: clubs, darts and its Mystic Fire stat on 200, LEVELDRAIN). 256 to 278 are SPLPROT.2DA's codes,
+// 553 to 999 fixed ids of OlvynSpells.
 ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS~ ~IEX_ATTACK_ADVANTAGE~
     ~IEX_ATTACK_DISADVANTAGE~ ~IEX_DEFENSE_DISADVANTAGE~ ~IEX_SAVE_ADVANTAGE~ ~IEX_SAVE_DISADVANTAGE~
     ~IEX_ATTACK_BONUS_DIE~ ~IEX_SAVE_BONUS_DIE~ ~IEX_CASTER_LEVEL_ABJURATION~ ~IEX_CASTER_LEVEL_CONJURATION~
@@ -94,7 +97,7 @@ ACTION_FOR_EACH iex_stat IN ~IEX_CRITICAL_HIT_IMMUNITY~ ~IEX_CRITICAL_HIT_BYPASS
     OUTER_TEXT_SPRINT iex_stat_range ~0 2 0~
   END
   OUTER_SET iex_stat_present = 0
-  OUTER_SET iex_stat_next = 203
+  OUTER_SET iex_stat_next = 1100
   COPY_EXISTING ~stats.ids~ ~override~
     PATCH_IF (INDEX_BUFFER (~[ %TAB%]%iex_stat%[ %TAB%]*$~) >= 0) BEGIN
       SET iex_stat_present = 1

@@ -168,6 +168,19 @@ void FireCombo(Word sprite, const std::string& spell, int type)
     });
 }
 
+// castStart listeners (Cast Warnings, lua/IEX_CastWarnings.lua): the cast is about to show its casting graphics.
+void FireCastStart(Word sprite, const std::string& spell, int type)
+{
+    if (!hp::Active(hp::kCastStart))
+        return;
+    hp::FireVoid(hp::kCastStart, [&](lua_State* L) {
+        PushObject(L, sprite, g_spriteType);
+        lua.pushstring(L, spell.c_str());
+        lua.pushinteger(L, type);
+        return 3;
+    });
+}
+
 // The level the engine computed, after the school stat, the combo of the cast in progress and the Lua listeners.
 Word Adjust(Word sprite, Word spell, Word engineLevel)
 {
@@ -234,6 +247,7 @@ Word HookCastStart(Word sprite, Word spell, Word wild)
                 ++g_speedCasters;
             FireCombo(sprite, c.spell, type);
         }
+        FireCastStart(sprite, c.spell, type);
     }
     return HookCasterLevelLocal(sprite, spell, wild);
 }
@@ -338,6 +352,8 @@ void InstallCastingHooks()
                       g_levelReady ? nullptr : "GetCasterLevel call sites not in this build's engine description");
     hp::MarkInstalled(hp::kSpellCombo, g_comboReady, startSites,
                       g_comboReady ? nullptr : "start-of-cast sites not in this build's engine description");
+    hp::MarkInstalled(hp::kCastStart, startSites > 0, startSites,
+                      startSites > 0 ? nullptr : "start-of-cast sites not in this build's engine description");
     Log("Casting: caster level %d call sites, cast start %d/2, casting time %d/2", levelSites, startSites, timeSites);
 }
 

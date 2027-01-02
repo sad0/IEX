@@ -36,6 +36,11 @@ enum class Ret : std::uint8_t { Void, Bool, I8, U8, I16, U16, I32, U32, I64, Ptr
 
 constexpr int kMaxArgs = 5;  // + this
 
+struct Override {
+    Word from, to;
+};
+std::deque<Override> g_overrides;  // few entries: a linear scan per call
+
 struct Bound {
     const MethodDesc* desc;
     const TypeDesc* owner;
@@ -231,6 +236,12 @@ int CallNativeMethod(lua_State* L)
         Word vtable = 0;
         std::memcpy(&vtable, reinterpret_cast<const void*>(self), sizeof(vtable));
         std::memcpy(&fn, reinterpret_cast<const void*>(vtable + b->desc->target), sizeof(fn));
+    } else {
+        for (const Override& o : g_overrides)
+            if (o.from == fn) {
+                fn = o.to;
+                break;
+            }
     }
     Word r = 0;
     if (hasData) {  // the struct is argument 1 (checked when bound)
@@ -246,6 +257,16 @@ int CallNativeMethod(lua_State* L)
     }
     PushResult(L, *b, r);
     return b->ret == Ret::Void ? 0 : 1;
+}
+
+void SetNativeMethodOverride(std::uintptr_t engineFunction, std::uintptr_t replacement)
+{
+    for (Override& o : g_overrides)
+        if (o.from == engineFunction) {
+            o.to = replacement;
+            return;
+        }
+    g_overrides.push_back({engineFunction, replacement});
 }
 
 bool PushNativeMethod(lua_State* L, const char* className, const char* key)

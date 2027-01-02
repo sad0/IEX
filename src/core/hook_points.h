@@ -38,8 +38,8 @@ enum Point : int {
     kActionButtonL, kActionButtonR, kClassDone, kProfMaxUI, kProfMax,
     // extra dice (native_stick.cpp, dice.cpp)
     kSaveRoll, kDoubleCritical,
-    // caster level by school, arcane / divine combo (casting.cpp)
-    kCasterLevel, kSpellCombo,
+    // caster level by school, arcane / divine combo, start of a cast (casting.cpp)
+    kCasterLevel, kSpellCombo, kCastStart,
     // damage dice of opcode 12 / 17 effects (metamagic.cpp)
     kEffectDice,
     // SadoEE behaviours (native_hooks.cpp, native_hooks_sado.cpp)
@@ -64,7 +64,7 @@ enum Point : int {
     kPartyVision, kAlliedPassThrough, kEmptyContainerOutline, kKitLimit, kCumulativeCasterLevel, kMulticlass,
     kRemoveXPCap,
     kUnlimitedSummons, kUnlimitedCelestialSummons, kExtraSpellLevels,
-    kUseAnyItemNpcGear, kUseAnyItemTypeFilter,
+    kUseAnyItemNpcGear, kUseAnyItemTypeFilter, kProtagonistDeath,
     kCount
 };
 

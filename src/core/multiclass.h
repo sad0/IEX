@@ -14,10 +14,14 @@
 // HP...), items, action bar, character creation. Linux first: the Windows build needs the call sites from
 // Baldur.exe (engine/hook_targets.txt) and stays off until then.
 //
-// On by default. Baldur.lua: SetPrivateProfileString('IEX','Multiclass','0') turns it off (read at start).
-// Environment (takes precedence): IEX_MULTICLASS=0 / 1.
-// Lua: IEX_Features.multiclass = patched call sites (0 when off); IEX_Multiclass() -> {installed, sites, classes,
+// On by default. Baldur.lua: SetPrivateProfileString('IEX','Multiclass','0') (read at start) stops offering the IEX
+// classes at character creation; the rules stay in, so characters that already have an IEX class keep working (without
+// them the engine crashes on their level-up). Environment (takes precedence): IEX_MULTICLASS=0 installs nothing, 1 = on.
+// Lua: IEX_Features.multiclass = patched call sites (0 when not installed); IEX_Features.multiclassCreation = offered
+// at character creation; IEX_Multiclass() -> {installed, sites, classes,
 // refused, why}; IEX_Multiclass_SubClasses(id) -> {sub1, sub2[, sub3]} or nil.
+
+#include <cstdint>
 
 struct lua_State;
 
@@ -32,6 +36,15 @@ void OpenLuaMulticlass(lua_State* L);
 // IEXMCKIT2 / IEXMCKIT3 of an IEX class or of a game multiclass), so the hide hook gives the engine's "nobody sees
 // you" answer as it would for the CRE kit.
 bool MulticlassHidesInSight(int spriteId);
+
+bool MulticlassInstalled();
+
+// Opcode 326 whose SPLPROT row tests one of the game's classes, on a creature of an IEX class: whether the class list
+// the effect belongs to gives its spell by the parts of the class (multiclass_splprot.cpp). `engine(row, creature,
+// other, value)` is the engine's SPLPROT test. False for every other creature or row.
+bool MulticlassClassListGives(std::uintptr_t effect, std::uintptr_t creature,
+                              bool (*engine)(int row, std::uintptr_t creature, std::uintptr_t other, int value),
+                              std::uintptr_t other);
 
 void MulticlassShareSite(unsigned long long site, unsigned long long* next);
 

@@ -4,6 +4,21 @@ Copy into IEX-data/public-docs/CHANGELOG.md at release time.
 
 New:
 
+- **Protagonist Death option** (Linux + Windows; IEX issue #7, suggested by Endarire). Options, Engine Fixes tab:
+  Default (the rules of your install, unchanged), Never Ends (the protagonist's death or petrification no longer
+  ends the game; raise or cure them to keep them) or Always Ends (the game ends, even in areas flagged "Player1
+  death does not end the game"). Changes in game, no restart. The game still ends when the whole party is dead (Never
+  Ends: dead or turned to stone) or a script ends it; as in the game, a flagged area prevents the whole-party game
+  over too. Baldur.lua [IEX] 'Protagonist Death' (0 / 1 / 2), default 0.
+
+- **Cast Warnings** (option, off by default; IEX issue #13, requested by Endarire). Options screen, tab "Feedback":
+  when a creature on screen starts casting a wizard or priest spell, the combat log shows "Casting <spell>..." at
+  the start of the casting animation, so the player has time to react. Innate abilities that carry the name of a
+  wizard or priest spell (a dragon's or a mod's innate Fireball) are included; "Cast Warnings: All Innates" adds
+  every innate ability. Done at run time, so it covers every mod's spells; spells that already show such a line
+  (Tweaks Anthology's Explicit Cast Warnings, OlvynSpells) are not shown twice. Not covered: spells cast from items,
+  ForceSpell / ReallyForceSpell (scripts, cutscenes). Baldur.lua [IEX] 'Cast Warnings', 'Cast Warnings All
+  Innates'. For Lua mods: new hook point `castStart(sprite, spellResRef, casterType)`.
 - **EEex_MatchObject and EEex_MatchObjectEx work** (Linux + Windows; IEX issue #4, reported by Endarire). Before,
   IEX only added their lines to ACTION.IDS / TRIGGER.IDS / OBJECT.IDS: the trigger was always false and the
   `EEex_MatchObject` object named nobody. Now `EEex_MatchObject("chunk")` and
@@ -185,6 +200,29 @@ New:
   level tabs of the wizard and priest books, groundwork for extra spell levels. docs/SPELL_PAGES.md
 
 Fixed:
+
+- **Extra spell levels: spells of wizard 10+ / priest 8+ could not be cast from Bubb's Spell Menu** (IEX issue #5,
+  reported by twicetested.444). Bubb's Spell Menu (and IEX's own EEex keybinds) read the spell list through the Lua
+  method `sprite:GetQuickButtons()`, which listed the engine's levels only. It now lists the stored levels too, as the
+  action bar does, for prepared casters and sorcerers / shamans. The spell book no longer lets a sorcerer or a shaman
+  "prepare" spells on the extra levels: they get one copy per known spell at rest, as on the engine's levels.
+
+- **Cutscenes no longer break with SadoEE's big party (#40) on native Linux** (black screen at a new EET game,
+  Gorion's scene skipped, game stuck; Candlekeep-releases #12, reported by An Open Heresy). The scripts #40 extends
+  name Player7 to Player32; its engine patch is Windows only, and the Linux engine read those names as the creature
+  running the script, which then repeated every member's orders. They now name nobody, like an empty party slot.
+  Existing installs are fixed without reinstalling SadoEE. Parties of 7+ still need the Windows game. For mods:
+  `EEex_Object_Hook_OnEvaluatingUnknown`, `CAIObjectType.NOONE` and `CAIObjectType:Set` now exist.
+- **IEX multiclasses could not equip most weapons with The Artisan's Kitpack** (Fighter/Paladin with Dreadnought and
+  Inquisitor, and any other IEX class): the Kitpack lists the classes that may use each weapon type, and an IEX class
+  was on no list, so only weapons with a proficiency star could be equipped. IEX now looks up the classes it is made
+  of. Works for any mod that lists classes this way (opcode 326). Reported by An Open Heresy.
+- **Clubs, darts and the Mystic Fire item tweak of The Artisan's Kitpack work with IEX** (any character, IEX class or
+  not): the installer gave IEX's 36 stats the STATS.IDS ids from 203, and the Kitpack, which only takes ids up to 255,
+  ran out and put five of its stats on the same wrong id. IEX's stats now start at 1100. Only for new installs: an
+  existing one needs IEX and every mod installed after it to be reinstalled.
+- **Crash on Level Up with Enable Multiclasses off** and a character of an IEX class in the party. Off now only means
+  that no new character gets an IEX class; existing ones keep working. The option is shown once (Multiclasses tab).
 
 - **Resting no longer freezes with 256 or more memorized innate abilities** (Windows + Linux; IEX issue #14, reported
   by Endarire). With "Heal party on rest" on, or with the heal party button, the engine went through the caster's
